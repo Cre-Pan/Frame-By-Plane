@@ -46,7 +46,6 @@ import math
 
 import blf
 import bpy
-import numpy
 import gpu
 from bpy.props import IntProperty
 from bpy.types import Gizmo, GizmoGroup, Operator, Panel
@@ -306,6 +305,7 @@ def _selected_strokes(drawing):
 
 def _all_positions(drawing):
     """All point positions of the drawing, as an (n, 3) array."""
+    import numpy  # lazy: loading the add-on must not import numpy
     data = drawing.attributes["position"].data
     flat = numpy.empty(3 * len(data), dtype=numpy.float32)
     try:
@@ -317,6 +317,7 @@ def _all_positions(drawing):
 
 def _range_indices(ranges):
     """Point indices of the curve ranges, and each one's place in its curve."""
+    import numpy  # lazy: loading the add-on must not import numpy
     if not ranges:
         return numpy.empty(0, dtype=numpy.int64), numpy.empty(0)
     indices = numpy.concatenate([numpy.arange(first, last) for first, last in ranges])
@@ -375,6 +376,7 @@ class Target:
 
 def _fingerprint(positions, ranges):
     """A number that changes when any point of the ranges moves."""
+    import numpy  # lazy: loading the add-on must not import numpy
     indices, places = _range_indices(ranges)
     if not len(indices):
         return 0.0
@@ -384,6 +386,7 @@ def _fingerprint(positions, ranges):
 
 
 def _world_points(positions, ranges, to_world):
+    import numpy  # lazy: loading the add-on must not import numpy
     indices, _places = _range_indices(ranges)
     if not len(indices):
         return []
