@@ -21,7 +21,7 @@ import math
 import os
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty
 from bpy.types import Operator, PropertyGroup, WorkSpaceTool
 from bpy_extras import view3d_utils
 from mathutils import Vector, geometry
@@ -82,6 +82,27 @@ def _settings_changed(self, context):
         fbp_warn_once("gp_shape_tools.rebuild", "Could not change the last shape", exc)
 
 
+def _gizmo_changed(context, which):
+    try:
+        from . import gp_shape_gizmo
+
+        gp_shape_gizmo.header_value_changed(context, which)
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("gp_shape_tools.gizmo", "Could not change the selection", exc)
+
+
+def _gizmo_location_changed(self, context):
+    _gizmo_changed(context, "location")
+
+
+def _gizmo_rotation_changed(self, context):
+    _gizmo_changed(context, "rotation")
+
+
+def _gizmo_scale_changed(self, context):
+    _gizmo_changed(context, "scale")
+
+
 class FBP_GPShapeToolSettings(PropertyGroup):
     size_x: FloatProperty(
         name="Width", description="Width of the shape. Click without dragging to draw a shape of this size",
@@ -131,6 +152,23 @@ class FBP_GPShapeToolSettings(PropertyGroup):
     smoothness: FloatProperty(
         name="Smoothness", description="How much the smooth line is simplified into few points with handles",
         default=0.5, min=0.0, max=1.0, subtype="FACTOR",
+    )
+    gizmo_location: FloatVectorProperty(
+        name="Gizmo Location", description="How far the shape gizmo moved the selection since it was selected",
+        size=2, default=(0.0, 0.0), subtype="XYZ", unit="LENGTH", update=_gizmo_location_changed,
+    )
+    gizmo_rotation: FloatProperty(
+        name="Gizmo Rotation", description="How much the shape gizmo turned the selection since it was selected",
+        default=0.0, subtype="ANGLE", update=_gizmo_rotation_changed,
+    )
+    gizmo_scale: FloatVectorProperty(
+        name="Gizmo Scale", description="How much the shape gizmo scaled the selection along its sides since it was selected",
+        size=2, default=(1.0, 1.0), subtype="XYZ", update=_gizmo_scale_changed,
+    )
+    select_last_shape: BoolProperty(
+        name="Select Last Shape",
+        description="When you switch to a Select tool, the shape you just drew is selected, with its gizmo",
+        default=True,
     )
     show_gizmo: BoolProperty(
         name="Shape Gizmo",

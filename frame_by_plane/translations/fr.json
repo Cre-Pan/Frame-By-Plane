@@ -7708,5 +7708,16 @@
 "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "À quel point les coins sont arrondis : jusqu'où le coin s'étend le long de chaque côté, au plus jusqu'à ce que deux coins se touchent (un carré devient un cercle)",
 "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "À quel point les coins sont arrondis : 0 les garde vifs, 1 les arrondit jusqu'à ce qu'ils se touchent (un carré devient un cercle)",
 "Reset Gizmo": "Réinitialiser le gizmo",
-"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Replace le gizmo et son pivot autour des traits sélectionnés. Les traits ne changent pas"
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Replace le gizmo et son pivot autour des traits sélectionnés. Les traits ne changent pas",
+"Slant": "Inclinaison",
+"Gizmo Location": "Position du gizmo",
+"Gizmo Rotation": "Rotation du gizmo",
+"Gizmo Scale": "Échelle du gizmo",
+"How far the shape gizmo moved the selection since it was selected": "De combien le gizmo de forme a déplacé la sélection depuis qu'elle a été sélectionnée",
+"How much the shape gizmo turned the selection since it was selected": "De combien le gizmo de forme a tourné la sélection depuis qu'elle a été sélectionnée",
+"How much the shape gizmo scaled the selection along its sides since it was selected": "De combien le gizmo de forme a mis à l'échelle la sélection le long de ses côtés depuis qu'elle a été sélectionnée",
+"Select Last Shape": "Sélectionner la dernière forme",
+"When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Quand vous passez à un outil de sélection, la forme que vous venez de dessiner est sélectionnée, avec son gizmo",
+"Delete Selected": "Supprimer la sélection",
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Avec un outil de sélection en mode Dessin, X ou Suppr supprime les points et traits sélectionnés"
 }

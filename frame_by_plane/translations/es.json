@@ -7736,5 +7736,16 @@
 "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "Cuánto se redondean las esquinas: hasta dónde llega la esquina a lo largo de cada lado, como máximo hasta que dos esquinas se tocan (un cuadrado se vuelve un círculo)",
 "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "Cuánto se redondean las esquinas: 0 las deja vivas, 1 las redondea hasta que se tocan (un cuadrado se vuelve un círculo)",
 "Reset Gizmo": "Restablecer gizmo",
-"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Vuelve a colocar el gizmo y su pivote alrededor de los trazos seleccionados. Los trazos no cambian"
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Vuelve a colocar el gizmo y su pivote alrededor de los trazos seleccionados. Los trazos no cambian",
+"Slant": "Inclinación",
+"Gizmo Location": "Posición del gizmo",
+"Gizmo Rotation": "Rotación del gizmo",
+"Gizmo Scale": "Escala del gizmo",
+"How far the shape gizmo moved the selection since it was selected": "Cuánto ha movido el gizmo de forma la selección desde que se seleccionó",
+"How much the shape gizmo turned the selection since it was selected": "Cuánto ha girado el gizmo de forma la selección desde que se seleccionó",
+"How much the shape gizmo scaled the selection along its sides since it was selected": "Cuánto ha escalado el gizmo de forma la selección a lo largo de sus lados desde que se seleccionó",
+"Select Last Shape": "Seleccionar última forma",
+"When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Al cambiar a una herramienta de selección, se selecciona la forma que acabas de dibujar, con su gizmo",
+"Delete Selected": "Eliminar seleccionados",
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con una herramienta de selección en el modo Dibujo, X o Supr eliminan los puntos y trazos seleccionados"
 }
