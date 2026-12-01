@@ -1179,21 +1179,24 @@ def _pen_deselect(drawing):
 
 
 def _pen_selected_stroke(drawing):
-    """The stroke whose points are selected, if only one is."""
-    attribute = drawing.attributes.get(".selection")
-    if attribute is None:
+    """The stroke whose points or handles are selected, if only one is
+    (-1: none is)."""
+    found = [drawing.attributes.get(name) for name in _SELECTION_ATTRIBUTES]
+    found = [attribute for attribute in found if attribute is not None]
+    if not found:
         return None
-    if attribute.domain == "CURVE":
-        selected = [i for i in range(len(drawing.strokes)) if attribute.data[i].value]
-    else:
-        selected = []
+    selected = set()
+    for attribute in found:
+        if attribute.domain == "CURVE":
+            selected.update(i for i in range(len(drawing.strokes)) if attribute.data[i].value)
+            continue
         for i in range(len(drawing.strokes)):
             first, last = _curve_point_range(drawing, i)
             if any(attribute.data[k].value for k in range(first, last)):
-                selected.append(i)
+                selected.add(i)
     if not selected:
         return -1
-    return selected[0] if len(selected) == 1 else None
+    return next(iter(selected)) if len(selected) == 1 else None
 
 
 def _pen_style_stroke(drawing, index, style):
@@ -1345,6 +1348,100 @@ class FBP_OT_GPPenEnd(Operator):
         return {"FINISHED"}
 
 
+# While the Pen draws, its line's first and last points show, with their
+# handles (Draw mode shows no points of its own).
+_PEN_OVERLAY = {"handle": None}
+_PEN_POINT_COLOR = (1.0, 1.0, 1.0, 1.0)
+_PEN_HANDLE_COLOR = (0.85, 0.55, 0.1, 1.0)
+_PEN_BORDER_COLOR = (0.1, 0.1, 0.1, 1.0)
+
+
+def _pen_overlay_points(context):
+    """Screen positions of the Pen line's ends: [(point, left handle,
+    right handle)], or []."""
+    if context.mode != "PAINT_GREASE_PENCIL":
+        return []
+    try:
+        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
+    except FBP_DATA_ERRORS:
+        return []
+    if tool is None or tool.idname != FBP_TOOL_GPPen.bl_idname:
+        return []
+    obj = context.active_object
+    drawing = _pen_drawing(context)
+    region, rv3d = context.region, context.region_data
+    if drawing is None or region is None or rv3d is None:
+        return []
+    index = _pen_selected_stroke(drawing)
+    last = _PEN.get("last")
+    if index is None or index < 0:
+        if last is None or last[0] != int(drawing.as_pointer()) or last[1] >= len(drawing.strokes):
+            return []
+        index = last[1]
+    to_world = _layer_to_world(obj, obj.data.layers.active)
+    attributes = drawing.attributes
+    left_handles, right_handles = attributes.get("handle_left"), attributes.get("handle_right")
+    first, end = _curve_point_range(drawing, index)
+    if end <= first:
+        return []
+    bezier = int(drawing.strokes[index].curve_type) == 2 and left_handles is not None and right_handles is not None
+
+    def screen(layer_point):
+        result = view3d_utils.location_3d_to_region_2d(region, rv3d, to_world @ Vector(layer_point))
+        return Vector(result) if result is not None else None
+
+    result = []
+    for i in sorted({first, end - 1}):
+        point = screen(attributes["position"].data[i].vector)
+        if point is None:
+            continue
+        left = screen(left_handles.data[i].vector) if bezier else None
+        right = screen(right_handles.data[i].vector) if bezier else None
+        result.append((point, left, right))
+    return result
+
+
+def _draw_pen_overlay():
+    context = bpy.context
+    try:
+        ends = _pen_overlay_points(context)
+    except (KeyError, IndexError, *FBP_DATA_ERRORS):
+        return
+    if not ends:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+
+    shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+    gpu.state.blend_set("ALPHA")
+    lines, handles, squares = [], [], []
+    for point, left, right in ends:
+        for handle in (left, right):
+            if handle is not None and (handle - point).length > 0.5:
+                lines += [point, handle]
+                handles.append(handle)
+        squares.append(point)
+
+    def draw(kind, coords, color, size):
+        if not coords:
+            return
+        gpu.state.point_size_set(size)
+        batch = batch_for_shader(shader, kind, {"pos": [tuple(c) for c in coords]})
+        shader.bind()
+        shader.uniform_float("color", color)
+        batch.draw(shader)
+
+    gpu.state.line_width_set(1.5)
+    draw("LINES", lines, _PEN_HANDLE_COLOR, 1.0)
+    draw("POINTS", handles, _PEN_BORDER_COLOR, 8.0)
+    draw("POINTS", handles, _PEN_HANDLE_COLOR, 6.0)
+    draw("POINTS", squares, _PEN_BORDER_COLOR, 10.0)
+    draw("POINTS", squares, _PEN_POINT_COLOR, 7.0)
+    gpu.state.line_width_set(1.0)
+    gpu.state.point_size_set(1.0)
+    gpu.state.blend_set("NONE")
+
+
 def _pen_draw_settings(context, layout, _tool):
     _draw_brush_settings(context, layout)
     draw_brush_popovers(context, layout)
@@ -1424,9 +1521,10 @@ def _make_tool(kind, icon, label, description):
 
 
 TOOLS = tuple(_make_tool(*info) for info in _TOOL_INFO)
-# Toolbar groups, as in the design: lines, closed shapes, free lines and the Pen.
+# Toolbar groups, as in the design: lines, closed shapes, free lines; the
+# Pen on its own.
 _TOOLBAR = TOOLS + (FBP_TOOL_GPPen,)
-_GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8, 9))
+_GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8), (9,))
 _REGISTERED_TOOLS = []
 
 
@@ -1438,7 +1536,7 @@ def _register_tools():
             tool = _TOOLBAR[index]
             try:
                 if first:
-                    bpy.utils.register_tool(tool, after={previous}, separator=False, group=True)
+                    bpy.utils.register_tool(tool, after={previous}, separator=False, group=len(group) > 1)
                     group_head = tool.bl_idname
                 else:
                     bpy.utils.register_tool(tool, after={group_head})
@@ -1466,9 +1564,16 @@ def register():
     bpy.types.Scene.fbp_gp_shape_tool = PointerProperty(type=FBP_GPShapeToolSettings)
     if not bpy.app.background:
         _register_tools()
+        _PEN_OVERLAY["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_pen_overlay, (), "WINDOW", "POST_PIXEL")
 
 
 def unregister():
+    if _PEN_OVERLAY["handle"] is not None:
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(_PEN_OVERLAY["handle"], "WINDOW")
+        except (ValueError, RuntimeError):
+            pass
+        _PEN_OVERLAY["handle"] = None
     _unregister_tools()
     _LAST.clear()
     _PEN.clear()
