@@ -63,6 +63,29 @@ try:
     # Polyline: closed or open, rounded at its inner corners only.
     poly = tools.shape_strokes_2d(tools.POLYLINE, dict(params, vertices=[(0, 0), (1, 0), (1, 1)], roundness=0.4, corner_type="ROUND", corner_points=0))
     assert len(poly[0][0]) == 4 and not poly[0][1], poly
+    # Full roundness: a square and a regular polygon become circles, with
+    # Round or Squircle corners; a rectangle becomes a pill.
+    for corner_type in ("ROUND", "SQUIRCLE"):
+        for kind, extra in ((tools.RECT, {"rx": 1.0, "ry": 1.0}), (tools.POLYGON, {"rx": 1.0, "ry": 1.0, "sides": 3}), (tools.POLYGON, {"rx": 1.0, "ry": 1.0, "sides": 6})):
+            full = tools.shape_strokes_2d(kind, dict(params, roundness=1.0, corner_type=corner_type, corner_points=6, **extra))[0][0]
+            radii = [math.hypot(*k[1]) for k in full]
+            assert max(radii) - min(radii) < 1.0e-6, (corner_type, kind, extra, min(radii), max(radii))
+    pill = tools.shape_strokes_2d(tools.RECT, dict(params, roundness=1.0, corner_type="SQUIRCLE"))[0][0]
+    # Every point of the pill's round ends is 1 from the center of its end.
+    for _l, (x, y), _r in pill:
+        if abs(x) > 1.0 + 1.0e-6:
+            assert abs(math.hypot(abs(x) - 1.0, y) - 1.0) < 1.0e-6, (x, y)
+    # Half roundness keeps the Squircle shape (not yet a circle).
+    half = tools.shape_strokes_2d(tools.RECT, dict(params, rx=1.0, ry=1.0, roundness=0.5, corner_type="SQUIRCLE"))[0][0]
+    radii = [math.hypot(*k[1]) for k in half]
+    assert max(radii) - min(radii) > 0.05, radii
+    # An open polyline: a corner reaches the line's end, not half the side;
+    # two corners stop where they touch.
+    quick = importlib.import_module(PACKAGE_NAME + ".gp_quick_shape")
+    reach = quick.corner_reach([(0, 0), (1, 0), (1, 4)], False)
+    assert set(reach) == {1} and abs(reach[1] - 0.98) < 1.0e-9, reach
+    reach = quick.corner_reach([(0, 0), (4, 0), (4, 1), (8, 1)], False)
+    assert abs(reach[1] - 0.5) < 1.0e-9 and abs(reach[2] - 0.5) < 1.0e-9, reach
     # Smooth line: a wavy path becomes few Bezier knots.
     path = [(i * 0.05, 0.3 * math.sin(i * 0.15)) for i in range(120)]
     knots = tools.smooth_knots(path, 0.5)

@@ -28,6 +28,7 @@ from .gp_quick_shape import (
     _HANDLE_ALIGN,
     _HANDLE_FREE,
     _attribute_value,
+    _circle_blend,
     _corner_curve,
     _curve_point_range,
     _mix,
@@ -170,7 +171,7 @@ def _segment(points, i, bezier):
     return (p0, p0.lerp(p3, 1.0 / 3.0), p0.lerp(p3, 2.0 / 3.0), p3)
 
 
-def _corner_points_3d(a, v, b, corner_type, corner_points, curve_type):
+def _corner_points_3d(a, v, b, corner_type, corner_points, curve_type, circle=0.0):
     """Points inside the corner from ``a`` to ``b`` at ``v``, in 3D:
     [(point, tangent, handle length)]; None when the corner is straight."""
     x = a - v
@@ -187,7 +188,7 @@ def _corner_points_3d(a, v, b, corner_type, corner_points, curve_type):
         d = p - v
         return (d.dot(x), d.dot(y))
 
-    curve = _corner_curve(flat(a), (0.0, 0.0), flat(b), corner_type, corner_points, curve_type)
+    curve = _corner_curve(flat(a), (0.0, 0.0), flat(b), corner_type, corner_points, curve_type, circle)
     return [
         (v + x * p[0] + y * p[1], x * t[0] + y * t[1], length)
         for p, t, length in curve
@@ -212,6 +213,9 @@ def round_stroke(stroke, corners, width, corner_type, corner_points):
     lengths = [(s[3] - s[0]).length for s in segments]
     # How far each corner reaches: the same along both its sides.
     reach = {}
+    # How close each corner is to the most it can reach: Squircle corners
+    # turn into circular arcs as they get there.
+    fullness = {}
     for i in corners:
         before, after = (i - 1) % count, i % count
         if before >= len(segments) or after >= len(segments):
@@ -219,9 +223,11 @@ def round_stroke(stroke, corners, width, corner_type, corner_points):
         limits = []
         for k, other in ((before, (i - 1) % count), (after, (i + 1) % count)):
             limits.append(lengths[k] * (0.5 if other in corners else _SIDE_LIMIT))
-        distance = min(width, *limits)
+        limit = min(limits)
+        distance = min(width, limit)
         if distance > 1.0e-7:
             reach[i] = distance
+            fullness[i] = distance / max(limit, 1.0e-12)
     if not reach:
         return None
     # Parameters where each segment starts and ends once corners are cut.
@@ -267,7 +273,7 @@ def round_stroke(stroke, corners, width, corner_type, corner_points):
         a = pieces[k_before][3]
         b = pieces[k_after][0]
         v = point["position"]
-        inner = _corner_points_3d(a, v, b, corner_type, corner_points, curve_type)
+        inner = _corner_points_3d(a, v, b, corner_type, corner_points, curve_type, _circle_blend(fullness[i]))
         if inner is None:
             result.append(dict(point))
             continue

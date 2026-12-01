@@ -1145,33 +1145,54 @@ def _unit(vector):
     return (vector[0] / length, vector[1] / length) if length > 1.0e-9 else (0.0, 0.0)
 
 
-def _corner_curve(a, v, b, corner_type, corner_points, curve_type):
+def _round_arc(a, v, b, n):
+    """``n`` points of the circular arc tangent to both sides at ``a`` and
+    ``b`` (``a`` and ``b`` as far from the corner ``v``):
+    [(point, tangent, handle length)], ends not included."""
+    e1, e2 = _unit((a[0] - v[0], a[1] - v[1])), _unit((b[0] - v[0], b[1] - v[1]))
+    bisector = _unit((e1[0] + e2[0], e1[1] + e2[1]))
+    half = math.acos(max(-1.0, min(1.0, e1[0] * e2[0] + e1[1] * e2[1]))) / 2.0
+    d = _dist(a, v)
+    radius = d * math.tan(half)
+    center = (v[0] + bisector[0] * d / math.cos(half), v[1] + bisector[1] * d / math.cos(half))
+    a0 = math.atan2(a[1] - center[1], a[0] - center[0])
+    a1 = math.atan2(b[1] - center[1], b[0] - center[0])
+    sweep = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
+    step = sweep / (n + 1)
+    handle = 4.0 / 3.0 * abs(math.tan(step / 4.0)) * radius
+    turn = 1.0 if sweep >= 0.0 else -1.0
+    result = []
+    for i in range(1, n + 1):
+        t = a0 + step * i
+        point = (center[0] + radius * math.cos(t), center[1] + radius * math.sin(t))
+        result.append((point, (-math.sin(t) * turn, math.cos(t) * turn), handle))
+    return result
+
+
+def _circle_blend(amount):
+    """How much a Squircle corner has turned into a circular arc: none up to
+    half the reach, all of it at the full reach, so a square at full
+    roundness is a circle and a long rectangle a pill."""
+    t = max(0.0, min(1.0, (float(amount) - 0.5) / 0.5))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _corner_curve(a, v, b, corner_type, corner_points, curve_type, circle=0.0):
     """Points inside a rounded corner from ``a`` to ``b`` (corner ``v``):
-    [(point, tangent, handle length)], ``a`` and ``b`` not included."""
+    [(point, tangent, handle length)], ``a`` and ``b`` not included.
+
+    ``circle`` (0 to 1) turns a Squircle corner into a circular arc.
+    """
     if corner_type == "ROUND":
         n = max(0, min(MAX_CORNER_POINTS, int(corner_points)))
         if n == 0:
             return []
-        e1, e2 = _unit((a[0] - v[0], a[1] - v[1])), _unit((b[0] - v[0], b[1] - v[1]))
-        bisector = _unit((e1[0] + e2[0], e1[1] + e2[1]))
-        half = math.acos(max(-1.0, min(1.0, e1[0] * e2[0] + e1[1] * e2[1]))) / 2.0
-        d = _dist(a, v)
-        radius = d * math.tan(half)
-        center = (v[0] + bisector[0] * d / math.cos(half), v[1] + bisector[1] * d / math.cos(half))
-        a0 = math.atan2(a[1] - center[1], a[0] - center[0])
-        a1 = math.atan2(b[1] - center[1], b[0] - center[0])
-        sweep = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
-        step = sweep / (n + 1)
-        handle = 4.0 / 3.0 * abs(math.tan(step / 4.0)) * radius
-        turn = 1.0 if sweep >= 0.0 else -1.0
-        result = []
-        for i in range(1, n + 1):
-            t = a0 + step * i
-            point = (center[0] + radius * math.cos(t), center[1] + radius * math.sin(t))
-            result.append((point, (-math.sin(t) * turn, math.cos(t) * turn), handle))
-        return result
+        return _round_arc(a, v, b, n)
     # Squircle: a quarter superellipse in the corner's own (skewed) frame.
     n = SQUIRCLE_POINTS.get(curve_type, SQUIRCLE_POINTS["POLY"])
+    circle = max(0.0, min(1.0, float(circle)))
+    if circle >= 0.999:
+        return _round_arc(a, v, b, n)
     c = (a[0] + b[0] - v[0], a[1] + b[1] - v[1])
     e1, e2 = (a[0] - c[0], a[1] - c[1]), (b[0] - c[0], b[1] - c[1])
     power = 2.0 / SQUIRCLE_EXPONENT
@@ -1181,7 +1202,14 @@ def _corner_curve(a, v, b, corner_type, corner_points, curve_type):
         return (c[0] + e1[0] * x + e2[0] * y, c[1] + e1[1] * x + e2[1] * y)
 
     thetas = [math.pi / 2.0 * i / (n + 1) for i in range(n + 2)]
-    points = [a] + [at(t) for t in thetas[1:-1]] + [b]
+    inner = [at(t) for t in thetas[1:-1]]
+    if circle > 0.0:
+        arc = _round_arc(a, v, b, n)
+        inner = [
+            (p[0] + (q[0] - p[0]) * circle, p[1] + (q[1] - p[1]) * circle)
+            for p, (q, _t, _h) in zip(inner, arc)
+        ]
+    points = [a] + inner + [b]
     result = []
     for i in range(1, n + 1):
         tangent = _unit((points[i + 1][0] - points[i - 1][0], points[i + 1][1] - points[i - 1][1]))
@@ -1189,11 +1217,44 @@ def _corner_curve(a, v, b, corner_type, corner_points, curve_type):
     return result
 
 
+# Share of a side an open line's first or last corner may take when the
+# side ends at the line's end, which is not rounded.
+END_SIDE_LIMIT = 0.98
+
+
+def corner_reach(vertices, cyclic, corners=None):
+    """Largest distance each corner may reach along both its sides: until it
+    touches the corner at the other end of a side (half the side), or the
+    end of an open line. {corner index: distance}; straight corners are
+    left out."""
+    count = len(vertices)
+    candidates = range(count) if cyclic else range(1, count - 1)
+    if corners is not None:
+        candidates = [i for i in candidates if i in corners]
+    bent = set()
+    for i in candidates:
+        p, v, n = vertices[i - 1], vertices[i], vertices[(i + 1) % count]
+        e1, e2 = _unit((p[0] - v[0], p[1] - v[1])), _unit((n[0] - v[0], n[1] - v[1]))
+        if e1 == (0.0, 0.0) or e2 == (0.0, 0.0) or abs(e1[0] * e2[1] - e1[1] * e2[0]) < 1.0e-4:
+            continue
+        bent.add(i)
+    reach = {}
+    for i in bent:
+        limits = []
+        for other in ((i - 1) % count, (i + 1) % count):
+            side = _dist(vertices[i], vertices[other])
+            limits.append(side * (0.5 if other in bent else END_SIDE_LIMIT))
+        reach[i] = min(limits)
+    return reach
+
+
 def corner_knots(vertices, cyclic, per_segment, corner_type, amount, corner_points, curve_type="POLY"):
     """Knots of a polyline or polygon with rounded or cut corners.
 
     ``amount`` (0 to 1) is how far each corner reaches along its sides, as
-    a share of half the shorter side. Sides keep ``per_segment`` points.
+    a share of the most it can reach (see ``corner_reach``): at 1 the
+    corners touch, a regular polygon becomes a circle and a rectangle a
+    pill (Squircle corners too). Sides keep ``per_segment`` points.
     Returns (knots, handle types).
     """
     vertices = [tuple(v) for v in vertices]
@@ -1210,21 +1271,20 @@ def corner_knots(vertices, cyclic, per_segment, corner_type, amount, corner_poin
             left = previous[2]
         outline.append((point, tangent, left, right))
 
-    corner_range = range(count) if cyclic else range(1, count - 1)
     cuts = {}
-    for i in corner_range:
+    for i, limit in corner_reach(vertices, cyclic).items():
         p, v, n = vertices[i - 1], vertices[i], vertices[(i + 1) % count]
-        d = amount * min(_dist(p, v), _dist(v, n)) / 2.0
-        e1, e2 = _unit((p[0] - v[0], p[1] - v[1])), _unit((n[0] - v[0], n[1] - v[1]))
-        if d < 1.0e-6 or abs(e1[0] * e2[1] - e1[1] * e2[0]) < 1.0e-4:
+        d = amount * limit
+        if d < 1.0e-6:
             continue
+        e1, e2 = _unit((p[0] - v[0], p[1] - v[1])), _unit((n[0] - v[0], n[1] - v[1]))
         cuts[i] = ((v[0] + e1[0] * d, v[1] + e1[1] * d), (v[0] + e2[0] * d, v[1] + e2[1] * d))
     for i in range(count):
         v = vertices[i]
         if i in cuts:
             a, b = cuts[i]
             inside = (_unit((v[0] - a[0], v[1] - a[1])), _unit((b[0] - v[0], b[1] - v[1])))
-            curve = _corner_curve(a, v, b, corner_type, corner_points, curve_type)
+            curve = _corner_curve(a, v, b, corner_type, corner_points, curve_type, _circle_blend(amount))
             if curve:
                 first, last = curve[0], curve[-1]
                 add(a, inside[0], None, _dist(a, first[0]) / 3.0 if corner_type != "ROUND" else first[2])
