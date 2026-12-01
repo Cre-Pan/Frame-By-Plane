@@ -54,6 +54,13 @@ All notable public changes to Frame By Plane are documented here.
 - **Solo** on a selected controller or a whole selected group solos the group's layers.
 - **Ungroup** (Ctrl+Shift+G or the button in the group box) dissolves a selected group: its layers and nested groups move to the parent collection and the empty collection is removed.
 
+### Grease Pencil Shape Tools
+
+- **New tools in the Draw mode toolbar**, with their own icons, in three groups after Blender's primitives: **Line, Arc, Arrow**; **Rectangle, Ellipse, Polygon, Star**; **Polyline, Smooth Line**.
+- **Drag to draw** with the active brush (its material, stroke and fill colors, size and strength). While drawing, the **mouse wheel** sets the sides, points or star points, **Shift** moves precisely, **Ctrl** snaps angles and makes squares and circles, and **Alt** draws from the center (it flips the arc). **Polyline**: click each point, double-click or Enter to finish, Backspace removes the last point, clicking the first point closes it. **Smooth Line**: draw freely; it becomes a smooth Bézier curve with few points.
+- **Tool Header:** brush, Material and Stroke/Fill colors, Size and Strength, then the shape's own settings: **X and Y** (or Length), **Sides**, star **Points** and **Inner Radius**, ellipse and arc **Points**, arc **Angle**, arrow **Head**, Smooth Line **Smoothness**, and for rectangles, polygons, stars and polylines the **Corner Type** (Squircle or Round), **Roundness** and corner **Points**. Changing them also changes the shape just drawn. A click without dragging draws a shape of the X and Y size.
+- Shapes are drawn on the plane set by Stroke Placement (Origin or 3D Cursor) and the Drawing Plane, as on the current keyframe (a new one with Auto Keying), and respect Draw on Back. Each shape keeps its kind and frame on its strokes, ready for the shape gizmo.
+
 ### Grease Pencil Round Corners
 
 - **Ctrl+B in Grease Pencil Edit Mode** rounds the selected points of the strokes, like Bevel for mesh vertices (also in the Point menu and the right-click menu as **Round Corners**). Move the mouse away from the selection to round more, **Shift** for precision, the **mouse wheel** for the points of a Round corner, **C** to switch between Squircle and Round; click or Enter to confirm, right-click or Esc to cancel.
