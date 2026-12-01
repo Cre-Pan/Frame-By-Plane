@@ -65,9 +65,7 @@ def _fbp_rna_property_name(value):
 
 
 def _fbp_normalize_rna_registry(value):
-    if isinstance(value, dict):
-        values = tuple(value)
-    elif isinstance(value, (tuple, list, set, frozenset)):
+    if isinstance(value, (dict, tuple, list, set, frozenset)):
         values = tuple(value)
     else:
         return {}
@@ -2627,8 +2625,8 @@ def _initialize_scene_preferences_after_register():
     global _preferences_init_attempts
     try:
         data = bpy.data
-        scenes = tuple(getattr(data, "scenes"))
-        is_saved = bool(getattr(data, "is_saved"))
+        scenes = tuple(data.scenes)
+        is_saved = bool(data.is_saved)
         context = bpy.context
     except FBP_DATA_ERRORS:
         _preferences_init_attempts += 1

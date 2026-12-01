@@ -178,7 +178,6 @@ LINE, ARC, ELLIPSE, RECT = "LINE", "ARC", "ELLIPSE", "RECT"
 POLYLINE, POLYGON = "POLYLINE", "POLYGON"
 # Handle types stored in ``handle_type_left/right`` (Blender's HD_FREE, HD_ALIGN).
 _HANDLE_FREE = 0
-_HANDLE_AUTO = 1
 _HANDLE_VECTOR = 2
 _HANDLE_ALIGN = 3
 
@@ -674,10 +673,6 @@ def _segment_distance(p, a, b):
     t = 0.0 if length2 <= 0.0 else min(max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2, 0.0), 1.0)
     return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
 
-
-def _outline_error(points, vertices, cyclic):
-    segments = list(zip(vertices, vertices[1:] + (vertices[:1] if cyclic else [])))
-    return sum(min(_segment_distance(p, a, b) for a, b in segments) for p in points) / float(len(points))
 
 
 def fit_polyline(points, cyclic=False):

@@ -84,12 +84,6 @@ def _param_at_distance(controls, distance, from_end):
     return 1.0 - middle if from_end else middle
 
 
-def _selection_names(drawing):
-    return [
-        a.name for a in drawing.attributes
-        if a.name.startswith(".selection") and a.domain == "POINT" and a.data_type == "BOOLEAN"
-    ]
-
 
 def read_stroke(drawing, index):
     """Every point of a stroke with all its attributes, and the stroke's state."""
