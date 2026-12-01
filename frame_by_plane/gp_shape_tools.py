@@ -122,6 +122,12 @@ class FBP_GPShapeToolSettings(PropertyGroup):
         name="Smoothness", description="How much the smooth line is simplified into few points with handles",
         default=0.5, min=0.0, max=1.0, subtype="FACTOR",
     )
+    show_gizmo: BoolProperty(
+        name="Shape Gizmo",
+        description="With the Select tool, show a box around the selected strokes to move, scale and rotate them, "
+        "with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)",
+        default=True,
+    )
 
 
 def tool_settings(context):
@@ -340,6 +346,15 @@ _SHAPE_ATTRIBUTES = (
     ("fbp_shape_kind", "INT"), ("fbp_shape_id", "INT"),
     ("fbp_shape_center", "FLOAT_VECTOR"), ("fbp_shape_u", "FLOAT_VECTOR"), ("fbp_shape_v", "FLOAT_VECTOR"),
 )
+# The shape's own settings, so the gizmo can rebuild it: sides or points,
+# inner radius / arc angle / arrow head, roundness, corner type and points.
+_PARAM_ATTRIBUTES = (
+    ("fbp_shape_count", "INT"), ("fbp_shape_ratio", "FLOAT"), ("fbp_shape_round", "FLOAT"),
+    ("fbp_shape_corner", "INT"), ("fbp_shape_check", "FLOAT"),
+)
+_CORNER_CODES = {item[0]: index for index, item in enumerate(CORNER_TYPE_ITEMS)}
+# Kinds the gizmo rebuilds from their settings; the others are moved as points.
+PARAMETRIC_KINDS = frozenset({LINE, ARC, ARROW, RECT, ELLIPSE, POLYGON, STAR})
 
 
 def _ensure_attribute(drawing, name, kind, domain):
@@ -396,8 +411,30 @@ def write_stroke(drawing, index, knots, cyclic, types, curve_type, style):
     return index
 
 
-def tag_shape(drawing, index, kind, shape_id, center, u, v):
-    """Keep the shape's kind and frame on its stroke (layer space)."""
+def stroke_checksum(drawing, index):
+    """A number that changes when the stroke's points are edited by hand."""
+    first, last = _curve_point_range(drawing, index)
+    positions = drawing.attributes["position"].data
+    total = float(last - first) * 0.001
+    for i in range(first, last):
+        x, y, z = positions[i].vector
+        total += x + 1.618 * y + 2.718 * z + 0.01 * (i - first) * (x - y)
+    return total
+
+
+def _param_values(kind, params):
+    if kind in (POLYGON, STAR):
+        count = int(params.get("sides", 3 if kind == POLYGON else 5))
+    else:
+        count = int(params.get("points", 0))
+    ratio = {STAR: "inner", ARC: "angle", ARROW: "head"}.get(kind)
+    ratio = float(params.get(ratio, 0.0)) if ratio else 0.0
+    corner = _CORNER_CODES.get(params.get("corner_type", "SQUIRCLE"), 0) * 1000 + int(params.get("corner_points", 4))
+    return count, ratio, float(params.get("roundness", 0.0)), corner
+
+
+def tag_shape(drawing, index, kind, shape_id, center, u, v, params=None):
+    """Keep the shape's kind, frame (layer space) and settings on its stroke."""
     values = (KIND_CODES[kind], shape_id, tuple(center), tuple(u), tuple(v))
     for (name, kind_name), value in zip(_SHAPE_ATTRIBUTES, values):
         attribute = _ensure_attribute(drawing, name, kind_name, "CURVE")
@@ -405,6 +442,65 @@ def tag_shape(drawing, index, kind, shape_id, center, u, v):
             attribute.data[index].value = value
         else:
             attribute.data[index].vector = value
+    if params is None:
+        return
+    values = _param_values(kind, params) + (stroke_checksum(drawing, index),)
+    for (name, kind_name), value in zip(_PARAM_ATTRIBUTES, values):
+        _ensure_attribute(drawing, name, kind_name, "CURVE").data[index].value = value
+
+
+def read_shape(drawing, index):
+    """Kind, frame (layer space) and settings of a shape stroke, or None.
+
+    ``params["edited"]`` is True when its points no longer match its settings
+    (edited by hand), so it can only be moved as points.
+    """
+    attributes = drawing.attributes
+    kind_attribute = attributes.get("fbp_shape_kind")
+    if kind_attribute is None or kind_attribute.domain != "CURVE":
+        return None
+    code = int(kind_attribute.data[index].value)
+    if not 1 <= code <= len(KINDS):
+        return None
+    kind = KINDS[code - 1]
+    try:
+        shape_id = int(attributes["fbp_shape_id"].data[index].value)
+        center = Vector(attributes["fbp_shape_center"].data[index].vector)
+        u = Vector(attributes["fbp_shape_u"].data[index].vector)
+        v = Vector(attributes["fbp_shape_v"].data[index].vector)
+    except (KeyError, *FBP_DATA_ERRORS):
+        return None
+    params = {}
+    edited = kind not in PARAMETRIC_KINDS
+    values = []
+    for name, _kind_name in _PARAM_ATTRIBUTES:
+        attribute = attributes.get(name)
+        if attribute is None or attribute.domain != "CURVE":
+            edited = True
+            values = []
+            break
+        values.append(attribute.data[index].value)
+    if values:
+        count, ratio, roundness, corner, check = values
+        if kind in (POLYGON, STAR):
+            params["sides"] = max(3, int(count))
+        elif kind in (ELLIPSE, ARC):
+            params["points"] = max(3, int(count))
+        if kind == STAR:
+            params["inner"] = ratio
+        elif kind == ARC:
+            params["angle"] = ratio
+        elif kind == ARROW:
+            params["head"] = ratio
+        params["roundness"] = roundness
+        corner = int(corner)
+        params["corner_type"] = CORNER_TYPE_ITEMS[max(0, min(len(CORNER_TYPE_ITEMS) - 1, corner // 1000))][0]
+        params["corner_points"] = corner % 1000
+        now = stroke_checksum(drawing, index)
+        if abs(now - check) > 1.0e-4 * max(1.0, abs(now)):
+            edited = True
+    params["edited"] = edited
+    return {"kind": kind, "id": shape_id, "center": center, "u": u, "v": v, "params": params}
 
 
 def find_shape_strokes(drawing, shape_id):
@@ -452,7 +548,7 @@ def place_shape(drawing, kind, params, frame, style, indices=None, shape_id=None
         index = indices[n] if n < len(indices) else None
         index = write_stroke(drawing, index, located, cyclic, types, curve_type, style)
         if shape_id is not None:
-            tag_shape(drawing, index, kind, shape_id, center, u, v)
+            tag_shape(drawing, index, kind, shape_id, center, u, v, params)
         result.append(index)
     return result
 

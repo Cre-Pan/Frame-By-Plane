@@ -100,6 +100,29 @@ try:
     line = tools.place_shape(drawing, tools.LINE, params, frame, style, arrow, arrow_id)
     assert len(line) == 1 and len(drawing.strokes) == 2
 
+    # 3. The shape keeps its settings; a hand edit is noticed.
+    shape = tools.read_shape(drawing, line[0])
+    assert shape["kind"] == tools.LINE and not shape["params"]["edited"], shape
+    star_index = tools.find_shape_strokes(drawing, shape_id)[0]
+    shape = tools.read_shape(drawing, star_index)
+    assert shape["kind"] == tools.STAR and shape["params"]["sides"] == 7 and abs(shape["params"]["inner"] - 0.5) < 1.0e-6, shape
+    assert not shape["params"]["edited"]
+    drawing.strokes[star_index].points[3].position = (5.0, 0.0, 5.0)
+    assert tools.read_shape(drawing, star_index)["params"]["edited"]
+
+    # 4. The gizmo reads the selected shape in its own frame.
+    gizmo = importlib.import_module(PACKAGE_NAME + ".gp_shape_gizmo")
+    bpy.context.view_layer.objects.active = obj
+    rect_id = tools._next_shape_id(drawing)
+    rect = tools.place_shape(drawing, tools.RECT, params, frame, style, None, rect_id)
+    selection = drawing.attributes.new(".selection", "BOOLEAN", "CURVE")
+    for i in range(len(drawing.strokes)):
+        selection.data[i].value = i in rect
+    target = gizmo.read_target(bpy.context)
+    assert target is not None and target.parametric and target.shape["kind"] == tools.RECT
+    assert all(abs(a - b) < 1.0e-5 for a, b in zip(target.box, (-2.0, 2.0, -1.0, 1.0))), target.box
+    assert (target.pivot - Vector((1.0, 0.0, 0.0))).length < 1.0e-5, target.pivot
+
     print("FBPTEST gp shape tools: PASS")
 except Exception:
     traceback.print_exc()

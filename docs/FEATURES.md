@@ -23,6 +23,7 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 - Independent Grease Pencil Stroke and Fill colors in Draw, Vertex Paint and Edit modes
 - Stroke, Fill and Both drawing targets, mixed-selection swatches, X swap and Stroke-only Shift+X sampling
 - Grease Pencil Shape Tools: Line, Arc, Arrow, Rectangle, Ellipse, Polygon, Star, Polyline and Smooth Line in the Draw mode toolbar, with X/Y, sides/points, inner radius and corner roundness in the Tool Header (live on the last shape)
+- Grease Pencil Shape Gizmo (5.3, Select tool in Draw mode): move, scale, rotate around a movable pivot; shape handles for sides/points, inner radius, roundness, arc curvature, line ends; Bézier points and handles
 - Grease Pencil Round Corners: Ctrl+B in Edit Mode rounds the selected points (Squircle or Round, Width, Corner Points; 0 points = bevel cut), with Bezier segments split exactly
 - Grease Pencil Quick Shape: rest the pen at the end of a line, arc, ellipse, rectangle, polyline or polygon to get a clean shape with only its own points; mouse wheel for the point count, Shift for precision, Ctrl to snap, Points, Curve Type and Corner Type (Squircle/Round) in Adjust Last Operation, on/off button in the 3D Viewport header
 - Camera-facing layers, projectors and 2.5D depth controls

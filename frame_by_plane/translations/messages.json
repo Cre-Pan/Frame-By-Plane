@@ -8210,5 +8210,12 @@
  "Draw a star; the mouse wheel sets its points",
  "Click each point; double-click or Enter to finish, click the first point to close",
  "Smooth Line",
- "Draw freely; the line becomes a smooth curve with few points"
+ "Draw freely; the line becomes a smooth curve with few points",
+ "Shape Gizmo",
+ "With the Select tool, show a box around the selected strokes to move, scale and rotate them, with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)",
+ "Drag to edit the selected strokes",
+ "Part",
+ "Could not draw the shape gizmo",
+ "Could not read the selected strokes",
+ "Could not edit the shape"
 ]

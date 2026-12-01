@@ -7830,5 +7830,12 @@
 "Draw a star; the mouse wheel sets its points": "星を描画。ホイールで頂点数を設定",
 "Click each point; double-click or Enter to finish, click the first point to close": "各点をクリック。ダブルクリックまたは Enter で終了、最初の点をクリックで閉じる",
 "Smooth Line": "なめらかな線",
-"Draw freely; the line becomes a smooth curve with few points": "自由に描画。線は少ない点のなめらかな曲線になります"
+"Draw freely; the line becomes a smooth curve with few points": "自由に描画。線は少ない点のなめらかな曲線になります",
+"Shape Gizmo": "図形ギズモ",
+"With the Select tool, show a box around the selected strokes to move, scale and rotate them, with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)": "選択ツールで、選択したストロークの周りに移動・拡大縮小・回転用のボックスを表示し、図形の設定（辺、頂点、丸み、円弧、ベジエハンドル）のハンドルも表示します",
+"Drag to edit the selected strokes": "ドラッグして選択したストロークを編集",
+"Part": "部分",
+"Could not draw the shape gizmo": "図形ギズモを描画できませんでした",
+"Could not read the selected strokes": "選択したストロークを読み取れませんでした",
+"Could not edit the shape": "図形を編集できませんでした"
 }

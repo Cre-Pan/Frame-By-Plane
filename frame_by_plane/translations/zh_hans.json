@@ -7832,5 +7832,12 @@
 "Draw a star; the mouse wheel sets its points": "绘制星形；滚轮设置角数",
 "Click each point; double-click or Enter to finish, click the first point to close": "单击每个点；双击或回车结束，单击第一个点闭合",
 "Smooth Line": "平滑线",
-"Draw freely; the line becomes a smooth curve with few points": "自由绘制；线条会变成点数很少的平滑曲线"
+"Draw freely; the line becomes a smooth curve with few points": "自由绘制；线条会变成点数很少的平滑曲线",
+"Shape Gizmo": "形状控件",
+"With the Select tool, show a box around the selected strokes to move, scale and rotate them, with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)": "使用选择工具时，在选中笔画周围显示框以移动、缩放和旋转，并显示形状设置的控制柄（边、角、圆润度、圆弧、贝塞尔控制柄）",
+"Drag to edit the selected strokes": "拖动以编辑选中的笔画",
+"Part": "部分",
+"Could not draw the shape gizmo": "无法绘制形状控件",
+"Could not read the selected strokes": "无法读取选中的笔画",
+"Could not edit the shape": "无法编辑形状"
 }

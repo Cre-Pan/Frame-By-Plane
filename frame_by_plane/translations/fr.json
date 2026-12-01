@@ -7699,5 +7699,12 @@
 "Click each point; double-click or Enter to finish, click the first point to close": "Cliquez chaque point ; double-clic ou Entrée pour finir, cliquez le premier point pour fermer",
 "Smooth Line": "Ligne lisse",
 "Draw freely; the line becomes a smooth curve with few points": "Dessinez librement ; la ligne devient une courbe lisse avec peu de points",
-"Angle": "Angle"
+"Angle": "Angle",
+"Shape Gizmo": "Gizmo de forme",
+"With the Select tool, show a box around the selected strokes to move, scale and rotate them, with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)": "Avec l'outil Sélection, affiche un cadre autour des traits sélectionnés pour les déplacer, les mettre à l'échelle et les pivoter, avec les poignées des réglages de la forme (côtés, branches, arrondi, arc, poignées de Bézier)",
+"Drag to edit the selected strokes": "Glissez pour modifier les traits sélectionnés",
+"Part": "Partie",
+"Could not draw the shape gizmo": "Impossible de dessiner le gizmo de forme",
+"Could not read the selected strokes": "Impossible de lire les traits sélectionnés",
+"Could not edit the shape": "Impossible de modifier la forme"
 }

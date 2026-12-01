@@ -8061,5 +8061,12 @@
 "Draw a star; the mouse wheel sets its points": "Disegna una stella; la rotella imposta le punte",
 "Click each point; double-click or Enter to finish, click the first point to close": "Clic su ogni punto; doppio clic o Invio per finire, clic sul primo punto per chiudere",
 "Smooth Line": "Linea smooth",
-"Draw freely; the line becomes a smooth curve with few points": "Disegna liberamente; la linea diventa una curva morbida con pochi punti"
+"Draw freely; the line becomes a smooth curve with few points": "Disegna liberamente; la linea diventa una curva morbida con pochi punti",
+"Shape Gizmo": "Gizmo forme",
+"With the Select tool, show a box around the selected strokes to move, scale and rotate them, with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)": "Con lo strumento Seleziona, mostra un riquadro attorno ai tratti selezionati per spostarli, scalarli e ruotarli, con le maniglie delle impostazioni della forma (lati, punte, arrotondamento, arco, maniglie Bézier)",
+"Drag to edit the selected strokes": "Trascina per modificare i tratti selezionati",
+"Part": "Parte",
+"Could not draw the shape gizmo": "Impossibile disegnare il gizmo forme",
+"Could not read the selected strokes": "Impossibile leggere i tratti selezionati",
+"Could not edit the shape": "Impossibile modificare la forma"
 }
