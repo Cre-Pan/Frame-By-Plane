@@ -410,6 +410,25 @@ def _retag_shape(target, m):
     _read_shape_frame(target, target.strokes)
 
 
+def _shape_through(target, m):
+    """The target's shape moved by ``m`` (in the gizmo's plane), in memory."""
+    plane = _STATE["plane"]
+    shape = target.shape
+
+    def through(world):
+        return plane.to3d(h_apply(m, plane.to2d(world)), plane.height(world))
+
+    center = shape["center"]
+    moved = through(center)
+    u = through(center + shape["x_axis"] * shape["rx"]) - moved
+    v = through(center + shape["y_axis"] * shape["ry"]) - moved
+    if u.length < 1.0e-12 or v.length < 1.0e-12:
+        return
+    shape["center"], shape["rx"], shape["ry"] = moved, u.length, v.length
+    shape["x_axis"], shape["y_axis"] = u.normalized(), v.normalized()
+    target.parametric = True
+
+
 def _apply_retag():
     m = _STATE.pop("retag", None)
     if m is None:
@@ -533,6 +552,10 @@ def _attach_state(target):
         # A shape is read again each time: keep the gizmo in the plane it
         # was made in, as long as the shape did not change.
         target.plane = _STATE["plane"]
+    if "retag" in _STATE and target.shape is not None and not target.parametric:
+        # Blender's G/R/S is still moving the shape and its frame is not
+        # written yet: show it where it is, so the gizmo does not flicker.
+        _shape_through(target, _STATE["retag"])
     # The gizmo's box is kept in its own plane.
     target.plane = _STATE["plane"]
     target.h = _STATE["h"]
