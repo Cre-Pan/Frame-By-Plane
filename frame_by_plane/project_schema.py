@@ -6,7 +6,7 @@ that contract and validates loaded Scenes without attempting historic upgrades.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .constants import FBP_PUBLIC_VERSION_STRING
 from .runtime import FBP_DATA_ERRORS
@@ -56,7 +56,7 @@ def mark_scene_current(scene):
             return False
         scene[FBP_PROJECT_SCHEMA_KEY] = FBP_PROJECT_SCHEMA_VERSION
         scene[FBP_PROJECT_VERSION_KEY] = FBP_PUBLIC_VERSION_STRING
-        scene[FBP_PROJECT_CONTRACT_AT_KEY] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        scene[FBP_PROJECT_CONTRACT_AT_KEY] = datetime.now(UTC).isoformat(timespec="seconds")
         return True
     except FBP_DATA_ERRORS:
         return False

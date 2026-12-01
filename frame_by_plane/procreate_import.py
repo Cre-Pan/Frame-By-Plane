@@ -15,7 +15,8 @@ import io
 import os
 import plistlib
 import struct
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 import uuid as uuid_module
 import zipfile
 import zlib
@@ -75,7 +76,7 @@ class FBP_ProcreateLayer:
     mask_visible: bool = True
     mask_opacity: float = 1.0
     source_index: int = 0
-    children: list["FBP_ProcreateLayer"] = field(default_factory=list)
+    children: list[FBP_ProcreateLayer] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     @property

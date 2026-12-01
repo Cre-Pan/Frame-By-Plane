@@ -838,9 +838,7 @@ def _draw_group_boxes():
         selected = group_selected(collection, scene)
         partly = any(rig.select_get() for rig in rigs)
         color = _group_color(context, collection)
-        if collection == entered:
-            alpha, width = 1.0, _GROUP_SELECTED_WIDTH
-        elif selected:
+        if collection == entered or selected:
             alpha, width = 1.0, _GROUP_SELECTED_WIDTH
         elif partly:
             alpha, width = 0.85, _GROUP_LINE_WIDTH

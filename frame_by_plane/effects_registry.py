@@ -3421,9 +3421,7 @@ def fbp_effect_supported_for_rig(rig, effect_id):
         return True
     definition = fbp_effect_definition(effect_id)
     contract = fbp_effect_runtime_contract(effect_id)
-    if not definition or not contract or bool(definition.get("custom_invalid", False)):
-        result = False
-    elif "IMAGE_PLANE" not in contract["targets"]:
+    if not definition or not contract or bool(definition.get("custom_invalid", False)) or "IMAGE_PLANE" not in contract["targets"]:
         result = False
     elif contract["requires_mesh_plane"] and not _fbp_rig_has_mesh_plane(rig):
         # Shader effects and explicitly mesh-bound geometry effects require the

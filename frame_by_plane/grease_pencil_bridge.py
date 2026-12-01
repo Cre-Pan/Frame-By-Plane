@@ -8984,6 +8984,9 @@ def _deferred_gp_startup_bootstrap():
 
 @persistent
 def fbp_gp_load_post(_dummy):
+    # Mask raster buffers belong to the previous file; release them (up to
+    # 48 MB) instead of keeping them until the add-on is disabled.
+    _gp_mask_raster_module().clear_runtime_caches()
     # Background snapshots are rendered immediately after load. Avoid queuing a
     # broad authoring/bootstrap task that could wake during the native render;
     # the render guard and frame handlers resolve GP canvases scene-locally.

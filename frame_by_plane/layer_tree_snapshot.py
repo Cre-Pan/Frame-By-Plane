@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import time
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 
 SNAPSHOT_TTL_SECONDS = 0.0
 SNAPSHOT_MAX_SCENES = 4
 
-_SNAPSHOTS: "OrderedDict[object, dict[str, Any]]" = OrderedDict()
+_SNAPSHOTS: OrderedDict[object, dict[str, Any]] = OrderedDict()
 _MODE_COUNTS: dict[object, dict[str, Any]] = {}
 _METRICS = {
     "requests": 0,

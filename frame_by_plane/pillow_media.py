@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import re
-from typing import Callable
+from collections.abc import Callable
 
 
 FBP_PILLOW_CONVERT_EXTENSIONS = frozenset({".avif"})
@@ -94,7 +94,7 @@ def _load_prepared_cache(
     fps: float,
 ) -> FBPPreparedMedia | None:
     try:
-        with open(manifest_path, "r", encoding="utf-8") as handle:
+        with open(manifest_path, encoding="utf-8") as handle:
             payload = json.load(handle)
         if int(payload.get("schema", 0)) != _CACHE_SCHEMA:
             return None

@@ -4235,9 +4235,9 @@ def fbp_repair_native_sequence_timing_scene(scene=None):
                 # Generated runtime files can disappear outside Blender. A
                 # missing blank frame is rewritten in place; anything else
                 # needs new proxies from the source frames.
-                if fbp_restore_blank_runtime_frame(mat) and _runtime_sequence_is_available(mat):
-                    repaired += 1
-                elif rebuild_native_sequence_from_rig(rig):
+                if (
+                    fbp_restore_blank_runtime_frame(mat) and _runtime_sequence_is_available(mat)
+                ) or rebuild_native_sequence_from_rig(rig):
                     repaired += 1
                 else:
                     _warn(f"Could not restore native runtime media for {getattr(rig, 'name', 'layer')}")

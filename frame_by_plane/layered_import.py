@@ -730,7 +730,7 @@ def _layer_record_to_json(record: FBP_LayeredLayerRecord) -> dict[str, Any]:
 
 def _load_layered_cache(manifest_path: str, source_path: str, source_key: str, option_key: str):
     try:
-        with open(manifest_path, "r", encoding="utf-8") as handle:
+        with open(manifest_path, encoding="utf-8") as handle:
             payload = json.load(handle)
     except (OSError, ValueError, TypeError):
         return None

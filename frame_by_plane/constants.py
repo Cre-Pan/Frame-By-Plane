@@ -240,7 +240,6 @@ FBP_ICONS = {
     'RESTRICT_SELECT_ON': 'RESTRICT_SELECT_ON',  # Linked plane not selectable/locked selectability.
     'RESTRICT_VIEW_ON': 'RESTRICT_VIEW_ON',  # Camera setup section.
     'RIGHTARROW': 'RIGHTARROW',  # Collapsed thin disclosure arrow.
-    'SHADERFX': 'SHADERFX',  # Effects and Image Effects categories.
     'SNAP_GRID': 'SNAP_GRID',  # Pixel/Closest filter icon.
     'SNAP_FACE': 'SNAP_FACE',  # White preset icon.
     'SORTALPHA': 'SORTALPHA',  # A-Z sort buttons.
@@ -263,7 +262,6 @@ FBP_ICONS = {
     'TEXTURE_DATA': 'TEXTURE_DATA',  # Transparent procedural/empty frame icon.
     'TRIA_DOWN_BAR': 'TRIA_DOWN_BAR',  # Move active frame to the bottom.
     'TRIA_UP_BAR': 'TRIA_UP_BAR',  # Move active frame to the top.
-    'TIME': 'TIME',  # Import/profile report icon.
     'TOOL_SETTINGS': 'TOOL_SETTINGS',  # Settings cleanup and maintenance actions.
     'URL': 'URL',  # External review/support links.
     'CANCEL': 'CANCEL',  # Dismiss/disable optional prompts.

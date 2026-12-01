@@ -1075,7 +1075,7 @@ FBP_BUILTIN_EFFECT_PRESETS = {
 
 def _fbp_effect_property_names(effect_id):
     definition = fbp_effect_definition(effect_id)
-    names = list((definition.get("property_map", {}) or {}))
+    names = list(definition.get("property_map", {}) or {})
     names.extend(definition.get("extra_properties", ()))
     if definition.get("evolve_property"):
         names.extend(

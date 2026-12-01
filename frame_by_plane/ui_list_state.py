@@ -27,7 +27,7 @@ _UI_STATE_ERRORS = (
     ValueError,
 )
 _TRANSIENT_MAX_ENTRIES = 1024
-_TRANSIENT_STATE: "OrderedDict[tuple[tuple[object, ...], str], object]" = OrderedDict()
+_TRANSIENT_STATE: OrderedDict[tuple[tuple[object, ...], str], object] = OrderedDict()
 
 # UIList rows are backed by Blender RNA collections. A deferred rebuild that
 # clears/repopulates one of those collections immediately after draw_item() can
@@ -461,7 +461,7 @@ def harden_ui_list_class(cls):
                 except Exception:
                     pass
                 return None
-        setattr(cls, "draw_item", guarded_draw_item)
+        cls.draw_item = guarded_draw_item
 
     draw_filter = getattr(cls, "draw_filter", None)
     if callable(draw_filter):
@@ -478,7 +478,7 @@ def harden_ui_list_class(cls):
                 # list or abort the containing panel. The row callbacks remain
                 # available and Blender can redraw normally on the next event.
                 return None
-        setattr(cls, "draw_filter", guarded_draw_filter)
+        cls.draw_filter = guarded_draw_filter
 
     filter_items = getattr(cls, "filter_items", None)
     if callable(filter_items):
@@ -502,10 +502,10 @@ def harden_ui_list_class(cls):
                 _UI_LIST_RUNTIME_ERRORS += 1
                 count = _safe_ui_list_count(data, propname)
                 return _safe_ui_list_fallback_flags(self, count), []
-        setattr(cls, "filter_items", guarded_filter_items)
+        cls.filter_items = guarded_filter_items
 
     try:
-        setattr(cls, "_fbp_ui_list_hardened", True)
+        cls._fbp_ui_list_hardened = True
     except Exception:
         pass
     return cls

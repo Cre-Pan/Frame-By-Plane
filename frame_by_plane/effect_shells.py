@@ -1454,7 +1454,7 @@ def _link_effect_node(node, modifier, mapping, token):
         if len(path.encode("utf-8")) > _MAX_ATTRIBUTE_NAME:
             continue
         # Node names are capped at 63 bytes: hash the owner node and socket.
-        digest = hashlib.sha1(f"{node.name}\x1f{socket_name}".encode("utf-8")).hexdigest()[:12]
+        digest = hashlib.sha1(f"{node.name}\x1f{socket_name}".encode()).hexdigest()[:12]
         name = f"FBP Shell {digest}"
         attr_node = tree.nodes.get(name)
         if attr_node is None:
