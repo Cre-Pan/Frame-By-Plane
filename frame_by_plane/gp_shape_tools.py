@@ -1,0 +1,1056 @@
+"""Grease Pencil shape tools for the Draw mode toolbar.
+
+Line, Arc, Arrow, Rectangle, Ellipse, Polygon, Star, Polyline and Smooth
+Line. Drag to draw (Polyline: click each point, double-click or Enter to
+finish). While drawing: mouse wheel for sides, star points or points, Shift
+for precision, Ctrl to snap (angles, squares and circles), Alt to draw from
+the center.
+
+The Tool Header shows the brush, its colors (material, stroke and fill) and
+size, then the shape's own settings: Width and Height, sides or points,
+inner radius, corner type and roundness. Changing them also changes the
+shape just drawn.
+
+Every shape stroke keeps its parameters in curve attributes (``fbp_shape_*``)
+so it can be rebuilt with other settings.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+
+import bpy
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty
+from bpy.types import Operator, PropertyGroup, WorkSpaceTool
+from bpy_extras import view3d_utils
+from mathutils import Vector, geometry
+
+from . import gp_quick_shape as quick
+from .gp_quick_shape import (
+    CORNER_TYPE_ITEMS,
+    MAX_CORNER_POINTS,
+    _HANDLE_ALIGN,
+    _HANDLE_FREE,
+    _curve_point_range,
+    _layer_to_world,
+    corner_knots,
+    shape_knots,
+)
+from .registration import register_classes, unregister_classes
+from .runtime import FBP_DATA_ERRORS, fbp_warn_once
+
+LINE, ARC, ARROW = "LINE", "ARC", "ARROW"
+RECT, ELLIPSE, POLYGON, STAR = "RECT", "ELLIPSE", "POLYGON", "STAR"
+POLYLINE, SMOOTH = "POLYLINE", "SMOOTH"
+KINDS = (LINE, ARC, ARROW, RECT, ELLIPSE, POLYGON, STAR, POLYLINE, SMOOTH)
+KIND_CODES = {kind: index + 1 for index, kind in enumerate(KINDS)}
+KIND_ITEMS = tuple((kind, kind.title(), "") for kind in KINDS)
+BOX_KINDS = frozenset({RECT, ELLIPSE, POLYGON, STAR})
+CORNER_KINDS = frozenset({RECT, POLYGON, STAR, POLYLINE})
+CURVE_TYPE = {
+    LINE: "POLY", ARC: "BEZIER", ARROW: "POLY", RECT: "POLY", ELLIPSE: "POLY",
+    POLYGON: "POLY", STAR: "POLY", POLYLINE: "POLY", SMOOTH: "BEZIER",
+}
+ICON_DIR = os.path.join(os.path.dirname(__file__), "assets", "icons", "tools")
+_CLICK_PX = 4.0
+_PRECISION = 0.25
+# Last shape drawn: what the Tool Header settings change.
+_LAST = {}
+_UPDATING = {"active": False}
+
+
+# -- settings ------------------------------------------------------------------
+
+
+def _settings_changed(self, context):
+    if _UPDATING["active"]:
+        return
+    try:
+        rebuild_last_shape(context)
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("gp_shape_tools.rebuild", "Could not change the last shape", exc)
+
+
+class FBP_GPShapeToolSettings(PropertyGroup):
+    size_x: FloatProperty(
+        name="Width", description="Width of the shape. Click without dragging to draw a shape of this size",
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+    )
+    size_y: FloatProperty(
+        name="Height", description="Height of the shape. Click without dragging to draw a shape of this size",
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+    )
+    sides: IntProperty(
+        name="Sides", description="Sides of the polygon", default=3, min=3, max=64, update=_settings_changed,
+    )
+    star_points: IntProperty(
+        name="Points", description="Points of the star", default=5, min=3, max=64, update=_settings_changed,
+    )
+    inner_radius: FloatProperty(
+        name="Inner Radius", description="Inner radius of the star, as a share of the outer radius",
+        default=0.5, min=0.05, max=1.0, subtype="FACTOR", update=_settings_changed,
+    )
+    ellipse_points: IntProperty(
+        name="Points", description="Points of the ellipse", default=24, min=3, max=256, update=_settings_changed,
+    )
+    arc_angle: FloatProperty(
+        name="Angle", description="How much of a circle the arc covers",
+        default=math.radians(90.0), min=math.radians(5.0), max=math.radians(350.0), subtype="ANGLE",
+        update=_settings_changed,
+    )
+    arc_points: IntProperty(
+        name="Points", description="Points of the arc", default=3, min=3, max=256, update=_settings_changed,
+    )
+    head_size: FloatProperty(
+        name="Head", description="Size of the arrow head, as a share of the arrow's length",
+        default=0.25, min=0.02, max=1.0, subtype="FACTOR", update=_settings_changed,
+    )
+    corner_type: EnumProperty(
+        name="Corner Type", description="How the corners are rounded",
+        items=CORNER_TYPE_ITEMS, default="SQUIRCLE", update=_settings_changed,
+    )
+    roundness: FloatProperty(
+        name="Roundness", description="How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side",
+        default=0.0, min=0.0, max=1.0, subtype="FACTOR", update=_settings_changed,
+    )
+    corner_points: IntProperty(
+        name="Corner Points", description="Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel",
+        default=4, min=0, max=MAX_CORNER_POINTS, update=_settings_changed,
+    )
+    smoothness: FloatProperty(
+        name="Smoothness", description="How much the smooth line is simplified into few points with handles",
+        default=0.5, min=0.0, max=1.0, subtype="FACTOR",
+    )
+    show_gizmo: BoolProperty(
+        name="Shape Gizmo",
+        description="With the Select tool, show a box around the selected strokes to move, scale and rotate them, "
+        "with the handles of the shape's own settings (sides, points, roundness, arc, Bezier handles)",
+        default=True,
+    )
+
+
+def tool_settings(context):
+    return getattr(context.scene, "fbp_gp_shape_tool", None)
+
+
+# -- shape geometry (2D, in the shape's own frame) ------------------------------
+
+
+def _bulge_arc(rx, angle, points):
+    """Knots of an arc from (-rx, 0) to (rx, 0) covering ``angle``, bulging up."""
+    angle = max(math.radians(1.0), min(angle, math.radians(359.0)))
+    radius = rx / math.sin(angle / 2.0)
+    center_y = -radius * math.cos(angle / 2.0)
+    t0 = math.atan2(0.0 - center_y, -rx)
+    shape = {"kind": quick.ARC, "center": (0.0, center_y), "rx": radius, "ry": radius, "angle": 0.0, "t0": t0, "sweep": -angle}
+    return shape_knots(shape, points)
+
+
+def _corner_options(kind, params, curve_type):
+    if kind not in CORNER_KINDS or params.get("roundness", 0.0) <= 0.0:
+        return None
+    return (params.get("corner_type", "SQUIRCLE"), params["roundness"], params.get("corner_points", 4), curve_type)
+
+
+def _outline(kind, vertices, cyclic, params, curve_type):
+    rounding = _corner_options(kind, params, curve_type)
+    if rounding is not None:
+        knots, types = corner_knots(vertices, cyclic, 1, *rounding)
+        return knots, types
+    knots = quick._polyline_knots([tuple(v) for v in vertices], cyclic)
+    return knots, [(_HANDLE_FREE, _HANDLE_FREE)] * len(knots)
+
+
+def shape_strokes_2d(kind, params, curve_type=None):
+    """Strokes of a shape in its own 2D frame: [(knots, cyclic, types)].
+
+    The frame has the shape's center at the origin and its half sizes
+    ``rx`` and ``ry`` along x and y. Lines, arrows and arcs go from
+    (-rx, 0) to (rx, 0).
+    """
+    curve_type = curve_type or CURVE_TYPE[kind]
+    rx, ry = max(params.get("rx", 0.0), 1.0e-6), max(params.get("ry", 0.0), 1.0e-6)
+    if kind == LINE:
+        knots = quick._polyline_knots([(-rx, 0.0), (rx, 0.0)], False)
+        return [(knots, False, [(_HANDLE_FREE, _HANDLE_FREE)] * 2)]
+    if kind == ARROW:
+        shaft = quick._polyline_knots([(-rx, 0.0), (rx, 0.0)], False)
+        head = max(params.get("head", 0.25), 0.01) * 2.0 * rx
+        wing = head * math.tan(math.radians(30.0))
+        tip = quick._polyline_knots([(rx - head, wing), (rx, 0.0), (rx - head, -wing)], False)
+        free = (_HANDLE_FREE, _HANDLE_FREE)
+        return [(shaft, False, [free] * 2), (tip, False, [free] * 3)]
+    if kind == ARC:
+        knots, _cyclic, types = _bulge_arc(rx, params.get("angle", math.radians(90.0)), params.get("points", 3))
+        return [(knots, False, types)]
+    if kind == ELLIPSE:
+        shape = {
+            "kind": quick.ELLIPSE, "center": (0.0, 0.0), "rx": rx, "ry": ry, "angle": 0.0,
+            "ccw": False, "phase": math.pi / 2.0,
+        }
+        knots, cyclic, types = shape_knots(shape, params.get("points", 24))
+        return [(knots, cyclic, types)]
+    if kind == RECT:
+        vertices = [(-rx, ry), (rx, ry), (rx, -ry), (-rx, -ry)]
+    elif kind == POLYGON:
+        sides = max(3, int(params.get("sides", 3)))
+        vertices = [
+            (rx * math.cos(math.pi / 2.0 - 2.0 * math.pi * k / sides), ry * math.sin(math.pi / 2.0 - 2.0 * math.pi * k / sides))
+            for k in range(sides)
+        ]
+    elif kind == STAR:
+        points = max(3, int(params.get("sides", 5)))
+        inner = max(0.01, params.get("inner", 0.5))
+        vertices = []
+        for k in range(points * 2):
+            angle = math.pi / 2.0 - math.pi * k / points
+            scale = 1.0 if k % 2 == 0 else inner
+            vertices.append((rx * scale * math.cos(angle), ry * scale * math.sin(angle)))
+    elif kind == POLYLINE:
+        vertices = [tuple(v) for v in params.get("vertices", ())]
+        if len(vertices) < 2:
+            return []
+        cyclic = bool(params.get("cyclic", False))
+        knots, types = _outline(kind, vertices, cyclic, params, curve_type)
+        return [(knots, cyclic, types)]
+    elif kind == SMOOTH:
+        knots = params.get("knots") or []
+        if len(knots) < 2:
+            return []
+        return [(knots, False, [(_HANDLE_ALIGN, _HANDLE_ALIGN)] * len(knots))]
+    else:
+        return []
+    knots, types = _outline(kind, vertices, True, params, curve_type)
+    return [(knots, True, types)]
+
+
+def smooth_knots(points, smoothness):
+    """Few Bezier knots with aligned handles along a free hand path."""
+    if len(points) < 2:
+        return []
+    size = max(math.hypot(max(p[0] for p in points) - min(p[0] for p in points), max(p[1] for p in points) - min(p[1] for p in points)), 1.0e-9)
+    keep = [0]
+    quick._rdp(points, 0, len(points) - 1, size * (0.005 + 0.05 * smoothness), keep)
+    keep.append(len(points) - 1)
+    vertices = [points[i] for i in sorted(set(keep))]
+    knots = []
+    count = len(vertices)
+    for i, p in enumerate(vertices):
+        previous = vertices[i - 1] if i > 0 else p
+        following = vertices[i + 1] if i + 1 < count else p
+        tangent = (following[0] - previous[0], following[1] - previous[1])
+        length = math.hypot(*tangent)
+        tangent = (tangent[0] / length, tangent[1] / length) if length > 1.0e-12 else (0.0, 0.0)
+        left = math.hypot(p[0] - previous[0], p[1] - previous[1]) / 3.0
+        right = math.hypot(following[0] - p[0], following[1] - p[1]) / 3.0
+        knots.append((
+            (p[0] - tangent[0] * left, p[1] - tangent[1] * left),
+            tuple(p),
+            (p[0] + tangent[0] * right, p[1] + tangent[1] * right),
+        ))
+    return knots
+
+
+# -- placement -----------------------------------------------------------------
+
+
+def drawing_plane(context, region, rv3d, obj):
+    """Origin and orthonormal axes (x right, y up on screen) of the plane new
+    strokes are drawn on, in world space."""
+    scene = context.scene
+    tool = scene.tool_settings
+    view_normal = (rv3d.view_rotation @ Vector((0.0, 0.0, 1.0))).normalized()
+    placement = str(getattr(tool, "gpencil_stroke_placement_view3d", "ORIGIN"))
+    origin = scene.cursor.location.copy() if placement == "CURSOR" else obj.matrix_world.translation.copy()
+    lock = str(getattr(getattr(tool, "gpencil_sculpt", None), "lock_axis", "VIEW"))
+    normal = {
+        "AXIS_X": Vector((1.0, 0.0, 0.0)),
+        "AXIS_Y": Vector((0.0, 1.0, 0.0)),
+        "AXIS_Z": Vector((0.0, 0.0, 1.0)),
+    }.get(lock, view_normal)
+    if lock == "CURSOR":
+        normal = (scene.cursor.matrix.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
+    if abs(normal.dot(view_normal)) < 0.05:
+        normal = view_normal
+    if normal.dot(view_normal) < 0.0:
+        normal = -normal
+    right = rv3d.view_rotation @ Vector((1.0, 0.0, 0.0))
+    x_axis = right - normal * right.dot(normal)
+    if x_axis.length < 1.0e-6:
+        up = rv3d.view_rotation @ Vector((0.0, 1.0, 0.0))
+        x_axis = normal.cross(up)
+    x_axis.normalize()
+    y_axis = normal.cross(x_axis).normalized()
+    return origin, x_axis, y_axis, normal
+
+
+def screen_to_plane(region, rv3d, plane, screen):
+    """2D point on the drawing plane under a screen point, or None."""
+    origin, x_axis, y_axis, normal = plane
+    start = view3d_utils.region_2d_to_origin_3d(region, rv3d, screen)
+    direction = view3d_utils.region_2d_to_vector_3d(region, rv3d, screen)
+    hit = geometry.intersect_line_plane(start, start + direction, origin, normal)
+    if hit is None:
+        return None
+    offset = hit - origin
+    return (offset.dot(x_axis), offset.dot(y_axis))
+
+
+# -- stroke style --------------------------------------------------------------
+
+
+def stroke_style(context, obj, plane_origin, region, rv3d):
+    """Radius, opacity, material, stroke and fill colors of the active brush."""
+    paint = context.scene.tool_settings.gpencil_paint
+    brush = paint.brush
+    style = {"radius": 0.01, "opacity": 1.0, "material": max(0, obj.active_material_index), "color": None, "fill": None}
+    if brush is None:
+        return style
+    try:
+        if str(brush.use_locked_size) == "SCENE":
+            style["radius"] = float(brush.unprojected_size) / 2.0
+        else:
+            center = view3d_utils.location_3d_to_region_2d(region, rv3d, plane_origin)
+            if center is not None:
+                a = view3d_utils.region_2d_to_location_3d(region, rv3d, center, plane_origin)
+                b = view3d_utils.region_2d_to_location_3d(region, rv3d, center + Vector((1.0, 0.0)), plane_origin)
+                style["radius"] = float(brush.size) / 2.0 * (b - a).length
+        style["opacity"] = float(brush.strength)
+    except FBP_DATA_ERRORS:
+        pass
+    gp_settings = getattr(brush, "gpencil_settings", None)
+    if gp_settings is not None and gp_settings.use_material_pin and gp_settings.material is not None:
+        for index, slot in enumerate(obj.material_slots):
+            if slot.material == gp_settings.material:
+                style["material"] = index
+                break
+    try:
+        from . import gp_vertex_colors as colors
+
+        if gp_settings is not None and colors._draw_uses_vertex_color(context, gp_settings):
+            _paint, _brush, owner, _settings = colors._draw_brush_context(context)
+            if owner is not None:
+                style["color"] = tuple(owner.color)[:3] + (1.0,)
+            state = colors._state(context)
+            if state is not None and colors._draw_mode(gp_settings) == "BOTH":
+                style["fill"] = tuple(state.fill_color)[:3] + (1.0,)
+    except (ImportError, *FBP_DATA_ERRORS):
+        pass
+    return style
+
+
+# -- writing strokes -----------------------------------------------------------
+
+_SHAPE_ATTRIBUTES = (
+    ("fbp_shape_kind", "INT"), ("fbp_shape_id", "INT"),
+    ("fbp_shape_center", "FLOAT_VECTOR"), ("fbp_shape_u", "FLOAT_VECTOR"), ("fbp_shape_v", "FLOAT_VECTOR"),
+)
+# The shape's own settings, so the gizmo can rebuild it: sides or points,
+# inner radius / arc angle / arrow head, roundness, corner type and points.
+_PARAM_ATTRIBUTES = (
+    ("fbp_shape_count", "INT"), ("fbp_shape_ratio", "FLOAT"), ("fbp_shape_round", "FLOAT"),
+    ("fbp_shape_corner", "INT"), ("fbp_shape_check", "FLOAT"),
+)
+_CORNER_CODES = {item[0]: index for index, item in enumerate(CORNER_TYPE_ITEMS)}
+# Kinds the gizmo rebuilds from their settings; the others are moved as points.
+PARAMETRIC_KINDS = frozenset({LINE, ARC, ARROW, RECT, ELLIPSE, POLYGON, STAR})
+
+
+def _ensure_attribute(drawing, name, kind, domain):
+    attribute = drawing.attributes.get(name)
+    if attribute is None:
+        attribute = drawing.attributes.new(name, kind, domain)
+    return attribute
+
+
+def write_stroke(drawing, index, knots, cyclic, types, curve_type, style):
+    """Create (``index`` None) or replace the points of a stroke; returns its index."""
+    count = len(knots)
+    if index is None:
+        drawing.add_strokes([count])
+        index = len(drawing.strokes) - 1
+        stroke = drawing.strokes[index]
+        stroke.material_index = style["material"]
+    else:
+        first, last = _curve_point_range(drawing, index)
+        if last - first != count:
+            drawing.resize_strokes(sizes=[count], indices=[index])
+    if int(drawing.strokes[index].curve_type) != (2 if curve_type == "BEZIER" else 1):
+        drawing.set_types(type=curve_type, indices=[index])
+    drawing.strokes[index].cyclic = bool(cyclic)
+    if curve_type == "BEZIER":
+        for name, kind in (
+            ("handle_left", "FLOAT_VECTOR"), ("handle_right", "FLOAT_VECTOR"),
+            ("handle_type_left", "INT8"), ("handle_type_right", "INT8"),
+        ):
+            _ensure_attribute(drawing, name, kind, "POINT")
+    _ensure_attribute(drawing, "radius", "FLOAT", "POINT")
+    _ensure_attribute(drawing, "opacity", "FLOAT", "POINT")
+    if style.get("color") is not None:
+        _ensure_attribute(drawing, "vertex_color", "FLOAT_COLOR", "POINT")
+    if style.get("fill") is not None and cyclic:
+        _ensure_attribute(drawing, "fill_color", "FLOAT_COLOR", "CURVE")
+    attributes = drawing.attributes
+    first, _last = _curve_point_range(drawing, index)
+    for offset, (left, point, right) in enumerate(knots):
+        i = first + offset
+        attributes["position"].data[i].vector = point
+        attributes["radius"].data[i].value = style["radius"]
+        attributes["opacity"].data[i].value = style["opacity"]
+        if style.get("color") is not None:
+            attributes["vertex_color"].data[i].color = style["color"]
+        if curve_type == "BEZIER":
+            attributes["handle_left"].data[i].vector = left
+            attributes["handle_right"].data[i].vector = right
+            attributes["handle_type_left"].data[i].value = types[offset][0]
+            attributes["handle_type_right"].data[i].value = types[offset][1]
+    if style.get("fill") is not None and cyclic:
+        attributes["fill_color"].data[index].color = style["fill"]
+    drawing.tag_positions_changed()
+    return index
+
+
+def stroke_checksum(drawing, index):
+    """A number that changes when the stroke's points are edited by hand."""
+    first, last = _curve_point_range(drawing, index)
+    positions = drawing.attributes["position"].data
+    total = float(last - first) * 0.001
+    for i in range(first, last):
+        x, y, z = positions[i].vector
+        total += x + 1.618 * y + 2.718 * z + 0.01 * (i - first) * (x - y)
+    return total
+
+
+def _param_values(kind, params):
+    if kind in (POLYGON, STAR):
+        count = int(params.get("sides", 3 if kind == POLYGON else 5))
+    else:
+        count = int(params.get("points", 0))
+    ratio = {STAR: "inner", ARC: "angle", ARROW: "head"}.get(kind)
+    ratio = float(params.get(ratio, 0.0)) if ratio else 0.0
+    corner = _CORNER_CODES.get(params.get("corner_type", "SQUIRCLE"), 0) * 1000 + int(params.get("corner_points", 4))
+    return count, ratio, float(params.get("roundness", 0.0)), corner
+
+
+def tag_shape(drawing, index, kind, shape_id, center, u, v, params=None):
+    """Keep the shape's kind, frame (layer space) and settings on its stroke."""
+    values = (KIND_CODES[kind], shape_id, tuple(center), tuple(u), tuple(v))
+    for (name, kind_name), value in zip(_SHAPE_ATTRIBUTES, values):
+        attribute = _ensure_attribute(drawing, name, kind_name, "CURVE")
+        if kind_name == "INT":
+            attribute.data[index].value = value
+        else:
+            attribute.data[index].vector = value
+    if params is None:
+        return
+    values = _param_values(kind, params) + (stroke_checksum(drawing, index),)
+    for (name, kind_name), value in zip(_PARAM_ATTRIBUTES, values):
+        _ensure_attribute(drawing, name, kind_name, "CURVE").data[index].value = value
+
+
+def read_shape(drawing, index):
+    """Kind, frame (layer space) and settings of a shape stroke, or None.
+
+    ``params["edited"]`` is True when its points no longer match its settings
+    (edited by hand), so it can only be moved as points.
+    """
+    attributes = drawing.attributes
+    kind_attribute = attributes.get("fbp_shape_kind")
+    if kind_attribute is None or kind_attribute.domain != "CURVE":
+        return None
+    code = int(kind_attribute.data[index].value)
+    if not 1 <= code <= len(KINDS):
+        return None
+    kind = KINDS[code - 1]
+    try:
+        shape_id = int(attributes["fbp_shape_id"].data[index].value)
+        center = Vector(attributes["fbp_shape_center"].data[index].vector)
+        u = Vector(attributes["fbp_shape_u"].data[index].vector)
+        v = Vector(attributes["fbp_shape_v"].data[index].vector)
+    except (KeyError, *FBP_DATA_ERRORS):
+        return None
+    params = {}
+    edited = kind not in PARAMETRIC_KINDS
+    values = []
+    for name, _kind_name in _PARAM_ATTRIBUTES:
+        attribute = attributes.get(name)
+        if attribute is None or attribute.domain != "CURVE":
+            edited = True
+            values = []
+            break
+        values.append(attribute.data[index].value)
+    if values:
+        count, ratio, roundness, corner, check = values
+        if kind in (POLYGON, STAR):
+            params["sides"] = max(3, int(count))
+        elif kind in (ELLIPSE, ARC):
+            params["points"] = max(3, int(count))
+        if kind == STAR:
+            params["inner"] = ratio
+        elif kind == ARC:
+            params["angle"] = ratio
+        elif kind == ARROW:
+            params["head"] = ratio
+        params["roundness"] = roundness
+        corner = int(corner)
+        params["corner_type"] = CORNER_TYPE_ITEMS[max(0, min(len(CORNER_TYPE_ITEMS) - 1, corner // 1000))][0]
+        params["corner_points"] = corner % 1000
+        now = stroke_checksum(drawing, index)
+        if abs(now - check) > 1.0e-4 * max(1.0, abs(now)):
+            edited = True
+    params["edited"] = edited
+    return {"kind": kind, "id": shape_id, "center": center, "u": u, "v": v, "params": params}
+
+
+def find_shape_strokes(drawing, shape_id):
+    attribute = drawing.attributes.get("fbp_shape_id")
+    if attribute is None or attribute.domain != "CURVE":
+        return []
+    return [i for i in range(len(drawing.strokes)) if attribute.data[i].value == shape_id]
+
+
+def _next_shape_id(drawing):
+    attribute = drawing.attributes.get("fbp_shape_id")
+    if attribute is None:
+        return 1
+    return max((attribute.data[i].value for i in range(len(drawing.strokes))), default=0) + 1
+
+
+class ShapeFrame:
+    """The shape's frame: 2D shape coordinates to layer space."""
+
+    def __init__(self, center, x_axis, y_axis, to_layer):
+        self.center, self.x_axis, self.y_axis, self.to_layer = center, x_axis, y_axis, to_layer
+
+    def world(self, point):
+        return self.center + self.x_axis * point[0] + self.y_axis * point[1]
+
+    def layer(self, point):
+        return self.to_layer @ self.world(point)
+
+
+def place_shape(drawing, kind, params, frame, style, indices=None, shape_id=None, curve_type=None):
+    """Write the strokes of a shape; returns their indices."""
+    curve_type = curve_type or CURVE_TYPE[kind]
+    strokes = shape_strokes_2d(kind, params, curve_type)
+    indices = list(indices or [])
+    if len(indices) > len(strokes):
+        drawing.remove_strokes(indices=indices[len(strokes):])
+        indices = indices[:len(strokes)]
+    result = []
+    rx, ry = max(params.get("rx", 0.0), 1.0e-6), max(params.get("ry", 0.0), 1.0e-6)
+    center = frame.to_layer @ frame.center
+    u = frame.to_layer.to_3x3() @ (frame.x_axis * rx)
+    v = frame.to_layer.to_3x3() @ (frame.y_axis * ry)
+    for n, (knots, cyclic, types) in enumerate(strokes):
+        located = [tuple(frame.layer(p) for p in triple) for triple in knots]
+        index = indices[n] if n < len(indices) else None
+        index = write_stroke(drawing, index, located, cyclic, types, curve_type, style)
+        if shape_id is not None:
+            tag_shape(drawing, index, kind, shape_id, center, u, v, params)
+        result.append(index)
+    return result
+
+
+def rebuild_last_shape(context):
+    """Rebuild the shape just drawn with the current Tool Header settings."""
+    if not _LAST:
+        return
+    settings = tool_settings(context)
+    obj = bpy.data.objects.get(_LAST.get("object", ""))
+    if settings is None or obj is None or obj.type != "GREASEPENCIL":
+        return
+    layer = obj.data.layers.get(_LAST.get("layer", ""))
+    frame = layer.current_frame() if layer is not None else None
+    drawing = frame.drawing if frame is not None else None
+    if drawing is None or int(drawing.as_pointer()) != _LAST.get("drawing"):
+        _LAST.clear()
+        return
+    indices = find_shape_strokes(drawing, _LAST["id"])
+    if not indices:
+        _LAST.clear()
+        return
+    kind = _LAST["kind"]
+    try:
+        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
+    except FBP_DATA_ERRORS:
+        tool = None
+    # Only the tool that drew the shape changes it.
+    if tool is None or tool.idname != TOOL_IDS.get(kind):
+        return
+    params = dict(_LAST["params"])
+    params.update(settings_params(settings, kind))
+    if kind in BOX_KINDS:
+        params["rx"], params["ry"] = settings.size_x / 2.0, settings.size_y / 2.0
+    elif kind in (LINE, ARROW, ARC):
+        params["rx"] = settings.size_x / 2.0
+    _LAST["params"] = params
+    place_shape(drawing, kind, params, _LAST["frame"], _LAST["style"], indices, _LAST["id"])
+    for area in context.screen.areas if context.screen else ():
+        if area.type == "VIEW_3D":
+            area.tag_redraw()
+
+
+def settings_params(settings, kind):
+    params = {
+        "corner_type": settings.corner_type,
+        "roundness": settings.roundness,
+        "corner_points": settings.corner_points,
+    }
+    if kind == POLYGON:
+        params["sides"] = settings.sides
+    elif kind == STAR:
+        params["sides"] = settings.star_points
+        params["inner"] = settings.inner_radius
+    elif kind == ELLIPSE:
+        params["points"] = settings.ellipse_points
+    elif kind == ARC:
+        params["angle"] = settings.arc_angle
+        params["points"] = settings.arc_points
+    elif kind == ARROW:
+        params["head"] = settings.head_size
+    return params
+
+
+# -- drawing operator ----------------------------------------------------------
+
+
+class FBP_OT_GPShapeDraw(Operator):
+    """Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)"""
+
+    bl_idname = "fbp.gp_shape_draw"
+    bl_label = "Draw Shape"
+    bl_options = {"REGISTER", "UNDO", "BLOCKING"}
+
+    kind: EnumProperty(name="Shape", items=KIND_ITEMS, default=RECT, options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return (
+            obj is not None and obj.type == "GREASEPENCIL" and str(context.mode) == "PAINT_GREASE_PENCIL"
+            and context.area is not None and context.area.type == "VIEW_3D"
+        )
+
+    def _target_drawing(self, context):
+        obj = context.active_object
+        layer = obj.data.layers.active
+        if layer is None or layer.lock or layer.hide:
+            return None, None
+        frame = layer.current_frame()
+        scene_frame = context.scene.frame_current
+        if frame is None or (context.scene.tool_settings.use_keyframe_insert_auto and frame.frame_number != scene_frame):
+            frame = layer.frames.new(scene_frame)
+        return layer, frame.drawing
+
+    def invoke(self, context, event):
+        obj = context.active_object
+        self._region, self._rv3d = context.region, context.region_data
+        if self._rv3d is None:
+            return {"CANCELLED"}
+        layer, drawing = self._target_drawing(context)
+        if drawing is None:
+            self.report({"WARNING"}, "The active layer is locked or hidden")
+            return {"CANCELLED"}
+        self._obj_name, self._layer_name = obj.name, layer.name
+        self._drawing = drawing
+        origin, x_axis, y_axis, normal = drawing_plane(context, self._region, self._rv3d, obj)
+        self._plane = (origin, x_axis, y_axis, normal)
+        self._to_layer = _layer_to_world(obj, layer).inverted_safe()
+        self._style = stroke_style(context, obj, origin, self._region, self._rv3d)
+        self._settings = tool_settings(context)
+        mouse = (float(event.mouse_region_x), float(event.mouse_region_y))
+        start = screen_to_plane(self._region, self._rv3d, self._plane, mouse)
+        if start is None:
+            return {"CANCELLED"}
+        self._start_screen = mouse
+        self._start = start
+        self._cursor = mouse
+        self._last_mouse = mouse
+        self._current = start
+        self._indices = []
+        self._vertices = [start] if self.kind == POLYLINE else []
+        self._path = [start]
+        self._moved = False
+        self._params = settings_params(self._settings, self.kind) if self._settings else {}
+        self._shape_id = _next_shape_id(drawing)
+        self._snap = quick.quick_shape_settings(context)[2]
+        self._update(event)
+        context.window_manager.modal_handler_add(self)
+        self._header(context)
+        return {"RUNNING_MODAL"}
+
+    # Shape from the gesture: center, axes and half sizes in the plane.
+    def _frame_and_params(self, event):
+        origin, x_axis, y_axis, _normal = self._plane
+        start, end = self._start, self._current
+        params = dict(self._params)
+        kind = self.kind
+        ctrl = event.ctrl or event.oskey
+        if kind in (LINE, ARROW, ARC):
+            if ctrl:
+                end = quick.snap_screen_angle(start, end, self._snap)
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            length = math.hypot(dx, dy)
+            if length < 1.0e-9:
+                dx, dy, length = 1.0, 0.0, 1.0e-6
+            params["rx"] = length / 2.0
+            params["ry"] = length / 2.0
+            ux, uy = dx / length, dy / length
+            if kind == ARC and event.alt:
+                ux, uy = -ux, -uy
+                start, end = end, start
+            middle = ((start[0] + end[0]) / 2.0, (start[1] + end[1]) / 2.0)
+            frame_x = x_axis * ux + y_axis * uy
+            frame_y = x_axis * -uy + y_axis * ux
+            center = origin + x_axis * middle[0] + y_axis * middle[1]
+            return ShapeFrame(center, frame_x, frame_y, self._to_layer), params
+        if kind in BOX_KINDS:
+            dx, dy = end[0] - start[0], end[1] - start[1]
+            if ctrl:
+                size = max(abs(dx), abs(dy))
+                dx, dy = math.copysign(size, dx or 1.0), math.copysign(size, dy or 1.0)
+            if event.alt:
+                middle = start
+                params["rx"], params["ry"] = abs(dx), abs(dy)
+            else:
+                middle = (start[0] + dx / 2.0, start[1] + dy / 2.0)
+                params["rx"], params["ry"] = abs(dx) / 2.0, abs(dy) / 2.0
+            center = origin + x_axis * middle[0] + y_axis * middle[1]
+            return ShapeFrame(center, x_axis.copy(), y_axis.copy(), self._to_layer), params
+        # Polyline and smooth line: points in the plane's own frame.
+        frame = ShapeFrame(origin.copy(), x_axis.copy(), y_axis.copy(), self._to_layer)
+        if kind == POLYLINE:
+            vertices = list(self._vertices)
+            following = end
+            if ctrl and vertices:
+                following = quick.snap_screen_angle(vertices[-1], following, self._snap)
+            if not vertices or math.hypot(following[0] - vertices[-1][0], following[1] - vertices[-1][1]) > 1.0e-9:
+                vertices.append(following)
+            params["vertices"] = vertices
+        else:
+            params["knots"] = smooth_knots(self._path, self._settings.smoothness if self._settings else 0.5)
+        return frame, params
+
+    def _update(self, event):
+        frame, params = self._frame_and_params(event)
+        self._frame, self._shape_params = frame, params
+        try:
+            if self.kind in (POLYLINE, SMOOTH) and len(params.get("vertices") or params.get("knots") or ()) < 2:
+                if self._indices:
+                    self._drawing.remove_strokes(indices=self._indices)
+                    self._indices = []
+                return
+            self._indices = place_shape(
+                self._drawing, self.kind, params, frame, self._style, self._indices, self._shape_id,
+            )
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn_once("gp_shape_tools.update", "Could not draw the shape", exc)
+        if bpy.context.area is not None:
+            bpy.context.area.tag_redraw()
+
+    def _header(self, context):
+        tip = bpy.app.translations.pgettext_iface
+        if self.kind == POLYLINE:
+            text = tip("Click: add point, double-click or Enter: finish, Backspace: remove point, Ctrl: snap, Esc: cancel")
+        else:
+            text = tip("Wheel: sides/points, Shift: precise, Ctrl: snap, Alt: from center")
+        context.area.header_text_set(text)
+
+    def _wheel(self, up):
+        settings = self._settings
+        if settings is None:
+            return
+        step = 1 if up else -1
+        _UPDATING["active"] = True
+        try:
+            if self.kind == POLYGON:
+                settings.sides = max(3, settings.sides + step)
+            elif self.kind == STAR:
+                settings.star_points = max(3, settings.star_points + step)
+            elif self.kind == ELLIPSE:
+                settings.ellipse_points = max(3, settings.ellipse_points + step)
+            elif self.kind == ARC:
+                settings.arc_points = max(3, settings.arc_points + step)
+            elif self.kind in (RECT, POLYLINE) and settings.corner_type == "ROUND":
+                settings.corner_points = max(0, min(MAX_CORNER_POINTS, settings.corner_points + step))
+        finally:
+            _UPDATING["active"] = False
+        self._params = settings_params(settings, self.kind)
+
+    def _finish(self, context):
+        context.area.header_text_set(None)
+        if not self._indices:
+            return {"CANCELLED"}
+        settings = self._settings
+        params = self._shape_params
+        if settings is not None:
+            _UPDATING["active"] = True
+            try:
+                if self.kind in BOX_KINDS:
+                    settings.size_x, settings.size_y = params["rx"] * 2.0, params["ry"] * 2.0
+                elif self.kind in (LINE, ARROW, ARC):
+                    settings.size_x = params["rx"] * 2.0
+            finally:
+                _UPDATING["active"] = False
+        _LAST.clear()
+        _LAST.update(
+            object=self._obj_name, layer=self._layer_name, drawing=int(self._drawing.as_pointer()),
+            id=self._shape_id, kind=self.kind, params=dict(params), frame=self._frame, style=self._style,
+        )
+        try:
+            if context.scene.tool_settings.use_gpencil_draw_onback:
+                count = len(self._drawing.strokes)
+                order = [i for i in range(count) if i not in self._indices]
+                order = list(self._indices) + order
+                new_indices = [0] * count
+                for position, old in enumerate(order):
+                    new_indices[old] = position
+                self._drawing.reorder_strokes(new_indices=new_indices)
+        except FBP_DATA_ERRORS:
+            pass
+        return {"FINISHED"}
+
+    def _cancel(self, context):
+        context.area.header_text_set(None)
+        if self._indices:
+            try:
+                self._drawing.remove_strokes(indices=self._indices)
+            except FBP_DATA_ERRORS:
+                pass
+        context.area.tag_redraw()
+        return {"CANCELLED"}
+
+    def _move(self, event):
+        mouse = (float(event.mouse_region_x), float(event.mouse_region_y))
+        factor = _PRECISION if event.shift else 1.0
+        self._cursor = (
+            self._cursor[0] + (mouse[0] - self._last_mouse[0]) * factor,
+            self._cursor[1] + (mouse[1] - self._last_mouse[1]) * factor,
+        )
+        self._last_mouse = mouse
+        point = screen_to_plane(self._region, self._rv3d, self._plane, self._cursor)
+        if point is not None:
+            self._current = point
+            if self.kind == SMOOTH:
+                self._path.append(point)
+        if math.hypot(self._cursor[0] - self._start_screen[0], self._cursor[1] - self._start_screen[1]) > _CLICK_PX:
+            self._moved = True
+
+    def modal(self, context, event):
+        kind = self.kind
+        if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+            self._move(event)
+            self._update(event)
+            return {"RUNNING_MODAL"}
+        if event.type in {"LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL", "LEFT_ALT", "RIGHT_ALT", "OSKEY"}:
+            self._update(event)
+            return {"RUNNING_MODAL"}
+        if event.type in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"} and event.value == "PRESS":
+            self._wheel(event.type == "WHEELUPMOUSE")
+            self._update(event)
+            return {"RUNNING_MODAL"}
+        if event.type == "ESC" and event.value == "PRESS":
+            return self._cancel(context)
+        if kind == POLYLINE:
+            if event.type == "LEFTMOUSE" and event.value == "DOUBLE_CLICK":
+                return self._finish(context)
+            if event.type == "LEFTMOUSE" and event.value == "PRESS":
+                point = self._shape_params.get("vertices", [self._current])[-1]
+                if len(self._vertices) >= 3 and math.hypot(point[0] - self._vertices[0][0], point[1] - self._vertices[0][1]) < self._close_distance():
+                    self._params["cyclic"] = True
+                    self._update(event)
+                    return self._finish(context)
+                self._vertices.append(point)
+                self._update(event)
+                return {"RUNNING_MODAL"}
+            if event.type == "BACK_SPACE" and event.value == "PRESS" and len(self._vertices) > 1:
+                self._vertices.pop()
+                self._update(event)
+                return {"RUNNING_MODAL"}
+            if event.type in {"RET", "NUMPAD_ENTER", "SPACE", "RIGHTMOUSE"} and event.value == "PRESS":
+                # The rubber band to the cursor is not a point.
+                self._shape_params["vertices"] = list(self._vertices)
+                self._params["vertices"] = list(self._vertices)
+                self._current = self._vertices[-1]
+                self._update(event)
+                return self._finish(context)
+            return {"RUNNING_MODAL"}
+        if event.type == "LEFTMOUSE" and event.value == "RELEASE":
+            if not self._moved and kind != SMOOTH and self._settings is not None:
+                self._place_at_click(event)
+            return self._finish(context)
+        if event.type == "RIGHTMOUSE" and event.value == "PRESS":
+            return self._cancel(context)
+        return {"RUNNING_MODAL"}
+
+    def _close_distance(self):
+        a = screen_to_plane(self._region, self._rv3d, self._plane, self._last_mouse)
+        b = screen_to_plane(self._region, self._rv3d, self._plane, (self._last_mouse[0] + 12.0, self._last_mouse[1]))
+        if a is None or b is None:
+            return 0.0
+        return math.hypot(b[0] - a[0], b[1] - a[1])
+
+    def _place_at_click(self, event):
+        """A click without dragging: a shape of the Tool Header's size."""
+        settings = self._settings
+        if self.kind in BOX_KINDS:
+            self._current = (self._start[0] + settings.size_x, self._start[1] - settings.size_y)
+        else:
+            self._current = (self._start[0] + max(settings.size_x, 1.0e-3), self._start[1])
+        self._update(event)
+
+
+# -- tools ---------------------------------------------------------------------
+
+
+def _draw_brush_settings(context, layout):
+    """Brush, its colors, size and strength, kept short for the header."""
+    paint = context.tool_settings.gpencil_paint
+    brush = paint.brush
+    if brush is None:
+        return
+    try:
+        from bl_ui.properties_paint_common import BrushAssetShelf, brush_basic__draw_color_selector
+
+        BrushAssetShelf.draw_popup_selector(layout.row(align=True), context, brush)
+        brush_basic__draw_color_selector(context, layout, brush, brush.gpencil_settings)
+    except (ImportError, AttributeError, *FBP_DATA_ERRORS):
+        pass
+    row = layout.row(align=True)
+    size = "unprojected_size" if str(getattr(brush, "use_locked_size", "VIEW")) == "SCENE" else "size"
+    row.prop(brush, size, text="Size", slider=True)
+    row.prop(brush, "strength", text="", slider=True)
+
+
+def draw_tool_settings(context, layout, kind):
+    """Tool Header: brush, colors, size, then the shape's own settings."""
+    _draw_brush_settings(context, layout)
+    settings = tool_settings(context)
+    if settings is None:
+        return
+    layout.separator()
+    row = layout.row(align=True)
+    if kind in BOX_KINDS:
+        row.prop(settings, "size_x", text="X")
+        row.prop(settings, "size_y", text="Y")
+    elif kind in (LINE, ARROW, ARC):
+        row.prop(settings, "size_x", text="Length")
+    row = layout.row(align=True)
+    if kind == POLYGON:
+        row.prop(settings, "sides")
+    elif kind == STAR:
+        row.prop(settings, "star_points")
+        row.prop(settings, "inner_radius", text="Inner", slider=True)
+    elif kind == ELLIPSE:
+        row.prop(settings, "ellipse_points")
+    elif kind == ARC:
+        row.prop(settings, "arc_angle", text="")
+        row.prop(settings, "arc_points")
+    elif kind == ARROW:
+        row.prop(settings, "head_size", slider=True)
+    elif kind == SMOOTH:
+        row.prop(settings, "smoothness", slider=True)
+    if kind in CORNER_KINDS:
+        row = layout.row(align=True)
+        sub = row.row(align=True)
+        sub.ui_units_x = 4.5
+        sub.prop(settings, "corner_type", text="")
+        row.prop(settings, "roundness", slider=True)
+        if settings.corner_type == "ROUND":
+            row.prop(settings, "corner_points", text="")
+
+
+_TOOL_INFO = (
+    (LINE, "line", "Line", "Draw a straight line. Ctrl snaps its angle"),
+    (ARC, "arc", "Arc", "Draw an arc from start to end. Alt flips it, Ctrl snaps its angle"),
+    (ARROW, "arrow", "Arrow", "Draw an arrow. Ctrl snaps its angle"),
+    (RECT, "rectangle", "Rectangle", "Draw a rectangle. Ctrl makes a square, Alt draws from the center"),
+    (ELLIPSE, "ellipse", "Ellipse", "Draw an ellipse. Ctrl makes a circle, Alt draws from the center"),
+    (POLYGON, "polygon", "Polygon", "Draw a polygon; the mouse wheel sets its sides"),
+    (STAR, "star", "Star", "Draw a star; the mouse wheel sets its points"),
+    (POLYLINE, "polyline", "Polyline", "Click each point; double-click or Enter to finish, click the first point to close"),
+    (SMOOTH, "smooth", "Smooth Line", "Draw freely; the line becomes a smooth curve with few points"),
+)
+
+
+TOOL_IDS = {kind: "fbp.gp_shape_" + icon for kind, icon, _label, _description in _TOOL_INFO}
+
+
+def _make_tool(kind, icon, label, description):
+    def draw_settings(context, layout, _tool):
+        draw_tool_settings(context, layout, kind)
+
+    attributes = {
+        "bl_space_type": "VIEW_3D",
+        "bl_context_mode": "PAINT_GREASE_PENCIL",
+        "bl_idname": "fbp.gp_shape_" + icon,
+        "bl_label": label,
+        "bl_description": description,
+        "bl_icon": os.path.join(ICON_DIR, "ops.fbp.shape_" + icon),
+        "bl_widget": None,
+        "bl_cursor": "CROSSHAIR",
+        "bl_keymap": (
+            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": [("kind", kind)]}),
+            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True}, {"properties": [("kind", kind)]}),
+            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("kind", kind)]}),
+            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "alt": True}, {"properties": [("kind", kind)]}),
+        ),
+        "draw_settings": staticmethod(draw_settings),
+    }
+    return type("FBP_TOOL_GPShape" + icon.title(), (WorkSpaceTool,), attributes)
+
+
+TOOLS = tuple(_make_tool(*info) for info in _TOOL_INFO)
+# Toolbar groups, as in the design: lines, closed shapes, free lines.
+_GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8))
+_REGISTERED_TOOLS = []
+
+
+def _register_tools():
+    previous = "builtin.curve"
+    for group in _GROUPS:
+        first = True
+        for index in group:
+            tool = TOOLS[index]
+            try:
+                if first:
+                    bpy.utils.register_tool(tool, after={previous}, separator=False, group=True)
+                    group_head = tool.bl_idname
+                else:
+                    bpy.utils.register_tool(tool, after={group_head})
+                _REGISTERED_TOOLS.append(tool)
+            except (ValueError, RuntimeError, *FBP_DATA_ERRORS) as exc:
+                fbp_warn_once("gp_shape_tools.tool." + tool.bl_idname, "Could not add a shape tool", exc)
+            first = False
+        previous = group_head
+
+
+def _unregister_tools():
+    while _REGISTERED_TOOLS:
+        tool = _REGISTERED_TOOLS.pop()
+        try:
+            bpy.utils.unregister_tool(tool)
+        except (ValueError, RuntimeError, *FBP_DATA_ERRORS):
+            pass
+
+
+classes = (FBP_GPShapeToolSettings, FBP_OT_GPShapeDraw)
+
+
+def register():
+    register_classes(classes)
+    bpy.types.Scene.fbp_gp_shape_tool = PointerProperty(type=FBP_GPShapeToolSettings)
+    if not bpy.app.background:
+        _register_tools()
+
+
+def unregister():
+    _unregister_tools()
+    _LAST.clear()
+    try:
+        del bpy.types.Scene.fbp_gp_shape_tool
+    except AttributeError:
+        pass
+    unregister_classes(classes)
