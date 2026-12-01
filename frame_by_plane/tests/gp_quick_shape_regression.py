@@ -260,6 +260,56 @@ try:
     # Smooth arcs are not polylines.
     assert quick.recognize_shape(arc_path)["kind"] == quick.ARC
 
+    # 8g. Every shape starts exactly where the stroke started, and turns and
+    #     scales around that point, with and without Ctrl.
+    def first_knot(shape):
+        return quick.shape_knots(shape)[0][0][1]
+
+    def near(a, b, tolerance=1.0e-6):
+        return math.hypot(a[0] - b[0], a[1] - b[1]) < tolerance
+
+    def jittered(points):
+        return [(x + rng.uniform(-2.0, 2.0), y + rng.uniform(-2.0, 2.0)) for x, y in points]
+
+    samples = {
+        quick.LINE: [(100.0 + 5.0 * k, 100.0 + 1.0 * k) for k in range(60)],
+        quick.ARC: [(400.0 + 120.0 * math.cos(math.radians(30.0 + 2.0 * k)), 300.0 + 120.0 * math.sin(math.radians(30.0 + 2.0 * k))) for k in range(61)],
+        "ELLIPTICAL_ARC": [(400.0 + 60.0 * math.cos(math.radians(-10.0 + 3.0 * k)), 300.0 + 150.0 * math.sin(math.radians(-10.0 + 3.0 * k))) for k in range(77)],
+        quick.ELLIPSE: [(300.0 + 110.0 * math.cos(math.radians(20.0 + 6.0 * k)), 250.0 + 70.0 * math.sin(math.radians(20.0 + 6.0 * k))) for k in range(61)],
+        quick.RECT: rect_path,
+    }
+    for name, path in samples.items():
+        path = jittered(path)
+        path[0] = (path[0][0] + 3.0, path[0][1] - 3.0)  # a start a little off the fit
+        for shape in quick.recognize_shapes(path):
+            assert near(quick.shape_anchor(shape), path[0]), (name, shape["kind"])
+            if shape["kind"] != quick.RECT:
+                assert near(first_knot(shape), path[0], 1.0e-4), (name, shape["kind"], first_knot(shape), path[0])
+            for angle, scale, snap in ((0.4, 1.3, 0.0), (-1.1, 0.7, 0.0), (0.3, 1.2, 15.0)):
+                moved = quick.transform_shape(shape, angle, scale, snap)
+                assert near(quick.shape_anchor(moved), path[0]), (name, shape["kind"], snap)
+                if shape["kind"] != quick.RECT:
+                    assert near(first_knot(moved), path[0], 1.0e-4), (name, shape["kind"], snap, first_knot(moved), path[0])
+    # Elliptical arcs end exactly where the stroke ends too.
+    arc = quick.recognize_shape(samples["ELLIPTICAL_ARC"])
+    assert arc["kind"] == quick.ARC and abs(arc["rx"] - arc["ry"]) > 20.0, arc
+    assert near(quick._arc_point(arc, 1.0), samples["ELLIPTICAL_ARC"][-1], 1.0e-4)
+    # A rectangle started near a corner starts on that corner; started in
+    # the middle of a side, that side passes through the start.
+    corner_start = [(x + 4.0, y + 3.0) if i == 0 else (x, y) for i, (x, y) in enumerate(rect_path)]
+    rect = quick.recognize_shape(corner_start)
+    assert rect["kind"] == quick.RECT and near(first_knot(rect), corner_start[0], 1.0e-4), (first_knot(rect), corner_start[0])
+    side_start = rect_path[5:] + rect_path[1:6]
+    rect = quick.recognize_shape(side_start)
+    assert rect["kind"] == quick.RECT, rect
+    outline = [k[1] for k in quick.shape_knots(rect)[0]]
+    assert min(quick._segment_distance(side_start[0], a, b) for a, b in zip(outline, outline[1:] + outline[:1])) < 1.0e-4
+    # Arcs keep 3 points, however wide.
+    wide = [(400.0 + 120.0 * math.cos(math.radians(4.0 * k)), 300.0 + 120.0 * math.sin(math.radians(4.0 * k))) for k in range(66)]
+    arc = quick.recognize_shape(wide)
+    assert arc["kind"] == quick.ARC and abs(arc["sweep"]) > math.radians(250.0), arc
+    assert quick.default_points(arc) == 3
+
     # 9. The Quick Shape operator rewrites the stroke with exactly its points,
     #    keeps material and draw order, and the curve type is selectable.
     import json
@@ -298,6 +348,49 @@ try:
             position = point.position
             assert abs(math.hypot(position[0], position[1]) - 0.5) < 1.0e-5, tuple(position)
             assert abs(point.radius - 0.02) < 1.0e-6
+
+    # 9b. Corner type: Squircle and Round corners stay inside the sharp
+    #     shape, Round with 0 points cuts each corner straight, and polyline
+    #     ends are not rounded.
+    square = {"kind": quick.RECT, "center": (0.0, 0.0), "rx": 100.0, "ry": 100.0, "angle": 0.0, "ccw": True, "corner": (-1, -1)}
+    for corner_type, corner_points, curve_type, expected in (
+        ("SQUIRCLE", 4, "POLY", 4 * (2 + quick.SQUIRCLE_POINTS["POLY"])),
+        ("SQUIRCLE", 4, "BEZIER", 4 * (2 + quick.SQUIRCLE_POINTS["BEZIER"])),
+        ("ROUND", 3, "POLY", 4 * 5),
+        ("ROUND", 0, "POLY", 8),
+    ):
+        knots, cyclic, types = quick.shape_knots(square, 4, (corner_type, 0.5, corner_points, curve_type))
+        assert cyclic and len(knots) == len(types) == expected, (corner_type, curve_type, len(knots))
+        for _left, (x, y), _right in knots:
+            assert max(abs(x), abs(y)) <= 100.0 + 1.0e-6, (x, y)
+            # The sharp corner itself is gone.
+            assert math.hypot(abs(x) - 100.0, abs(y) - 100.0) > 5.0, (corner_type, x, y)
+        if corner_type == "ROUND" and corner_points:
+            for _left, (x, y), _right in knots:
+                if abs(x) > 50.0 + 1.0e-6 and abs(y) > 50.0 + 1.0e-6:
+                    assert abs(math.hypot(abs(x) - 50.0, abs(y) - 50.0) - 50.0) < 1.0e-6, (x, y)
+    # Amount 0 keeps the sharp shape.
+    assert len(quick.shape_knots(square, 4, ("ROUND", 0.0, 4, "POLY"))[0]) == 4
+    zig = {"kind": quick.POLYLINE, "vertices": [(0.0, 0.0), (100.0, 100.0), (200.0, 0.0)]}
+    knots, cyclic, _types = quick.shape_knots(zig, 3, ("ROUND", 0.4, 0, "POLY"))
+    assert not cyclic and [k[1] for k in knots][0] == (0.0, 0.0) and knots[-1][1] == (200.0, 0.0) and len(knots) == 4, knots
+    # The operator applies the corner settings to a rectangle's stroke.
+    rect_data = dict(data, shape={"kind": quick.RECT, "center": [1.0, 1.0], "rx": 0.5, "ry": 0.4, "angle": 0.0, "ccw": True, "corner": [-1, -1]})
+    rect_data.pop("shapes", None)
+    result = bpy.ops.fbp.gp_quick_shape_apply(
+        points=4, curve_type="POLY", kind="RECT", last_kind="RECT", corner_type="ROUND", corner_radius=0.5, corner_points=0,
+        data=json.dumps(rect_data),
+    )
+    assert result == {"FINISHED"}, result
+    stroke = layer.frames[0].drawing.strokes[1]
+    assert len(stroke.points) == 8 and stroke.cyclic, len(stroke.points)
+    result = bpy.ops.fbp.gp_quick_shape_apply(
+        points=4, curve_type="BEZIER", kind="RECT", last_kind="RECT", corner_type="SQUIRCLE", corner_radius=0.5,
+        data=json.dumps(rect_data),
+    )
+    assert result == {"FINISHED"}, result
+    stroke = layer.frames[0].drawing.strokes[1]
+    assert len(stroke.points) == 4 * (2 + quick.SQUIRCLE_POINTS["BEZIER"]) and stroke.curve_type == 2, len(stroke.points)
 
     # 10. Line or arc: the panel switches shape and resets points and type.
     drawing = layer.frames[0].drawing

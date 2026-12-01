@@ -7652,5 +7652,15 @@
 "Draw with the brush; rest the pen at the end of a line, arc, ellipse, rectangle or polyline to turn it into a clean shape (wheel: points, Shift or Alt: precise, Ctrl: snap)": "Dessiner avec le pinceau ; gardez le stylet immobile à la fin d'une ligne, d'un arc, d'une ellipse, d'un rectangle ou d'une polyligne pour en faire une forme nette (molette : points, Maj ou Alt : précis, Ctrl : aimanter)",
 "Quick Shape: the shape follows the cursor until release": "Quick Shape : la forme suit le curseur jusqu'au relâchement",
 "Straight segments with a point at each change of direction": "Segments droits avec un point à chaque changement de direction",
-"Closed shape of straight sides": "Forme fermée à côtés droits"
+"Closed shape of straight sides": "Forme fermée à côtés droits",
+"Corner Type": "Type de coin",
+"How the corners of rectangles, polygons and polylines are rounded": "Comment les coins des rectangles, polygones et polylignes sont arrondis",
+"Squircle": "Squircle",
+"Smooth corners that ease into the sides": "Coins doux qui se fondent dans les côtés",
+"Round": "Rond",
+"Circular corners; with 0 points the corner is cut straight (bevel)": "Coins circulaires ; avec 0 point le coin est coupé droit (biseau)",
+"Rounding": "Arrondi",
+"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "À quel point les coins sont arrondis : jusqu'où le coin s'étend le long de chaque côté, au plus la moitié du côté le plus court",
+"Corner Points": "Points de coin",
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Points dans chaque coin rond. Avec 0 le coin est coupé par une ligne droite, comme un biseau"
 }

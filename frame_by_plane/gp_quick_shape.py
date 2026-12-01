@@ -24,7 +24,7 @@ import math
 import time
 
 import bpy
-from bpy.props import EnumProperty, IntProperty, StringProperty
+from bpy.props import EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
 from bpy_extras import view3d_utils
 from mathutils import Vector
@@ -557,6 +557,21 @@ def fit_ellipse_arc(points):
     error = _ellipse_error(pts, center, rx, ry, angle)
     if error > ELLIPSE_ARC_FIT_RATIO * math.sqrt(rx * ry):
         return failed
+    # The ellipse's own ends are near the stroke's ends: turn, scale and
+    # move it so the arc starts and ends exactly where the stroke does.
+    first, last = _arc_point(shape, 0.0), _arc_point(shape, 1.0)
+    span = _dist(first, last)
+    if span < 1.0e-6:
+        return failed
+    start, end = points[0], points[-1]
+    scale = _dist(start, end) / span
+    if not 0.75 <= scale <= 1.33:
+        return failed
+    turn = math.atan2(end[1] - start[1], end[0] - start[0]) - math.atan2(last[1] - first[1], last[0] - first[0])
+    offset = _rotate((center[0] - first[0], center[1] - first[1]), turn)
+    shape["center"] = (start[0] + offset[0] * scale, start[1] + offset[1] * scale)
+    shape["rx"], shape["ry"] = rx * scale, ry * scale
+    shape["angle"] = angle + turn
     return shape, error
 
 
@@ -780,7 +795,12 @@ def recognize_shapes(points):
             # More freedom than a rectangle: it must fit clearly better.
             fits.append((2.0 * polygon_error / diagonal + 0.004, polygon))
         fits.sort(key=lambda item: item[0])
-        return [shape for _score, shape in fits]
+        return [pin_start(shape, points[0]) for _score, shape in fits]
+    shapes = _recognize_open(points, straight)
+    return [pin_start(shape, points[0]) for shape in shapes]
+
+
+def _recognize_open(points, straight):
     line = {"kind": LINE, "start": points[0], "end": points[-1]}
     chord = _dist(points[0], points[-1])
     arc, arc_error, bulge = fit_arc(points)
@@ -811,6 +831,79 @@ def recognize_shapes(points):
     return result
 
 
+# A closed shape starts on the corner nearest the stroke's start when the
+# start is this close to it (share of the shorter side).
+PIN_CORNER_RATIO = 0.25
+
+
+def _nearest_on_outline(vertices, point):
+    """Nearest point to ``point`` on a closed outline."""
+    best, best_distance = vertices[0], float("inf")
+    for a, b in zip(vertices, vertices[1:] + vertices[:1]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = dx * dx + dy * dy
+        t = 0.0 if length <= 0.0 else max(0.0, min(1.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length))
+        q = (a[0] + dx * t, a[1] + dy * t)
+        if _dist(q, point) < best_distance:
+            best, best_distance = q, _dist(q, point)
+    return best
+
+
+def _rect_corners(shape):
+    c, rx, ry = shape["center"], shape["rx"], shape["ry"]
+    u = (math.cos(shape["angle"]), math.sin(shape["angle"]))
+    return [
+        (c[0] + u[0] * sx * rx - u[1] * sy * ry, c[1] + u[1] * sx * rx + u[0] * sy * ry)
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    ]
+
+
+def pin_start(shape, start):
+    """The shape moved so it starts exactly where the stroke started.
+
+    That point is also its pivot: the shape turns and scales around it while
+    the cursor moves. Lines, arcs, polylines and ellipses begin there; a
+    rectangle or polygon begins on its corner there when the stroke started
+    near a corner, otherwise its side is moved onto the start.
+    """
+    shape = dict(shape)
+    start = (float(start[0]), float(start[1]))
+    kind = shape["kind"]
+    shift = (0.0, 0.0)
+    if kind == LINE:
+        shape["start"] = start
+    elif kind == POLYLINE:
+        shape["vertices"] = [start] + [tuple(v) for v in shape["vertices"][1:]]
+    elif kind == ARC:
+        first = _arc_point(shape, 0.0)
+        shift = (start[0] - first[0], start[1] - first[1])
+    elif kind == ELLIPSE:
+        first = _ellipse_at(shape, float(shape.get("phase", 0.0)))
+        shift = (start[0] - first[0], start[1] - first[1])
+    elif kind in (RECT, POLYGON):
+        if kind == RECT:
+            corners = _rect_corners(shape)
+        else:
+            corners = [tuple(v) for v in shape["vertices"]]
+            nearest = min(range(len(corners)), key=lambda i: _dist(corners[i], start))
+            corners = corners[nearest:] + corners[:nearest]
+            shape["vertices"] = corners
+        sides = [_dist(a, b) for a, b in zip(corners, corners[1:] + corners[:1])]
+        corner = min(corners, key=lambda v: _dist(v, start))
+        if _dist(corner, start) <= PIN_CORNER_RATIO * min(sides):
+            target = corner
+        else:
+            target = _nearest_on_outline(corners, start)
+        shift = (start[0] - target[0], start[1] - target[1])
+    if shift != (0.0, 0.0):
+        if "center" in shape:
+            shape["center"] = (shape["center"][0] + shift[0], shape["center"][1] + shift[1])
+        if "vertices" in shape:
+            shape["vertices"] = [(v[0] + shift[0], v[1] + shift[1]) for v in shape["vertices"]]
+    shape["pivot"] = start
+    return shape
+
+
 def recognize_shape(points):
     """Most likely shape for a screen path, or None."""
     shapes = recognize_shapes(points)
@@ -820,6 +913,8 @@ def recognize_shape(points):
 def shape_anchor(shape):
     """Point the shape turns and scales around while the cursor moves."""
     kind = shape["kind"]
+    if "pivot" in shape:
+        return tuple(shape["pivot"])
     if kind == LINE:
         return shape["start"]
     if kind == ARC:
@@ -886,7 +981,7 @@ def transform_shape(shape, angle, scale, snap_degrees=0.0):
         end = move(shape["end"])
         if step:
             end = snap_screen_angle(anchor, end, snap_degrees)
-        return {"kind": LINE, "start": anchor, "end": end}
+        return {"kind": LINE, "start": anchor, "end": end, "pivot": anchor}
     if kind in (POLYLINE, POLYGON):
         vertices = [move(v) for v in shape["vertices"]]
         if step and kind == POLYLINE:
@@ -904,7 +999,7 @@ def transform_shape(shape, angle, scale, snap_degrees=0.0):
                 (anchor[0] + r[0], anchor[1] + r[1])
                 for r in (_rotate((v[0] - anchor[0], v[1] - anchor[1]), correction) for v in vertices)
             ]
-        return {"kind": kind, "vertices": vertices}
+        return {"kind": kind, "vertices": vertices, "pivot": anchor}
     result = dict(shape)
     result["center"] = move(shape["center"])
     result["rx"] = shape["rx"] * scale
@@ -918,7 +1013,7 @@ def transform_shape(shape, angle, scale, snap_degrees=0.0):
                 _arc_point(result, 0.0), _arc_point(result, 0.5), _arc_point(result, 1.0),
             )
             if circle is not None:
-                result = circle
+                result = dict(circle, pivot=anchor)
         if step:
             end = _arc_point(result, 1.0)
             chord = math.atan2(end[1] - anchor[1], end[0] - anchor[0])
@@ -928,9 +1023,17 @@ def transform_shape(shape, angle, scale, snap_degrees=0.0):
             result["angle"] += correction
         return result
     if step:
+        # Where the pivot sits on the shape (as a share of each radius)
+        # stays the same, so the shape still starts at the pivot.
+        u = (math.cos(result["angle"]), math.sin(result["angle"]))
+        dx, dy = anchor[0] - result["center"][0], anchor[1] - result["center"][1]
+        local = ((dx * u[0] + dy * u[1]) / result["rx"], (-dx * u[1] + dy * u[0]) / result["ry"])
         size = (result["rx"] + result["ry"]) / 2.0
         result["rx"] = result["ry"] = size
         result["angle"] = round(result["angle"] / step) * step
+        u = (math.cos(result["angle"]), math.sin(result["angle"]))
+        x, y = local[0] * size, local[1] * size
+        result["center"] = (anchor[0] - u[0] * x + u[1] * y, anchor[1] - u[1] * x - u[0] * y)
     return result
 
 
@@ -955,9 +1058,6 @@ def default_points(shape):
     kind = shape["kind"]
     if kind in (POLYLINE, POLYGON):
         return len(shape["vertices"])
-    if kind == ARC and abs(shape["sweep"]) > math.radians(200.0):
-        # The ends have no handles: wide arcs need more points to stay round.
-        return 5
     return DEFAULT_POINTS[kind]
 
 
@@ -1028,13 +1128,159 @@ def _fit_end_handle(shape, end, point, handle, from_end):
     return (point[0] + direction[0] * length * scale, point[1] + direction[1] * length * scale)
 
 
-def shape_knots(shape, count=None):
+CORNER_TYPE_ITEMS = (
+    ("SQUIRCLE", "Squircle", "Smooth corners that ease into the sides"),
+    ("ROUND", "Round", "Circular corners; with 0 points the corner is cut straight (bevel)"),
+)
+# Superellipse exponent of a Squircle corner (2 would be round).
+SQUIRCLE_EXPONENT = 4.0
+# Points inside each Squircle corner, by curve type.
+SQUIRCLE_POINTS = {"POLY": 7, "BEZIER": 3}
+MAX_CORNER_POINTS = 32
+CORNER_KINDS = frozenset({RECT, POLYGON, POLYLINE})
+
+
+def _unit(vector):
+    length = math.hypot(*vector)
+    return (vector[0] / length, vector[1] / length) if length > 1.0e-9 else (0.0, 0.0)
+
+
+def _corner_curve(a, v, b, corner_type, corner_points, curve_type):
+    """Points inside a rounded corner from ``a`` to ``b`` (corner ``v``):
+    [(point, tangent, handle length)], ``a`` and ``b`` not included."""
+    if corner_type == "ROUND":
+        n = max(0, min(MAX_CORNER_POINTS, int(corner_points)))
+        if n == 0:
+            return []
+        e1, e2 = _unit((a[0] - v[0], a[1] - v[1])), _unit((b[0] - v[0], b[1] - v[1]))
+        bisector = _unit((e1[0] + e2[0], e1[1] + e2[1]))
+        half = math.acos(max(-1.0, min(1.0, e1[0] * e2[0] + e1[1] * e2[1]))) / 2.0
+        d = _dist(a, v)
+        radius = d * math.tan(half)
+        center = (v[0] + bisector[0] * d / math.cos(half), v[1] + bisector[1] * d / math.cos(half))
+        a0 = math.atan2(a[1] - center[1], a[0] - center[0])
+        a1 = math.atan2(b[1] - center[1], b[0] - center[0])
+        sweep = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
+        step = sweep / (n + 1)
+        handle = 4.0 / 3.0 * abs(math.tan(step / 4.0)) * radius
+        turn = 1.0 if sweep >= 0.0 else -1.0
+        result = []
+        for i in range(1, n + 1):
+            t = a0 + step * i
+            point = (center[0] + radius * math.cos(t), center[1] + radius * math.sin(t))
+            result.append((point, (-math.sin(t) * turn, math.cos(t) * turn), handle))
+        return result
+    # Squircle: a quarter superellipse in the corner's own (skewed) frame.
+    n = SQUIRCLE_POINTS.get(curve_type, SQUIRCLE_POINTS["POLY"])
+    c = (a[0] + b[0] - v[0], a[1] + b[1] - v[1])
+    e1, e2 = (a[0] - c[0], a[1] - c[1]), (b[0] - c[0], b[1] - c[1])
+    power = 2.0 / SQUIRCLE_EXPONENT
+
+    def at(theta):
+        x, y = math.cos(theta) ** power, math.sin(theta) ** power
+        return (c[0] + e1[0] * x + e2[0] * y, c[1] + e1[1] * x + e2[1] * y)
+
+    thetas = [math.pi / 2.0 * i / (n + 1) for i in range(n + 2)]
+    points = [a] + [at(t) for t in thetas[1:-1]] + [b]
+    result = []
+    for i in range(1, n + 1):
+        tangent = _unit((points[i + 1][0] - points[i - 1][0], points[i + 1][1] - points[i - 1][1]))
+        result.append((points[i], tangent, min(_dist(points[i], points[i - 1]), _dist(points[i], points[i + 1])) / 3.0))
+    return result
+
+
+def corner_knots(vertices, cyclic, per_segment, corner_type, amount, corner_points, curve_type="POLY"):
+    """Knots of a polyline or polygon with rounded or cut corners.
+
+    ``amount`` (0 to 1) is how far each corner reaches along its sides, as
+    a share of half the shorter side. Sides keep ``per_segment`` points.
+    Returns (knots, handle types).
+    """
+    vertices = [tuple(v) for v in vertices]
+    count = len(vertices)
+    amount = max(0.0, min(1.0, float(amount)))
+    # Each point: (position, tangent or None, left handle length, right handle length)
+    outline = []
+
+    def add(point, tangent=None, left=None, right=None):
+        if outline and _dist(outline[-1][0], point) < 1.0e-6:
+            # Two corners meeting in the middle of a side.
+            previous = outline.pop()
+            tangent = tangent or previous[1]
+            left = previous[2]
+        outline.append((point, tangent, left, right))
+
+    corner_range = range(count) if cyclic else range(1, count - 1)
+    cuts = {}
+    for i in corner_range:
+        p, v, n = vertices[i - 1], vertices[i], vertices[(i + 1) % count]
+        d = amount * min(_dist(p, v), _dist(v, n)) / 2.0
+        e1, e2 = _unit((p[0] - v[0], p[1] - v[1])), _unit((n[0] - v[0], n[1] - v[1]))
+        if d < 1.0e-6 or abs(e1[0] * e2[1] - e1[1] * e2[0]) < 1.0e-4:
+            continue
+        cuts[i] = ((v[0] + e1[0] * d, v[1] + e1[1] * d), (v[0] + e2[0] * d, v[1] + e2[1] * d))
+    for i in range(count):
+        v = vertices[i]
+        if i in cuts:
+            a, b = cuts[i]
+            inside = (_unit((v[0] - a[0], v[1] - a[1])), _unit((b[0] - v[0], b[1] - v[1])))
+            curve = _corner_curve(a, v, b, corner_type, corner_points, curve_type)
+            if curve:
+                first, last = curve[0], curve[-1]
+                add(a, inside[0], None, _dist(a, first[0]) / 3.0 if corner_type != "ROUND" else first[2])
+                for point, tangent, handle in curve:
+                    add(point, tangent, handle, handle)
+                add(b, inside[1], _dist(b, last[0]) / 3.0 if corner_type != "ROUND" else last[2], None)
+            else:
+                add(a)
+                add(b)
+        else:
+            add(v)
+        if i + 1 < count or cyclic:
+            start = cuts[i][1] if i in cuts else v
+            following = vertices[(i + 1) % count]
+            end = cuts[(i + 1) % count][0] if (i + 1) % count in cuts else following
+            for k in range(1, per_segment):
+                t = k / per_segment
+                add((start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t))
+    if cyclic and len(outline) > 1 and _dist(outline[0][0], outline[-1][0]) < 1.0e-6:
+        last = outline.pop()
+        first = outline[0]
+        outline[0] = (first[0], first[1] or last[1], last[2], first[3])
+    knots, types = [], []
+    total = len(outline)
+    for i, (point, tangent, left, right) in enumerate(outline):
+        if cyclic:
+            previous, following = outline[i - 1][0], outline[(i + 1) % total][0]
+        else:
+            previous = outline[i - 1][0] if i > 0 else (2.0 * point[0] - outline[1][0][0], 2.0 * point[1] - outline[1][0][1])
+            following = outline[i + 1][0] if i + 1 < total else (2.0 * point[0] - outline[i - 1][0][0], 2.0 * point[1] - outline[i - 1][0][1])
+        if tangent is None:
+            left_handle = (point[0] + (previous[0] - point[0]) / 3.0, point[1] + (previous[1] - point[1]) / 3.0)
+            right_handle = (point[0] + (following[0] - point[0]) / 3.0, point[1] + (following[1] - point[1]) / 3.0)
+            knots.append((left_handle, point, right_handle))
+            types.append((_HANDLE_FREE, _HANDLE_FREE))
+            continue
+        left = _dist(point, previous) / 3.0 if left is None else left
+        right = _dist(point, following) / 3.0 if right is None else right
+        knots.append((
+            (point[0] - tangent[0] * left, point[1] - tangent[1] * left),
+            point,
+            (point[0] + tangent[0] * right, point[1] + tangent[1] * right),
+        ))
+        types.append((_HANDLE_ALIGN, _HANDLE_ALIGN))
+    return knots, types
+
+
+def shape_knots(shape, count=None, rounding=None):
     """Control points of a shape.
 
     Returns ([(left handle, point, right handle)], cyclic, handle types):
     handle types are (left, right) per point. Ellipses and arcs have aligned
     handles, except the two ends of an arc, which have none; lines and
-    rectangles have sharp corners.
+    rectangles have sharp corners. ``rounding`` (corner type, amount,
+    corner points, curve type) rounds or cuts the corners of rectangles,
+    polygons and polylines.
     """
     kind = shape["kind"]
     count = clamp_points(kind, default_points(shape) if count is None else count, shape)
@@ -1051,6 +1297,9 @@ def shape_knots(shape, count=None):
         vertices = [tuple(v) for v in shape["vertices"]]
         ends = vertices + vertices[:1] if cyclic else vertices
         per_segment = (count - (0 if cyclic else 1)) // _segment_count(shape)
+        if rounding is not None and rounding[1] > 0.0:
+            knots, types = corner_knots(vertices, cyclic, per_segment, *rounding)
+            return knots, cyclic, types
         points = []
         for a, b in zip(ends, ends[1:]):
             for i in range(per_segment):
@@ -1101,6 +1350,9 @@ def shape_knots(shape, count=None):
             corners = corners[index:] + corners[:index]
         corners = [at(sx * rx, sy * ry) for sx, sy in corners]
         per_side = count // 4
+        if rounding is not None and rounding[1] > 0.0:
+            knots, types = corner_knots(corners, True, per_side, *rounding)
+            return knots, True, types
         points = []
         for j in range(4):
             a, b = corners[j], corners[(j + 1) % 4]
@@ -1575,7 +1827,7 @@ def _find_drawing(data):
 
 def _shape_from_data(data):
     shape = dict(data["shape"])
-    for key in ("start", "end", "center", "corner"):
+    for key in ("start", "end", "center", "corner", "pivot"):
         if key in shape:
             shape[key] = tuple(shape[key])
     if "vertices" in shape:
@@ -1632,6 +1884,27 @@ class FBP_OT_GPQuickShapeApply(Operator):
         items=KIND_ITEMS,
         default=LINE,
     )
+    corner_type: EnumProperty(
+        name="Corner Type",
+        description="How the corners of rectangles, polygons and polylines are rounded",
+        items=CORNER_TYPE_ITEMS,
+        default="SQUIRCLE",
+    )
+    corner_radius: FloatProperty(
+        name="Rounding",
+        description="How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side",
+        default=0.0,
+        min=0.0,
+        max=1.0,
+        subtype="FACTOR",
+    )
+    corner_points: IntProperty(
+        name="Corner Points",
+        description="Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel",
+        default=4,
+        min=0,
+        max=MAX_CORNER_POINTS,
+    )
     # Shape the points and curve type were last set for: switching shape
     # starts from the new shape's own defaults.
     last_kind: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
@@ -1659,6 +1932,11 @@ class FBP_OT_GPQuickShapeApply(Operator):
             layout.label(text=SHAPE_LABELS[kinds[0]], icon="GREASEPENCIL")
         layout.prop(self, "points")
         layout.prop(self, "curve_type")
+        if self.kind in CORNER_KINDS and (not kinds or self.kind in kinds):
+            layout.prop(self, "corner_type")
+            layout.prop(self, "corner_radius", slider=True)
+            if self.corner_type == "ROUND":
+                layout.prop(self, "corner_points")
 
     def execute(self, _context):
         try:
@@ -1680,7 +1958,10 @@ class FBP_OT_GPQuickShapeApply(Operator):
             points = clamp_points(shape["kind"], self.points, shape)
             if points != self.points:
                 self.points = points
-            knots, cyclic, handle_types = shape_knots(shape, points)
+            rounding = None
+            if kind in CORNER_KINDS:
+                rounding = (self.corner_type, self.corner_radius, self.corner_points, self.curve_type)
+            knots, cyclic, handle_types = shape_knots(shape, points, rounding)
             mapping = data["mapping"]
             located = []
             for triple in knots:
@@ -2319,13 +2600,43 @@ def _unregister_keymaps():
             pass
 
 
+# Header toggle: shown at the right of the 3D Viewport header in Grease
+# Pencil Draw mode, it switches the Quick Shape preference on and off.
+HEADER_ICON = "GEOMETRY_SET"
+
+
+def draw_quick_shape_header(self, context):
+    if str(getattr(context, "mode", "") or "") != "PAINT_GREASE_PENCIL":
+        return
+    preferences = fbp_get_addon_preferences(context)
+    if preferences is None or not hasattr(preferences, "gp_quick_shape_enabled"):
+        return
+    layout = self.layout
+    layout.separator(factor=0.5)
+    layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)
+
+
+def _register_header():
+    _unregister_header()
+    bpy.types.VIEW3D_HT_header.append(draw_quick_shape_header)
+
+
+def _unregister_header():
+    try:
+        bpy.types.VIEW3D_HT_header.remove(draw_quick_shape_header)
+    except (AttributeError, RuntimeError, ValueError):
+        pass
+
+
 def register():
     register_classes(classes)
     _register_keymaps()
+    _register_header()
 
 
 def unregister():
     if _WATCHER is not None:
         _WATCHER.stop()
+    _unregister_header()
     _unregister_keymaps()
     unregister_classes(classes)

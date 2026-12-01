@@ -8163,5 +8163,15 @@
  "Quick Shape: the shape follows the cursor until release",
  "Polygon",
  "Straight segments with a point at each change of direction",
- "Closed shape of straight sides"
+ "Closed shape of straight sides",
+ "Corner Type",
+ "How the corners of rectangles, polygons and polylines are rounded",
+ "Squircle",
+ "Smooth corners that ease into the sides",
+ "Round",
+ "Circular corners; with 0 points the corner is cut straight (bevel)",
+ "Rounding",
+ "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side",
+ "Corner Points",
+ "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel"
 ]

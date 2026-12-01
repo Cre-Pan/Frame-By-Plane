@@ -7786,5 +7786,15 @@
 "Draw with the brush; rest the pen at the end of a line, arc, ellipse, rectangle or polyline to turn it into a clean shape (wheel: points, Shift or Alt: precise, Ctrl: snap)": "用笔刷绘制；在直线、圆弧、椭圆、矩形或折线的末端停住笔，即可变成规整的形状（滚轮：点数，Shift 或 Alt：精确，Ctrl：吸附）",
 "Quick Shape: the shape follows the cursor until release": "Quick Shape：形状跟随光标直到松开",
 "Straight segments with a point at each change of direction": "只在方向改变处有点的直线段",
-"Closed shape of straight sides": "由直边组成的闭合形状"
+"Closed shape of straight sides": "由直边组成的闭合形状",
+"Corner Type": "拐角类型",
+"How the corners of rectangles, polygons and polylines are rounded": "矩形、多边形和折线的拐角如何倒圆",
+"Squircle": "超椭圆角",
+"Smooth corners that ease into the sides": "与边平滑衔接的柔和拐角",
+"Round": "圆角",
+"Circular corners; with 0 points the corner is cut straight (bevel)": "圆形拐角；点数为 0 时拐角被直线切掉（倒角）",
+"Rounding": "倒圆程度",
+"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "拐角倒圆的程度：拐角沿每条边延伸的距离，最多为较短边的一半",
+"Corner Points": "拐角点数",
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "每个圆角内部的点数。为 0 时拐角像倒角一样被直线切掉"
 }
