@@ -25,7 +25,8 @@ def runtime_files(source: Path) -> set[str]:
     """Explicit runtime inventory; developer artifacts never belong in a ZIP."""
     names = {path.name for path in source.glob("*.py")}
     names.update({"LICENSE.txt", "THIRD_PARTY_NOTICES.md", "blender_manifest.toml"})
-    for directory, suffixes in (("assets", {".png", ".jpg", ".blend"}),
+    # Toolbar icons are .dat files (Blender's tool icon format).
+    for directory, suffixes in (("assets", {".png", ".jpg", ".blend", ".dat"}),
                                 ("licenses", {".txt"})):
         names.update(path.relative_to(source).as_posix()
                      for path in (source / directory).rglob("*")
