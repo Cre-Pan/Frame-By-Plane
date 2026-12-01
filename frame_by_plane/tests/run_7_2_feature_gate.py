@@ -19,6 +19,7 @@ TESTS = (
     "gp_unified_color_regression.py",
     "gp_native_edit_tools_regression.py",
     "gp_quick_shape_regression.py",
+    "gp_round_corners_regression.py",
     "live_tutorial_regression.py",
     "split_sequence_planes_regression.py",
     "transparent_frame_runtime_regression.py",

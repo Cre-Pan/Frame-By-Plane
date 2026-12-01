@@ -7796,5 +7796,11 @@
 "Rounding": "倒圆程度",
 "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "拐角倒圆的程度：拐角沿每条边延伸的距离，最多为较短边的一半",
 "Corner Points": "拐角点数",
-"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "每个圆角内部的点数。为 0 时拐角像倒角一样被直线切掉"
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "每个圆角内部的点数。为 0 时拐角像倒角一样被直线切掉",
+"Round Corners": "圆角",
+"Round the selected points of the strokes, like Bevel does for mesh vertices": "将笔画的选中点倒圆，类似网格顶点的倒角",
+"How far along each side the rounded corner reaches": "圆角沿每条边延伸的距离",
+"How the corners are rounded": "拐角如何倒圆",
+"Select points of a stroke to round": "请选择要倒圆的笔画点",
+"Wheel: points, C: corner type, Shift: precise": "滚轮：点数，C：拐角类型，Shift：精确"
 }

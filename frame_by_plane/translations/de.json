@@ -7651,5 +7651,11 @@
 "Rounding": "Abrundung",
 "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "Wie stark die Ecken abgerundet werden: wie weit die Ecke entlang jeder Seite reicht, höchstens bis zur Hälfte der kürzeren Seite",
 "Corner Points": "Eckpunkte",
-"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Punkte in jeder runden Ecke. Mit 0 wird die Ecke mit einer geraden Linie abgeschnitten, wie eine Fase"
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Punkte in jeder runden Ecke. Mit 0 wird die Ecke mit einer geraden Linie abgeschnitten, wie eine Fase",
+"Round Corners": "Ecken abrunden",
+"Round the selected points of the strokes, like Bevel does for mesh vertices": "Rundet die ausgewählten Punkte der Striche ab, wie Bevel bei Mesh-Vertices",
+"How far along each side the rounded corner reaches": "Wie weit die abgerundete Ecke entlang jeder Seite reicht",
+"How the corners are rounded": "Wie die Ecken abgerundet werden",
+"Select points of a stroke to round": "Punkte eines Strichs zum Abrunden auswählen",
+"Wheel: points, C: corner type, Shift: precise": "Mausrad: Punkte, C: Eckentyp, Shift: präzise"
 }

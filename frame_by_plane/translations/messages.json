@@ -8173,5 +8173,11 @@
  "Rounding",
  "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side",
  "Corner Points",
- "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel"
+ "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel",
+ "Round Corners",
+ "Round the selected points of the strokes, like Bevel does for mesh vertices",
+ "How far along each side the rounded corner reaches",
+ "How the corners are rounded",
+ "Select points of a stroke to round",
+ "Wheel: points, C: corner type, Shift: precise"
 ]

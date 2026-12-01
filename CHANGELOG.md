@@ -54,6 +54,12 @@ All notable public changes to Frame By Plane are documented here.
 - **Solo** on a selected controller or a whole selected group solos the group's layers.
 - **Ungroup** (Ctrl+Shift+G or the button in the group box) dissolves a selected group: its layers and nested groups move to the parent collection and the empty collection is removed.
 
+### Grease Pencil Round Corners
+
+- **Ctrl+B in Grease Pencil Edit Mode** rounds the selected points of the strokes, like Bevel for mesh vertices (also in the Point menu and the right-click menu as **Round Corners**). Move the mouse away from the selection to round more, **Shift** for precision, the **mouse wheel** for the points of a Round corner, **C** to switch between Squircle and Round; click or Enter to confirm, right-click or Esc to cancel.
+- The **Round Corners** panel (Adjust Last Operation) changes **Corner Type** (Squircle or Round), **Width** and **Corner Points** afterwards; Round with 0 points cuts the corner straight, like a bevel. The corners are the same as the Quick Shape corners.
+- The new points get radius, opacity, colors and every other point attribute interpolated from the stroke and stay selected. Bézier strokes keep their curves: their segments are split exactly where each corner starts. A corner never goes past the next point (half the side when that point is rounded too), and the ends of open strokes are not rounded.
+
 ### Grease Pencil Quick Shape
 
 - **Clean shapes by resting the pen.** With the Grease Pencil **Draw** brush, draw a line, an arc, an ellipse or a rectangle and keep the pen (or mouse) still at its end for a moment, with the button still pressed: the stroke turns into a clean shape. Until you release, the shape follows the cursor, turning and scaling around the point where the stroke started.

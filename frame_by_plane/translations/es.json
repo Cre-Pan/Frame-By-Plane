@@ -7691,5 +7691,11 @@
 "Rounding": "Redondeo",
 "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "Cuánto se redondean las esquinas: hasta dónde llega la esquina a lo largo de cada lado, como máximo la mitad del lado más corto",
 "Corner Points": "Puntos de esquina",
-"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Puntos dentro de cada esquina redonda. Con 0 la esquina se corta con una línea recta, como un bisel"
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Puntos dentro de cada esquina redonda. Con 0 la esquina se corta con una línea recta, como un bisel",
+"Round Corners": "Redondear esquinas",
+"Round the selected points of the strokes, like Bevel does for mesh vertices": "Redondea los puntos seleccionados de los trazos, como Bevel con los vértices de una malla",
+"How far along each side the rounded corner reaches": "Hasta dónde llega la esquina redondeada a lo largo de cada lado",
+"How the corners are rounded": "Cómo se redondean las esquinas",
+"Select points of a stroke to round": "Selecciona puntos de un trazo para redondear",
+"Wheel: points, C: corner type, Shift: precise": "Rueda: puntos, C: tipo de esquina, Shift: preciso"
 }

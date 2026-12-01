@@ -7662,5 +7662,11 @@
 "Rounding": "Arrondi",
 "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "À quel point les coins sont arrondis : jusqu'où le coin s'étend le long de chaque côté, au plus la moitié du côté le plus court",
 "Corner Points": "Points de coin",
-"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Points dans chaque coin rond. Avec 0 le coin est coupé par une ligne droite, comme un biseau"
+"Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Points dans chaque coin rond. Avec 0 le coin est coupé par une ligne droite, comme un biseau",
+"Round Corners": "Arrondir les coins",
+"Round the selected points of the strokes, like Bevel does for mesh vertices": "Arrondit les points sélectionnés des traits, comme Bevel pour les sommets d'un maillage",
+"How far along each side the rounded corner reaches": "Jusqu'où le coin arrondi s'étend le long de chaque côté",
+"How the corners are rounded": "Comment les coins sont arrondis",
+"Select points of a stroke to round": "Sélectionnez des points d'un trait à arrondir",
+"Wheel: points, C: corner type, Shift: precise": "Molette : points, C : type de coin, Maj : précis"
 }
