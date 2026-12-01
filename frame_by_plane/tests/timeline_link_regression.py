@@ -14,6 +14,11 @@ Checks, on the factory Layout screen split into a Timeline and a Graph Editor:
 * with the toggle off nothing follows; turning it back on realigns;
 * a Timeline showing a scene used as a clip in the Sequencer lines up under
   that clip, follows it when the clip moves, and leads or follows on pan/zoom;
+* the Sequencer channel height never changes while the Timeline zooms and
+  pans or the Sequencer panels open and close;
+* the clip follows the scene Start/End and trimming the clip sets them, every
+  scene frame staying at the same Sequencer frame;
+* the two playheads stay together when either is moved, scrubbed or played;
 * unregister removes the property and the header buttons.
 """
 
@@ -164,9 +169,11 @@ def _under_clip():
         if s.type == "SCENE"
     )
     start = float(strip.left_handle if hasattr(strip, "left_handle") else strip.frame_final_start)
-    # Scene frame 25 (start 20 + offset 5) is the clip's first frame.
+    # The clip's first frame shows the scene Start (25: start 20 + offset 5,
+    # which Link Timelines turns into the scene Start when it first sees it).
+    first = strip.scene.frame_start
     return all(
-        abs(_screen_x(timeline, 25 + step) - _screen_x(sequencer, start + step)) <= TOLERANCE_PX
+        abs(_screen_x(timeline, first + step) - _screen_x(sequencer, start + step)) <= TOLERANCE_PX
         for step in (0, 35)
     )
 
@@ -189,6 +196,171 @@ def step_clip_pan():
     _check("timeline stays under the clip on Sequencer pan/zoom", _under_clip())
 
 
+def _sequencer_rows(region):
+    view = region.view2d
+    return view.region_to_view(0.0, 0.0)[1], view.region_to_view(0.0, float(region.height))[1]
+
+
+def _clip_strip():
+    return bpy.context.window_manager.windows[0].workspace.sequencer_scene.sequence_editor.active_strip
+
+
+def _timeline_area():
+    window = bpy.context.window_manager.windows[0]
+    area = next(a for a in window.screen.areas if a.type == "DOPESHEET_EDITOR")
+    return window, area, next(r for r in area.regions if r.type == "WINDOW")
+
+
+def step_rows_start():
+    _window, _timeline, (_area, sequencer) = _clip_regions()
+    STATE["rows"] = _sequencer_rows(sequencer)
+    STATE["rows_left"] = 12
+    window, area, region = _timeline_area()
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.view2d.zoom(deltax=25, deltay=0)
+        bpy.ops.view2d.pan(deltax=37, deltay=0)
+
+
+def step_rows_more():
+    window, area, region = _timeline_area()
+    STATE["rows_left"] -= 1
+    sign = 1 if STATE["rows_left"] % 2 else -1
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.view2d.zoom(deltax=17 * sign, deltay=0)
+        bpy.ops.view2d.pan(deltax=-23 * sign, deltay=0)
+    if STATE["rows_left"] > 0:
+        STEPS.insert(0, step_rows_more)
+
+
+def step_rows_check():
+    _window, _timeline, (area, sequencer) = _clip_regions()
+    rows = _sequencer_rows(sequencer)
+    _check(
+        "Sequencer channel height kept while the Timeline zooms and pans",
+        all(abs(a - b) < 1.0e-3 for a, b in zip(rows, STATE["rows"])),
+    )
+    _check("timeline under the clip after many zooms", _under_clip())
+    area.spaces.active.show_region_ui = True
+    area.spaces.active.show_region_channels = not area.spaces.active.show_region_channels
+
+
+def step_sequencer_panels():
+    _check("timeline under the clip with the Sequencer sidebar and channels changed", _under_clip())
+    window, _timeline, (area, sequencer) = _clip_regions()
+    _check(
+        "Sequencer channel height kept when its panels change",
+        all(abs(a - b) < 1.0e-3 for a, b in zip(_sequencer_rows(sequencer), STATE["rows"])),
+    )
+    strip = _clip_strip()
+    shot = strip.scene
+    STATE["seq_x_of_40"] = _strip_frame_x(strip, 40)
+    shot.frame_end = shot.frame_end + 20
+    STATE["expect_end"] = shot.frame_end
+
+
+def _strip_frame_x(strip, scene_frame):
+    """Sequencer frame that shows ``scene_frame`` of the clip."""
+    return strip.content_start + strip.content_trim_start + scene_frame - strip.scene.frame_start
+
+
+def _clip_matches_scene():
+    strip = _clip_strip()
+    shot = strip.scene
+    left = strip.left_handle
+    right = strip.right_handle
+    return (
+        abs(_strip_frame_x(strip, shot.frame_start) - left) < 1.0e-6
+        and abs(_strip_frame_x(strip, shot.frame_end) + 1 - right) < 1.0e-6
+    )
+
+
+def step_scene_end():
+    strip = _clip_strip()
+    _check("clip grows with the scene End", _clip_matches_scene() and strip.scene.frame_end == STATE["expect_end"])
+    _check("scene frames stay in place when End changes", abs(_strip_frame_x(strip, 40) - STATE["seq_x_of_40"]) < 1.0e-6)
+    strip.scene.frame_start = strip.scene.frame_start + 6
+
+
+def step_scene_start():
+    strip = _clip_strip()
+    _check("clip follows the scene Start", _clip_matches_scene())
+    _check("scene frames stay in place when Start changes", abs(_strip_frame_x(strip, 40) - STATE["seq_x_of_40"]) < 1.0e-6)
+    STATE["scene_range"] = (strip.scene.frame_start, strip.scene.frame_end)
+    strip.right_handle = strip.right_handle - 10
+    strip.left_handle = strip.left_handle + 4
+
+
+def step_clip_trim():
+    strip = _clip_strip()
+    start, end = STATE["scene_range"]
+    _check(
+        "trimming the clip sets the scene Start/End",
+        (strip.scene.frame_start, strip.scene.frame_end) == (start + 4, end - 10),
+    )
+    _check("clip still matches the scene after a trim", _clip_matches_scene())
+    _check("scene frames stay in place after a trim", abs(_strip_frame_x(strip, 40) - STATE["seq_x_of_40"]) < 1.0e-6)
+    _check("timeline under the clip after a trim", _under_clip())
+
+
+def _playheads_together():
+    strip = _clip_strip()
+    edit = bpy.context.window_manager.windows[0].workspace.sequencer_scene
+    _w, timeline, (_a, sequencer) = _clip_regions()
+    return abs(_screen_x(timeline, strip.scene.frame_current) - _screen_x(sequencer, edit.frame_current)) <= TOLERANCE_PX
+
+
+def step_playhead_sequencer():
+    strip = _clip_strip()
+    _check("playheads together", _playheads_together())
+    edit = bpy.context.window_manager.windows[0].workspace.sequencer_scene
+    edit.frame_current = int(strip.left_handle) + 10
+    STATE["edit_frame"] = edit.frame_current
+
+
+def step_playhead_timeline():
+    strip = _clip_strip()
+    edit = bpy.context.window_manager.windows[0].workspace.sequencer_scene
+    _check("Timeline playhead follows the Sequencer playhead", _playheads_together() and edit.frame_current == STATE["edit_frame"])
+    strip.scene.frame_current = strip.scene.frame_start + 20
+    STATE["shot_frame"] = strip.scene.frame_current
+
+
+def step_playhead_back():
+    strip = _clip_strip()
+    _check(
+        "Sequencer playhead follows the Timeline playhead",
+        _playheads_together() and strip.scene.frame_current == STATE["shot_frame"],
+    )
+    _window, _timeline, (area, _sequencer) = _clip_regions()
+    area.spaces.active.show_region_ui = False
+
+
+def step_playhead_panels():
+    _check("playheads together after closing the Sequencer sidebar", _playheads_together())
+    window, area, region = _timeline_area()
+    STATE["play_from"] = _clip_strip().scene.frame_current
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.screen.animation_play()
+
+
+def step_playing():
+    moved = _clip_strip().scene.frame_current != STATE["play_from"]
+    _check("playheads together while playing", moved and _playheads_together())
+    window, area, region = _timeline_area()
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.screen.animation_cancel(restore_frame=False)
+    _window, _timeline, (area, region) = _clip_regions()
+    strip = _clip_strip()
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        bpy.ops.anim.change_frame(frame=int(strip.left_handle) + 3)
+    STATE["edit_frame"] = int(strip.left_handle) + 3
+
+
+def step_scrubbed():
+    edit = bpy.context.window_manager.windows[0].workspace.sequencer_scene
+    _check("playheads together after scrubbing the Sequencer", _playheads_together() and edit.frame_current == STATE["edit_frame"])
+
+
 def step_unregister():
     addon.unregister()
     wm = bpy.context.window_manager
@@ -200,7 +372,10 @@ def step_unregister():
 
 
 STATE = {}
-STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan, step_unregister]
+STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan,
+         step_rows_start, step_rows_more, step_rows_check, step_sequencer_panels,
+         step_scene_end, step_scene_start, step_clip_trim, step_playhead_sequencer, step_playhead_timeline,
+         step_playhead_back, step_playhead_panels, step_playing, step_scrubbed, step_unregister]
 
 
 def _finish():
