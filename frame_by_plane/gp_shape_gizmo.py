@@ -54,7 +54,7 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector, geometry
 
 from . import gp_shape_tools as shapes
-from .gp_quick_shape import _curve_point_range, _layer_to_world, corner_reach
+from .gp_quick_shape import _curve_point_range, _layer_to_world
 from .registration import register_classes, unregister_classes
 from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 
@@ -71,7 +71,7 @@ _SQUARE_PX = 5.0
 _STALK_PX = 22.0
 _MARGIN_PX = 12.0
 _ROUND_MARGIN_PX = 14.0
-_MARK_OFFSET_PX = 11.0
+_MARK_OFFSET_PX = 11.0  # gap between the stroke's edge and a corner mark
 _COUNT_STEP = math.radians(15.0)
 _SNAP_PX = 14.0
 
@@ -284,6 +284,73 @@ def _fingerprint(flat, ranges):
     return total
 
 
+def _read_shape_frame(target, strokes):
+    """The shape of ``strokes`` (one shape), its frame in world space and its
+    plane; the target is parametric when the shape was not edited by hand."""
+    drawing = target.drawing
+    linear = target.to_world.to_3x3()
+    shape = shapes.read_shape(drawing, strokes[0])
+    if shape is None:
+        return
+    for index in strokes[1:]:
+        other = shapes.read_shape(drawing, index)
+        if other is None or other["params"].get("edited"):
+            shape["params"]["edited"] = True
+    center = target.to_world @ shape["center"]
+    u, v = linear @ shape["u"], linear @ shape["v"]
+    x_axis = u.normalized() if u.length > 1.0e-12 else None
+    y_axis = v.normalized() if v.length > 1.0e-12 else None
+    if x_axis is not None and y_axis is not None and abs(x_axis.dot(y_axis)) < 1.0e-3:
+        shape["center"], shape["rx"], shape["ry"] = center, u.length, v.length
+        shape["x_axis"] = x_axis
+        shape["y_axis"] = (y_axis - x_axis * y_axis.dot(x_axis)).normalized()
+        target.shape = shape
+        target.parametric = not shape["params"]["edited"]
+        target.plane = Plane(center, shape["x_axis"], shape["y_axis"])
+
+
+def _retag_shape(target, m):
+    """Blender's G, R or S moved a whole shape without changing its form:
+    move its frame along, so it keeps its settings and handles."""
+    plane = _STATE["plane"]
+    drawing = target.drawing
+    attributes = drawing.attributes
+    to_world, to_layer = target.to_world, target.to_layer
+
+    def through(layer_point):
+        world = to_world @ layer_point
+        return to_layer @ plane.to3d(h_apply(m, plane.to2d(world)), plane.height(world))
+
+    for index in target.strokes:
+        center = Vector(attributes["fbp_shape_center"].data[index].vector)
+        moved = through(center)
+        for name in ("fbp_shape_u", "fbp_shape_v"):
+            axis = Vector(attributes[name].data[index].vector)
+            attributes[name].data[index].vector = through(center + axis) - moved
+        attributes["fbp_shape_center"].data[index].vector = moved
+        attributes["fbp_shape_check"].data[index].value = shapes.stroke_checksum(drawing, index)
+    target.shape, target.parametric = None, False
+    _read_shape_frame(target, target.strokes)
+
+
+def _apply_retag():
+    m = _STATE.pop("retag", None)
+    if m is None:
+        return None
+    try:
+        target = read_target(bpy.context)
+        if target is not None and target.shape is not None:
+            _retag_shape(target, m)
+            _STATE["parametric"] = target.parametric
+    except (KeyError, AttributeError, *FBP_DATA_ERRORS):
+        return None
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+    return None
+
+
 def read_target(context, region=None, rv3d=None):
     obj = context.active_object
     if obj is None or obj.type != "GREASEPENCIL":
@@ -302,7 +369,6 @@ def read_target(context, region=None, rv3d=None):
     target.obj, target.layer, target.drawing = obj, layer, drawing
     target.to_world = _layer_to_world(obj, layer)
     target.to_layer = target.to_world.inverted_safe()
-    linear = target.to_world.to_3x3()
     shape_ids = set()
     attribute = drawing.attributes.get("fbp_shape_id")
     if attribute is not None and attribute.domain == "CURVE":
@@ -312,23 +378,7 @@ def read_target(context, region=None, rv3d=None):
         shape_id = next(iter(shape_ids))
         shape_key = ("shape", shape_id)
         strokes = shapes.find_shape_strokes(drawing, shape_id)
-        shape = shapes.read_shape(drawing, strokes[0])
-        if shape is not None:
-            for index in strokes[1:]:
-                other = shapes.read_shape(drawing, index)
-                if other is None or other["params"].get("edited"):
-                    shape["params"]["edited"] = True
-            center = target.to_world @ shape["center"]
-            u, v = linear @ shape["u"], linear @ shape["v"]
-            x_axis = u.normalized() if u.length > 1.0e-12 else None
-            y_axis = v.normalized() if v.length > 1.0e-12 else None
-            if x_axis is not None and y_axis is not None and abs(x_axis.dot(y_axis)) < 1.0e-3:
-                shape["center"], shape["rx"], shape["ry"] = center, u.length, v.length
-                shape["x_axis"] = x_axis
-                shape["y_axis"] = (y_axis - x_axis * y_axis.dot(x_axis)).normalized()
-                target.shape = shape
-                target.parametric = not shape["params"]["edited"]
-                target.plane = Plane(center, shape["x_axis"], shape["y_axis"])
+        _read_shape_frame(target, strokes)
     target.strokes = strokes
     if target.plane is None:
         same = _STATE.get("drawing") == int(drawing.as_pointer()) and _STATE.get("plane") is not None
@@ -386,6 +436,7 @@ def _attach_state(target):
             key=target.key, drawing=pointer, plane=target.plane, h=h, box=box,
             pivot=target.plane.to3d(h_apply(h, (0.0, 0.0))), check=target.check,
             totals=_zero_totals(), angle=0.0, points=_plane_points(target),
+            parametric=target.parametric,
         )
         if had_totals:
             _schedule_header_sync()
@@ -398,13 +449,13 @@ def _attach_state(target):
             h, box = _fit(target, _STATE.get("angle", 0.0) if target.shape is None else 0.0)
             pivot = _STATE["pivot"] if keep_pivot else target.plane.to3d(h_apply(h, (0.0, 0.0)))
             _STATE.update(h=h, box=box, pivot=pivot)
-        _STATE.update(check=target.check, points=_plane_points(target))
+        _STATE.update(check=target.check, points=_plane_points(target), parametric=target.parametric or "retag" in _STATE)
     elif target.shape is not None and _STATE.get("plane") is not target.plane:
         # A shape is read again each time: keep the gizmo in the plane it
         # was made in, as long as the shape did not change.
         target.plane = _STATE["plane"]
-    if target.shape is None:
-        target.plane = _STATE["plane"]
+    # The gizmo's box is kept in its own plane.
+    target.plane = _STATE["plane"]
     target.h = _STATE["h"]
     target.box = _STATE["box"]
     target.pivot = _STATE["pivot"]
@@ -442,6 +493,16 @@ def _follow(target):
     size = max(max((p - before[0]).length for p in before), 1.0e-9)
     if any((h_apply(m, b) - a).length > 1.0e-4 * size for b, a in zip(before, after)):
         return False
+    if target.shape is not None and not target.parametric and _STATE.get("parametric") and _similarity(h_linear(m), 1.0e-4):
+        try:
+            _retag_shape(target, m)
+        except AttributeError:
+            # Not while the viewport draws: right after it.
+            _STATE["retag"] = m @ _STATE.get("retag", Matrix.Identity(3))
+            if not bpy.app.timers.is_registered(_apply_retag):
+                bpy.app.timers.register(_apply_retag, first_interval=0.0)
+        except (KeyError, *FBP_DATA_ERRORS):
+            pass
     pivot = _STATE["pivot"]
     pivot2 = plane.to2d(pivot)
     moved = h_apply(m, pivot2)
@@ -563,50 +624,111 @@ def _round_handle(target, project):
     return v, inward, _ROUND_MARGIN_PX, span
 
 
-def _corner_arc(target, project, vertices, index, offset_px):
-    """Screen points of an arc around a convex corner, outside the shape: it
-    follows the corner's angle and its rounding."""
-    shape = target.shape
-    count = len(vertices)
-    p, v, n = (Vector(vertices[(index + k) % count]) for k in (-1, 0, 1))
-    e1, e2 = p - v, n - v
-    if e1.length < 1.0e-9 or e2.length < 1.0e-9:
-        return []
-    e1, e2 = e1.normalized(), e2.normalized()
-    half = math.acos(max(-1.0, min(1.0, e1.dot(e2)))) / 2.0
-    reach = corner_reach([tuple(x) for x in vertices], True, {index}).get(index, 0.0)
-    # Only this corner is rounded in corner_reach's view: a neighbor that is
-    # rounded too takes half of the side.
-    reach = min(reach, (Vector(vertices[index - 1]) - v).length / 2.0, (Vector(vertices[(index + 1) % count]) - v).length / 2.0)
-    d = shape["params"].get("roundness", 0.0) * reach
-    radius = d * math.tan(half)
-    inward = (e1 + e2).normalized()
-    center = v + inward * (d / max(math.cos(half), 1.0e-6))
-    s_v = project(target.shape_world(*v))
-    s_x = project(target.shape_world(v.x + 1.0, v.y))
-    if s_v is None or s_x is None or (s_x - s_v).length < 1.0e-9:
-        return []
-    offset = offset_px / (s_x - s_v).length
-    normals = []
-    for a, b in ((p, v), (v, n)):
-        edge = (b - a).normalized()
-        normal = Vector((-edge.y, edge.x))
-        if normal.dot((a + b) / 2.0) < 0.0:
-            normal = -normal
-        normals.append(normal)
-    a0 = math.atan2(normals[0].y, normals[0].x)
-    a1 = math.atan2(normals[1].y, normals[1].x)
-    sweep = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
-    steps = 10
+def _stroke_radius_px(target, project):
+    """Half the width of the shape's line, in pixels."""
+    try:
+        index = shapes.find_shape_strokes(target.drawing, target.shape["id"])[0]
+        radius = target.drawing.strokes[index].points[0].radius * target.to_world.median_scale
+    except (IndexError, KeyError, *FBP_DATA_ERRORS):
+        return 0.0
+    a = project(target.shape_world(0.0, 0.0))
+    b = project(target.shape_world(1.0, 0.0))
+    if a is None or b is None:
+        return 0.0
+    return radius * (b - a).length
+
+
+def _walk(points, start, step, length):
+    """Points along a closed outline from ``start``, one way, until
+    ``length`` pixels."""
+    count = len(points)
+    result = [points[start]]
+    left = length
+    i = start
+    for _ in range(count - 1):
+        j = (i + step) % count
+        segment = points[j] - points[i]
+        if segment.length >= left:
+            result.append(points[i] + segment * (left / max(segment.length, 1.0e-9)))
+            return result
+        left -= segment.length
+        result.append(points[j])
+        i = j
+    return result
+
+
+def _offset_line(line, outward, distance):
+    """``line`` moved ``distance`` pixels to its outer side, with round
+    joins, so it keeps clear of sharp corners."""
     result = []
-    for k in range(steps + 1):
-        t = a0 + sweep * k / steps
-        point = center + Vector((math.cos(t), math.sin(t))) * (radius + offset)
+    count = len(line)
+    for i in range(count):
+        normals = []
+        for a, b in ((i - 1, i), (i, i + 1)):
+            if 0 <= a and b < count and (line[b] - line[a]).length > 1.0e-6:
+                normals.append(outward(line[b] - line[a]))
+        if not normals:
+            continue
+        if len(normals) == 1:
+            result.append(line[i] + normals[0] * distance)
+            continue
+        n1, n2 = normals
+        if (line[i + 1] - line[i]).dot(n1) > 1.0e-6 * (line[i + 1] - line[i]).length:
+            # A hollow corner: the two sides' offsets meet in one point.
+            middle = n1 + n2
+            if middle.length > 1.0e-6:
+                reach = min(distance / max(middle.normalized().dot(n1), 0.25), 4.0 * distance)
+                result.append(line[i] + middle.normalized() * reach)
+            continue
+        turn = math.atan2(n1.x * n2.y - n1.y * n2.x, n1.dot(n2))
+        steps = max(1, int(abs(turn) / math.radians(12.0)))
+        start = math.atan2(n1.y, n1.x)
+        for k in range(steps + 1):
+            t = start + turn * k / steps
+            result.append(line[i] + Vector((math.cos(t), math.sin(t))) * distance)
+    # Inside a hollow corner the two sides' offsets cross: drop what comes
+    # closer to the line than ``distance``.
+    segments = list(zip(line, line[1:]))
+    return [p for p in result if min(_segment_distance(p, a, b) for a, b in segments) >= distance * 0.98]
+
+
+def _outline_mark(target, project, vertices, index):
+    """A mark along the shape's own outline at one corner, outside the line
+    with a margin: it follows the corner's rounding and size."""
+    shape = target.shape
+    params = dict(shape["params"], rx=shape["rx"], ry=shape["ry"])
+    strokes = shapes.shape_strokes_2d(shape["kind"], params)
+    if not strokes:
+        return []
+    outline = []
+    for _left, point, _right in strokes[0][0]:
         screen = project(target.shape_world(*point))
         if screen is None:
             return []
-        result.append(screen)
-    return result
+        if not outline or (screen - outline[-1]).length > 0.5:
+            outline.append(screen)
+    corner = project(target.shape_world(*vertices[index]))
+    if len(outline) < 3 or corner is None:
+        return []
+    area = sum(a.x * b.y - b.x * a.y for a, b in zip(outline, outline[1:] + outline[:1]))
+
+    def outward(direction):
+        d = direction.normalized()
+        return Vector((-d.y, d.x)) if area < 0.0 else Vector((d.y, -d.x))
+
+    nearest = min(range(len(outline)), key=lambda i: (outline[i] - corner).length)
+    count = len(vertices)
+    neighbors = (project(target.shape_world(*vertices[(index + k) % count])) for k in (-1, 1))
+    side_px = min((n - corner).length if n is not None else 0.0 for n in neighbors)
+    distance = _stroke_radius_px(target, project) + _MARK_OFFSET_PX
+    # Long enough to show the corner's rounding, and to reach out of a
+    # hollow corner (a star's valley).
+    half = max(10.0, 1.5 * distance, min(45.0, side_px * (0.16 + 0.3 * params.get("roundness", 0.0))))
+    half = min(half, side_px * 0.5) if side_px > 0.0 else half
+    back = _walk(outline, nearest, -1, half)
+    ahead = _walk(outline, nearest, 1, half)
+    line = list(reversed(back[1:])) + ahead
+    return _offset_line(line, outward, distance)
 
 
 def _count_index(kind):
@@ -661,24 +783,19 @@ def layout_parts(target, region, rv3d):
             parts.append((BULGE, "dot", (apex, up)))
         vertices = _shape_vertices(shape)
         if kind in (shapes.POLYGON, shapes.STAR) and vertices:
-            arc = _corner_arc(target, project, vertices, _count_index(kind), _MARK_OFFSET_PX)
+            arc = _outline_mark(target, project, vertices, _count_index(kind))
             if len(arc) > 1:
                 parts.append((COUNT, "arc", arc))
         if kind == shapes.STAR and vertices:
-            valley = _corner_screen(target, project, vertices, 1)
-            if valley is not None:
-                v, e1, e2, outward = valley
-                parts.append((INNER, "chevron", (v + outward * 9.0, e1, e2)))
+            valley = _outline_mark(target, project, vertices, 1)
+            if len(valley) > 1:
+                parts.append((INNER, "arc", valley))
         if kind in (shapes.RECT, shapes.POLYGON, shapes.STAR):
             handle = _round_handle(target, project)
             if handle is not None:
                 v, inward, margin, span = handle
                 position = v + inward * (margin + params.get("roundness", 0.0) * span)
                 parts.append((ROUND, "dot", (position, inward)))
-    elif target.first is not None:
-        first = project(target.first)
-        if first is not None:
-            parts.append((None, "dot", (first, up)))
     if not ends:
         pivot = project(target.pivot)
         if pivot is not None:
@@ -1006,12 +1123,12 @@ def _snapshot(drawing, strokes):
     return data, frames
 
 
-def _similarity(linear):
+def _similarity(linear, tolerance=1.0e-6):
     a, b = linear
     la, lb = a.length, b.length
     if la < 1.0e-12 or lb < 1.0e-12:
         return False
-    return abs(a.dot(b)) <= 1.0e-6 * la * lb and abs(la - lb) <= 1.0e-6 * max(la, lb)
+    return abs(a.dot(b)) <= tolerance * la * lb and abs(la - lb) <= tolerance * max(la, lb)
 
 
 class Editor:
@@ -1674,5 +1791,7 @@ def unregister():
             pass
     _ACTIVE.clear()
     _stop_drawing()
+    if bpy.app.timers.is_registered(_apply_retag):
+        bpy.app.timers.unregister(_apply_retag)
     _STATE.clear()
     unregister_classes(CLASSES)

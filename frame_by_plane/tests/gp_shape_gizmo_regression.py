@@ -126,6 +126,36 @@ try:
     target = gizmo.read_target(bpy.context)
     assert target.key == gizmo._STATE["key"] and gizmo._STATE["totals"]["rotation"] == 0.0
 
+    # 9. Turned by Blender's R: the star stays a star with its handles.
+    target = gizmo.read_target(bpy.context)
+    assert target.parametric
+    turn = Matrix.Rotation(math.radians(20.0), 3, "Y")
+    for index in star:
+        for point in drawing.strokes[index].points:
+            point.position = turn @ Vector(point.position)
+    drawing.tag_positions_changed()
+    target = gizmo.read_target(bpy.context)
+    assert target.parametric, target.shape and target.shape["params"]
+    assert abs(gizmo._STATE["totals"]["rotation"]) > math.radians(19.0), gizmo._STATE["totals"]
+
+    # 10. The corner marks follow the outline, outside the line, with a margin.
+    def project(point):
+        return Vector((point.x * 100.0, point.z * 100.0))
+
+    for roundness in (0.0, 0.6):
+        rounded = dict(target.shape["params"], roundness=roundness, corner_type="SQUIRCLE")
+        target.shape["params"] = rounded
+        tools.place_shape(drawing, tools.STAR, dict(rounded, rx=target.shape["rx"], ry=target.shape["ry"]), tools.ShapeFrame(target.shape["center"], target.shape["x_axis"], target.shape["y_axis"], Matrix.Identity(4)), style, star, star_id)
+        outline = [project(Vector(p.position)) for p in drawing.strokes[star[0]].points]
+        width = 0.02 * 100.0
+        vertices = gizmo._shape_vertices(target.shape)
+        for index in (gizmo._count_index(tools.STAR), 1):
+            mark = gizmo._outline_mark(target, project, vertices, index)
+            assert len(mark) >= 3, mark
+            for point in mark:
+                gap = min(gizmo._segment_distance(point, a, b) for a, b in zip(outline, outline[1:] + outline[:1]))
+                assert gap > width + gizmo._MARK_OFFSET_PX * 0.7, (roundness, index, gap)
+
     print("FBPTEST gp shape gizmo: PASS")
 except Exception:
     traceback.print_exc()
