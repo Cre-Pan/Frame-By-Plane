@@ -7703,5 +7703,13 @@
 "Gizmo Scale": "Gizmo-Skalierung",
 "How far the shape gizmo moved the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen verschoben hat",
 "How much the shape gizmo turned the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen gedreht hat",
-"How much the shape gizmo scaled the selection along its sides since it was selected": "Wie stark das Form-Gizmo die Auswahl seit dem Auswählen entlang ihrer Seiten skaliert hat"
+"How much the shape gizmo scaled the selection along its sides since it was selected": "Wie stark das Form-Gizmo die Auswahl seit dem Auswählen entlang ihrer Seiten skaliert hat",
+"Pen": "Stift",
+"End Pen Line": "Stiftlinie beenden",
+"Length of the arrow head. It stays the same whatever the arrow's length": "Länge der Pfeilspitze. Sie bleibt gleich, egal wie lang der Pfeil ist",
+"How much the line or the arrow bends: the height of its middle, as a share of half its length": "Wie stark sich die Linie oder der Pfeil biegt: die Höhe der Mitte, als Anteil der halben Länge",
+"Blender's Pen in Draw Mode, with the brush's style": "Blenders Stift im Zeichenmodus, mit dem Stil des Pinsels",
+"End the Pen's line: the next click starts a new one": "Beendet die Linie des Stifts: Der nächste Klick beginnt eine neue",
+"Could not style the Pen stroke": "Der Stil konnte nicht auf den Stiftstrich angewendet werden",
+"Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line": "Zeichnet eine Kurve Punkt für Punkt: Ein Klick fügt einen Punkt hinzu, Ziehen zieht seine Anfasser (Umschalt: weiche Anfasser). Klicke einen Punkt, um ihn zu verschieben, Strg+Klick fügt einen Punkt ein oder löscht ihn, Doppelklick ändert seine Anfasser. Eingabe oder Esc beendet die Linie"
 }

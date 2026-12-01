@@ -781,6 +781,11 @@ def layout_parts(target, region, rv3d):
             sagitta = rx * math.tan(params.get("angle", math.radians(90.0)) / 4.0)
             apex = project(target.shape_world(0.0, sagitta))
             parts.append((BULGE, "dot", (apex, up)))
+        elif kind in (shapes.LINE, shapes.ARROW):
+            # The middle of the line: pull it to bend the line.
+            apex = project(target.shape_world(0.0, shapes.bend_height(dict(params, rx=rx, ry=shape["ry"]))))
+            if apex is not None:
+                parts.append((BULGE, "dot", (apex, up)))
         vertices = _shape_vertices(shape)
         if kind in (shapes.POLYGON, shapes.STAR) and vertices:
             arc = _outline_mark(target, project, vertices, _count_index(kind))
@@ -1571,6 +1576,10 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
             moved = (mouse - self.mouse).dot(inward)
             params["roundness"] = max(0.0, min(1.0, editor.params.get("roundness", 0.0) + moved / max(span, 1.0)))
             label = "%s: %.2f" % (bpy.app.translations.pgettext_iface("Roundness"), params["roundness"])
+        elif part == BULGE and kind in (shapes.LINE, shapes.ARROW):
+            half = max(params.get("ry", rx), 1.0e-9)
+            params["bend"] = max(-4.0, min(4.0, local[1] / half))
+            label = "%s: %.2f" % (bpy.app.translations.pgettext_iface("Bend"), params["bend"])
         elif part == BULGE:
             sagitta = local[1]
             if sagitta < 0.0:

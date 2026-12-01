@@ -7848,5 +7848,13 @@
 "Gizmo Scale": "控件缩放",
 "How far the shape gizmo moved the selection since it was selected": "自选中以来形状控件移动选区的距离",
 "How much the shape gizmo turned the selection since it was selected": "自选中以来形状控件旋转选区的角度",
-"How much the shape gizmo scaled the selection along its sides since it was selected": "自选中以来形状控件沿边缩放选区的比例"
+"How much the shape gizmo scaled the selection along its sides since it was selected": "自选中以来形状控件沿边缩放选区的比例",
+"Pen": "钢笔",
+"End Pen Line": "结束钢笔线条",
+"Length of the arrow head. It stays the same whatever the arrow's length": "箭头头部的长度。无论箭头多长都保持不变",
+"How much the line or the arrow bends: the height of its middle, as a share of half its length": "线条或箭头的弯曲程度：中点的高度，以半长的比例表示",
+"Blender's Pen in Draw Mode, with the brush's style": "在绘制模式中使用 Blender 的钢笔，采用笔刷的样式",
+"End the Pen's line: the next click starts a new one": "结束钢笔线条：下一次点击开始新线条",
+"Could not style the Pen stroke": "无法为钢笔笔画应用样式",
+"Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line": "逐点绘制曲线：单击添加点，拖动拉出其控制柄（Shift：平滑控制柄）。单击点可移动它，Ctrl+单击插入或删除点，双击更改其控制柄。按 Enter 或 Esc 结束线条"
 }

@@ -7715,5 +7715,13 @@
 "Gizmo Scale": "Échelle du gizmo",
 "How far the shape gizmo moved the selection since it was selected": "De combien le gizmo de forme a déplacé la sélection depuis qu'elle a été sélectionnée",
 "How much the shape gizmo turned the selection since it was selected": "De combien le gizmo de forme a tourné la sélection depuis qu'elle a été sélectionnée",
-"How much the shape gizmo scaled the selection along its sides since it was selected": "De combien le gizmo de forme a mis à l'échelle la sélection le long de ses côtés depuis qu'elle a été sélectionnée"
+"How much the shape gizmo scaled the selection along its sides since it was selected": "De combien le gizmo de forme a mis à l'échelle la sélection le long de ses côtés depuis qu'elle a été sélectionnée",
+"Pen": "Plume",
+"End Pen Line": "Terminer la ligne à la plume",
+"Length of the arrow head. It stays the same whatever the arrow's length": "Longueur de la pointe de la flèche. Elle reste la même quelle que soit la longueur de la flèche",
+"How much the line or the arrow bends: the height of its middle, as a share of half its length": "De combien la ligne ou la flèche se courbe : la hauteur de son milieu, en part de la moitié de sa longueur",
+"Blender's Pen in Draw Mode, with the brush's style": "La Plume de Blender en mode Dessin, avec le style du pinceau",
+"End the Pen's line: the next click starts a new one": "Termine la ligne de la plume : le prochain clic en commence une nouvelle",
+"Could not style the Pen stroke": "Impossible d'appliquer le style au trait de la plume",
+"Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line": "Dessine une courbe point par point : un clic ajoute un point, glisser tire ses poignées (Maj : poignées douces). Cliquez sur un point pour le déplacer, Ctrl+clic insère ou supprime un point, un double-clic change ses poignées. Entrée ou Échap termine la ligne"
 }
