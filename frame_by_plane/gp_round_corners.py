@@ -14,8 +14,6 @@ open strokes are never rounded.
 
 from __future__ import annotations
 
-import math
-
 import bpy
 from bpy.props import EnumProperty, FloatProperty, IntProperty
 from bpy.types import Operator
