@@ -22,6 +22,12 @@ several clips of the same scene the active one wins, then the one under the
 Sequencer playhead, then the nearest. Reversed, strobed or retimed clips are
 not mapped and line up frame for frame.
 
+While the Timeline shows a scene used by one clip, the link also works
+both ways on the clip itself: the clip is as long as the scene Start..End
+(changing one trims the other) and the two playheads stay on the same frame
+whichever is scrubbed or played. Only the horizontal view of an editor is
+ever changed, so the Sequencer channel height stays as it is.
+
 The toggle is on by default. While it is on, the native "Sync Visible Range"
 is switched off on those editors so the two do not fight each other.
 """
@@ -253,33 +259,65 @@ def _range_matches(region, first, last):
     )
 
 
-def _apply_range(window, area, region, first, last):
-    """Show frames first..last in region, keeping its vertical view.
+def _ui_scale():
+    system = getattr(getattr(bpy.context, "preferences", None), "system", None)
+    try:
+        return max(float(getattr(system, "ui_scale", 1.0) or 1.0), 1.0e-3)
+    except (TypeError, ValueError):
+        return 1.0
 
-    ``view2d.zoom_border`` takes whole pixels of the current view, so a big
-    zoom change lands within half a pixel of the old scale: a second pass at
-    the new scale brings it within half a pixel of the target.
+
+def _view_x(region):
+    view = region.view2d
+    left = float(view.region_to_view(0.0, 0.0)[0])
+    right = float(view.region_to_view(float(region.width), 0.0)[0])
+    return left, right
+
+
+def _apply_range(window, area, region, first, last):
+    """Show frames first..last in region, touching only its horizontal view.
+
+    The view is zoomed with ``view2d.zoom`` and moved with ``view2d.pan``,
+    both with no vertical delta, so the vertical view (the Sequencer channel
+    height and its scroll) is never changed. ``view2d.zoom_border`` was used
+    before: it maps its rectangle through the View2D mask, which is shorter
+    than the region where a scroll bar sits, so each alignment made the view a
+    little taller and the Sequencer channels shrank until they were tiny.
+
+    The zoom delta is in view units times the UI scale, the pan delta in
+    whole pixels; each pass measures again, so a second pass corrects what
+    the first missed.
     """
+    target = float(last) - float(first)
+    width = float(region.width)
+    if target <= 1.0e-9 or width <= 1.0:
+        return
     for _pass in range(_MAX_PASSES):
         if _range_matches(region, first, last):
             return
-        pixels = _frame_to_pixels(region, (first, last))
-        if pixels is None:
-            return
-        x0, x1 = pixels
-        ix0, ix1 = int(round(x0)), int(round(x1))
-        if ix1 <= ix0:
-            return
         try:
             with bpy.context.temp_override(window=window, area=area, region=region):
-                result = bpy.ops.view2d.zoom_border(
-                    xmin=ix0, xmax=ix1, ymin=0, ymax=int(region.height),
-                    wait_for_input=False, zoom_out=False,
-                )
+                left, right = _view_x(region)
+                span = right - left
+                if span <= 1.0e-9:
+                    return
+                if abs(span - target) * width / span > _PIXEL_TOLERANCE * 0.5:
+                    result = bpy.ops.view2d.zoom(
+                        deltax=(span - target) * 0.5 * _ui_scale(), deltay=0.0, use_cursor_init=False,
+                    )
+                    if "FINISHED" not in result:
+                        return
+                    left, right = _view_x(region)
+                    span = right - left
+                    if span <= 1.0e-9:
+                        return
+                offset = int(round((float(first) - left) * width / span))
+                if offset:
+                    result = bpy.ops.view2d.pan(deltax=offset, deltay=0)
+                    if "FINISHED" not in result:
+                        return
         except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("timeline_link.zoom_border", "Could not align a linked timeline", exc)
-            return
-        if "FINISHED" not in result:
+            fbp_warn_once("timeline_link.zoom", "Could not align a linked timeline", exc)
             return
 
 
@@ -324,8 +362,216 @@ def _pick_default_leader(entries):
     return best
 
 
+# (Sequencer scene name, strip name) -> (scene start, scene end, left handle,
+# right handle, shift) as last seen in step. Names, not RNA: undo rebuilds it.
+_CLIPS = {}
+_MODAL_PREFIXES = ("TRANSFORM_OT_", "SEQUENCER_OT_", "ANIM_OT_")
+
+
+def _transform_running():
+    """True while a strip is dragged: its handles are not final yet."""
+    wm = getattr(bpy.context, "window_manager", None)
+    for window in tuple(getattr(wm, "windows", ()) or ()):
+        for operator in tuple(getattr(window, "modal_operators", ()) or ()):
+            if str(getattr(operator, "bl_idname", "")).startswith(_MODAL_PREFIXES):
+                return True
+    return False
+
+
+def _single_clips():
+    """Yield (Sequencer scene, strip) for scenes used by exactly one scene clip.
+
+    A scene cut into several clips has no single in/out to follow, so it is
+    left alone.
+    """
+    wm = getattr(bpy.context, "window_manager", None)
+    seen = set()
+    for window in tuple(getattr(wm, "windows", ()) or ()):
+        sequencer_scene = _sequencer_scene(window)
+        if sequencer_scene is None or int(sequencer_scene.as_pointer()) in seen:
+            continue
+        seen.add(int(sequencer_scene.as_pointer()))
+        editor = getattr(sequencer_scene, "sequence_editor", None)
+        if editor is None:
+            continue
+        clips = {}
+        for strip in tuple(getattr(editor, "strips_all", None) or getattr(editor, "strips", ()) or ()):
+            scene = getattr(strip, "scene", None) if getattr(strip, "type", "") == "SCENE" else None
+            if scene is None or scene == sequencer_scene:
+                continue
+            clips.setdefault(int(scene.as_pointer()), []).append(strip)
+        for strips in clips.values():
+            if len(strips) == 1 and not bool(getattr(strips[0], "mute", False)):
+                yield sequencer_scene, strips[0]
+
+
+def _clip_state(strip):
+    shift = _strip_shift(strip)
+    if shift is None:
+        return None
+    scene = strip.scene
+    return (
+        int(scene.frame_start), int(scene.frame_end),
+        int(round(_clip_left(strip))), int(round(_clip_right(strip))), float(shift),
+    )
+
+
+def _set_first(owner, names, value):
+    for name in names:
+        if hasattr(owner, name):
+            setattr(owner, name, value)
+            return
+
+
+def _fit_strip(strip, start, shift):
+    """Make the clip show exactly the scene range, scene frame f at f + shift."""
+    _set_first(strip, ("content_trim_start", "animation_offset_start"), 0)
+    _set_first(strip, ("content_trim_end", "animation_offset_end"), 0)
+    _set_first(strip, ("content_start", "frame_start"), float(start) + float(shift))
+    _set_first(strip, ("left_handle_offset", "frame_offset_start"), 0)
+    _set_first(strip, ("right_handle_offset", "frame_offset_end"), 0)
+
+
+def _set_scene_range(scene, start, end):
+    end = max(int(end), int(start))
+    if int(start) > int(scene.frame_end):
+        scene.frame_end = end
+        scene.frame_start = int(start)
+    else:
+        scene.frame_start = int(start)
+        scene.frame_end = end
+
+
+def sync_scene_clips():
+    """Keep each scene clip as long as its scene's Start..End, both ways.
+
+    Changing the scene Start/End (Timeline header, Output properties) trims
+    or extends its clip in the Sequencer, every scene frame staying where it
+    was; trimming the clip's handles sets the scene Start/End. Moving the clip
+    changes nothing else. Reversed, strobed or retimed clips are left alone.
+    Return True if anything was changed.
+    """
+    changed = False
+    alive = set()
+    dragging = None
+    for sequencer_scene, strip in tuple(_single_clips()):
+        key = (sequencer_scene.name, strip.name)
+        alive.add(key)
+        state = _clip_state(strip)
+        if state is None:
+            _CLIPS.pop(key, None)
+            continue
+        start, end, left, right, shift = state
+        old = _CLIPS.get(key)
+        if left == start + shift and right == end + 1 + shift:
+            _CLIPS[key] = state
+            continue
+        if dragging is None:
+            dragging = _transform_running()
+        if dragging:
+            continue
+        try:
+            if old is None or ((start, end) == old[:2] and (left, right) != old[2:4]):
+                # The clip was trimmed (or is seen for the first time, as in a
+                # file just opened: the edit is kept as it is): the scene takes
+                # the clip's in/out.
+                _set_scene_range(strip.scene, left - shift, right - 1 - shift)
+                _fit_strip(strip, left - shift, shift)
+            else:
+                # The scene range changed: the clip follows, every scene frame
+                # staying at the same Sequencer frame.
+                if (left, right) == old[2:4]:
+                    shift = old[4]
+                _fit_strip(strip, start, shift)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn_once("timeline_link.clip", "Could not match a scene clip to its scene range", exc)
+            continue
+        _CLIPS[key] = _clip_state(strip) or state
+        changed = True
+    for key in tuple(_CLIPS):
+        if key not in alive:
+            del _CLIPS[key]
+    return changed
+
+
+# Window pointer -> (timeline scene name, its frame, Sequencer frame) as last
+# seen in step.
+_PLAYHEADS = {}
+_PLAYHEAD_BUSY = [False]
+
+
+def sync_playheads():
+    """Keep the Timeline playhead over the Sequencer playhead, both ways.
+
+    Blender's Scene Time sync moves the scene playhead only when the
+    Sequencer playhead is dragged, and never the other way. Here the one that
+    moved last leads: scrubbing or playing the Timeline moves the Sequencer
+    playhead to the same frame of the clip, scrubbing the Sequencer moves the
+    Timeline. Return True if a playhead was moved.
+    """
+    if _PLAYHEAD_BUSY[0]:
+        return False
+    wm = getattr(bpy.context, "window_manager", None)
+    moved = False
+    alive = set()
+    _PLAYHEAD_BUSY[0] = True
+    try:
+        for window in tuple(getattr(wm, "windows", ()) or ()):
+            key = int(window.as_pointer())
+            scene = getattr(window, "scene", None)
+            sequencer_scene = _sequencer_scene(window)
+            if scene is None or sequencer_scene is None or scene == sequencer_scene:
+                continue
+            strip = _relation_strip(sequencer_scene, scene)
+            shift = _strip_shift(strip) if strip is not None else None
+            if shift is None:
+                continue
+            alive.add(key)
+            shift = int(round(shift))
+            frame = int(scene.frame_current)
+            sequencer_frame = int(sequencer_scene.frame_current)
+            if sequencer_frame != frame + shift:
+                old = _PLAYHEADS.get(key)
+                sequencer_moved = (
+                    old is not None and old[0] == scene.name
+                    and old[1] == frame and old[2] != sequencer_frame
+                )
+                if sequencer_moved:
+                    scene.frame_current = sequencer_frame - shift
+                else:
+                    sequencer_scene.frame_current = frame + shift
+                moved = True
+            _PLAYHEADS[key] = (scene.name, int(scene.frame_current), int(sequencer_scene.frame_current))
+    finally:
+        _PLAYHEAD_BUSY[0] = False
+    for key in tuple(_PLAYHEADS):
+        if key not in alive:
+            del _PLAYHEADS[key]
+    return moved
+
+
+@persistent
+def fbp_timeline_link_frame_change(*_args):
+    """Move the other playhead in the same redraw while scrubbing or playing."""
+    wm = getattr(bpy.context, "window_manager", None)
+    if wm is None or not link_enabled(wm):
+        return
+    try:
+        sync_playheads()
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
+
+
 def sync_linked_timelines():
     """Align every linked time editor to the leader. Return True if any moved."""
+    try:
+        sync_scene_clips()
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("timeline_link.clips", "Could not match the scene clips to their scenes", exc)
+    try:
+        sync_playheads()
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
     entries = list(_time_regions())
     if not entries:
         _STATES.clear()
@@ -510,6 +756,8 @@ def _ensure_timer():
 
 def _link_update(wm, context):
     _STATES.clear()
+    _CLIPS.clear()
+    _PLAYHEADS.clear()
     _SCENE_SYNC_SEEN.clear()
     area = getattr(context, "area", None)
     _LEADER_HINT[0] = int(area.as_pointer()) if area is not None and area.type in _TIME_SPACE_TYPES else None
@@ -560,6 +808,8 @@ def _unregister_headers():
 @persistent
 def fbp_timeline_link_load_post(*_args):
     _STATES.clear()
+    _CLIPS.clear()
+    _PLAYHEADS.clear()
     _SCENE_SYNC_SEEN.clear()
     _LEADER[0] = None
     _ensure_timer()
@@ -580,15 +830,19 @@ def register():
     _register_headers()
     _register_draw_handlers()
     append_handler_once(bpy.app.handlers.load_post, fbp_timeline_link_load_post)
+    append_handler_once(bpy.app.handlers.frame_change_post, fbp_timeline_link_frame_change)
     _ensure_timer()
 
 
 def unregister():
     remove_handlers_by_name(bpy.app.handlers.load_post, fbp_timeline_link_load_post.__name__)
+    remove_handlers_by_name(bpy.app.handlers.frame_change_post, fbp_timeline_link_frame_change.__name__)
     fbp_unregister_managed_timer(_link_timer)
     _unregister_draw_handlers()
     _unregister_headers()
     _STATES.clear()
+    _CLIPS.clear()
+    _PLAYHEADS.clear()
     _SCENE_SYNC_SEEN.clear()
     _LEADER[0] = None
     _LEADER_HINT[0] = None
