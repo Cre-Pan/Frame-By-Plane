@@ -48,7 +48,7 @@ import blf
 import bpy
 import gpu
 from bpy.props import IntProperty
-from bpy.types import Gizmo, GizmoGroup, Operator
+from bpy.types import Gizmo, GizmoGroup, Operator, Panel
 from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector, geometry
@@ -198,14 +198,90 @@ def _active_tool_id(context):
     return tool.idname if tool is not None else ""
 
 
+def tool_mode(context):
+    """"select" with a Select tool (the gizmo of the selection), "shape" with
+    a shape tool (the controls of the shape just drawn), else None."""
+    tool = _active_tool_id(context)
+    if tool in SELECT_TOOLS:
+        return "select"
+    if tool in shapes.TOOL_IDS.values():
+        return "shape"
+    return None
+
+
+# Kinds whose own controls show while their tool is active.
+CONTROL_PARTS = frozenset({COUNT, INNER, ROUND, BULGE})
+
+
 def gizmo_enabled(context):
     if context.mode != "PAINT_GREASE_PENCIL":
         return False
-    settings = shapes.tool_settings(context)
-    if settings is None or not settings.show_gizmo:
-        return False
     obj = context.active_object
-    return obj is not None and obj.type == "GREASEPENCIL" and _active_tool_id(context) in SELECT_TOOLS
+    if obj is None or obj.type != "GREASEPENCIL":
+        return False
+    mode = tool_mode(context)
+    _watch_tool(context, mode)
+    if mode == "shape":
+        return bool(shapes._LAST)
+    settings = shapes.tool_settings(context)
+    return mode == "select" and settings is not None and settings.show_gizmo
+
+
+# -- the last shape drawn: its controls, and its selection --------------------------
+
+_TOOL = {"mode": None}
+
+
+def _last_shape_strokes(context, drawing):
+    last = shapes._LAST
+    if not last or last.get("drawing") != int(drawing.as_pointer()):
+        return []
+    obj = context.active_object
+    if obj is None or obj.name != last.get("object") or obj.data.layers.active is None or obj.data.layers.active.name != last.get("layer"):
+        return []
+    return shapes.find_shape_strokes(drawing, last["id"])
+
+
+def _watch_tool(context, mode):
+    """Switching to a Select tool selects the shape just drawn (once)."""
+    previous = _TOOL["mode"]
+    _TOOL["mode"] = mode
+    if mode != "select" or previous == "select":
+        return
+    settings = shapes.tool_settings(context)
+    last = shapes._LAST
+    if settings is None or not settings.select_last_shape or not last or last.get("selected"):
+        return
+    if not bpy.app.timers.is_registered(_select_last_shape):
+        bpy.app.timers.register(_select_last_shape, first_interval=0.0)
+
+
+def _select_last_shape():
+    context = bpy.context
+    last = shapes._LAST
+    if not last or last.get("selected") or context.mode != "PAINT_GREASE_PENCIL":
+        return None
+    obj = context.active_object
+    layer = obj.data.layers.active if obj is not None and obj.type == "GREASEPENCIL" else None
+    frame = layer.current_frame() if layer is not None else None
+    drawing = frame.drawing if frame is not None else None
+    if drawing is None:
+        return None
+    try:
+        strokes = _last_shape_strokes(context, drawing)
+        if strokes:
+            _deselect_all(drawing)
+            for index in strokes:
+                _select_stroke(drawing, index)
+            last["selected"] = True
+            drawing.tag_positions_changed()
+    except FBP_DATA_ERRORS:
+        return None
+    for window in context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+    return None
 
 
 def _selected_strokes(drawing):
@@ -249,6 +325,7 @@ class Target:
         self.plane = None
         self.points = []  # world points of the strokes
         self.first = None
+        self.controls_only = False  # a shape tool: only the shape's own controls
         self.key = None
         self.check = 0.0
         # The gizmo: local box coordinates to plane coordinates.
@@ -362,10 +439,12 @@ def read_target(context, region=None, rv3d=None):
     drawing = frame.drawing if frame is not None else None
     if drawing is None:
         return None
-    strokes = _selected_strokes(drawing)
+    controls = tool_mode(context) == "shape"
+    strokes = _last_shape_strokes(context, drawing) if controls else _selected_strokes(drawing)
     if not strokes:
         return None
     target = Target()
+    target.controls_only = controls
     target.obj, target.layer, target.drawing = obj, layer, drawing
     target.to_world = _layer_to_world(obj, layer)
     target.to_layer = target.to_world.inverted_safe()
@@ -401,7 +480,7 @@ def read_target(context, region=None, rv3d=None):
     target.points = points
     target.first = points[0]
     target.check = _fingerprint(flat, ranges)
-    target.key = (obj.name, layer.name, shape_key or tuple(strokes))
+    target.key = (obj.name, layer.name, "controls" if controls else "", shape_key or tuple(strokes))
     _attach_state(target)
     return target
 
@@ -692,9 +771,10 @@ def _offset_line(line, outward, distance):
     return [p for p in result if min(_segment_distance(p, a, b) for a, b in segments) >= distance * 0.98]
 
 
-def _outline_mark(target, project, vertices, index):
+def _outline_mark(target, project, vertices, index, inside=False):
     """A mark along the shape's own outline at one corner, outside the line
-    with a margin: it follows the corner's rounding and size."""
+    (``inside``: inside it) with a margin: it follows the corner's rounding
+    and size."""
     shape = target.shape
     params = dict(shape["params"], rx=shape["rx"], ry=shape["ry"])
     strokes = shapes.shape_strokes_2d(shape["kind"], params)
@@ -714,7 +794,8 @@ def _outline_mark(target, project, vertices, index):
 
     def outward(direction):
         d = direction.normalized()
-        return Vector((-d.y, d.x)) if area < 0.0 else Vector((d.y, -d.x))
+        normal = Vector((-d.y, d.x)) if area < 0.0 else Vector((d.y, -d.x))
+        return -normal if inside else normal
 
     nearest = min(range(len(outline)), key=lambda i: (outline[i] - corner).length)
     count = len(vertices)
@@ -787,7 +868,7 @@ def layout_parts(target, region, rv3d):
             if len(arc) > 1:
                 parts.append((COUNT, "arc", arc))
         if kind == shapes.STAR and vertices:
-            valley = _outline_mark(target, project, vertices, 1)
+            valley = _outline_mark(target, project, vertices, 1, inside=True)
             if len(valley) > 1:
                 parts.append((INNER, "arc", valley))
         if kind in (shapes.RECT, shapes.POLYGON, shapes.STAR):
@@ -800,6 +881,8 @@ def layout_parts(target, region, rv3d):
         pivot = project(target.pivot)
         if pivot is not None:
             parts.append((PIVOT, "cross", (pivot,)))
+    if target.controls_only:
+        parts = [part for part in parts if part[0] in CONTROL_PARTS]
     return parts
 
 
@@ -1201,11 +1284,13 @@ class Editor:
         indices = shapes.find_shape_strokes(target.drawing, target.shape["id"])
         style = self.styles[0]
         shapes.place_shape(target.drawing, kind, params, frame, style, indices, target.shape["id"])
+        self.rebuilt = (frame, params)
         # The arrow head keeps its own style; new points stay selected.
         for n, index in enumerate(shapes.find_shape_strokes(target.drawing, target.shape["id"])):
             if n < len(self.styles) and self.styles[n] != style:
                 _restyle(target.drawing, index, self.styles[n])
-            _select_stroke(target.drawing, index)
+            if not target.controls_only:
+                _select_stroke(target.drawing, index)
         target.drawing.tag_positions_changed()
 
     def apply(self, m):
@@ -1363,6 +1448,8 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
                 self.editor.restore()
             except FBP_DATA_ERRORS:
                 pass
+        elif self.target.controls_only and getattr(self.editor, "rebuilt", None):
+            _adopt_settings(context, self.target.shape["kind"], *self.editor.rebuilt)
         _ACTIVE.clear()
         _stop_drawing()
         context.area.header_text_set(None)
@@ -1553,8 +1640,9 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
                 return None
             turned = math.atan2(b.y, b.x) - math.atan2(a.y, a.x)
             turned = (turned + math.pi) % (2.0 * math.pi) - math.pi
-            # Clockwise on screen adds sides or points.
-            steps = int(round(-turned / _COUNT_STEP))
+            # Counter-clockwise on screen (up from the corner) adds sides or
+            # points, clockwise removes them.
+            steps = int(round(turned / _COUNT_STEP))
             params["sides"] = max(3, min(64, int(editor.params.get("sides", 3)) + steps))
             label = "%s: %d" % (bpy.app.translations.pgettext_iface("Points" if kind == shapes.STAR else "Sides"), params["sides"])
         elif part == INNER:
@@ -1615,6 +1703,46 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
         # The box follows the shape's new outline; the pivot stays.
         _STATE["refit"] = True
         return label
+
+
+def _adopt_settings(context, kind, frame, params):
+    """A control of the shape just drawn changed it: its tool's settings
+    follow, so the next shape is drawn the same way."""
+    last = shapes._LAST
+    if last:
+        last["params"] = dict(last.get("params") or {}, **{k: v for k, v in params.items() if k not in ("rx", "ry", "edited")})
+        last["frame"] = frame
+    settings = shapes.tool_settings(context)
+    if settings is None:
+        return
+    values = {"roundness": params.get("roundness")}
+    if kind == shapes.POLYGON:
+        values["sides"] = params.get("sides")
+    elif kind == shapes.STAR:
+        values["star_points"] = params.get("sides")
+        values["inner_radius"] = params.get("inner")
+    elif kind == shapes.ARC:
+        values["arc_angle"] = params.get("angle")
+    elif kind in (shapes.LINE, shapes.ARROW):
+        values["bend"] = params.get("bend")
+    shapes._UPDATING["active"] = True
+    try:
+        for name, value in values.items():
+            if value is not None and hasattr(settings, name):
+                setattr(settings, name, value)
+    except (TypeError, ValueError, *FBP_DATA_ERRORS):
+        pass
+    finally:
+        shapes._UPDATING["active"] = False
+
+
+def _deselect_all(drawing):
+    attributes = drawing.attributes
+    for name in (".selection", ".selection_handle_left", ".selection_handle_right"):
+        attribute = attributes.get(name)
+        if attribute is not None:
+            values = [False] * len(attribute.data)
+            attribute.data.foreach_set("value", values)
 
 
 def _select_stroke(drawing, index):
@@ -1757,6 +1885,7 @@ def draw_gizmo_toggle(self, context):
     sub = row.row(align=True)
     sub.enabled = bool(settings.show_gizmo)
     sub.operator(FBP_OT_GPShapeGizmoReset.bl_idname, text="", icon="LOOP_BACK")
+    row.popover(FBP_PT_GPShapeGizmoAdvanced.bl_idname, text="Advanced")
     if settings.show_gizmo and _STATE.get("key"):
         row = layout.row(align=True)
         row.label(text="", icon="CON_LOCLIKE")
@@ -1772,7 +1901,58 @@ def draw_gizmo_toggle(self, context):
     layout.separator()
 
 
-CLASSES = (FBP_OT_GPShapeGizmoEdit, FBP_OT_GPShapeGizmoReset, FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox)
+class FBP_PT_GPShapeGizmoAdvanced(Panel):
+    bl_idname = "FBP_PT_gp_shape_gizmo_advanced"
+    bl_label = "Advanced"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "HEADER"
+
+    def draw(self, context):
+        settings = shapes.tool_settings(context)
+        if settings is not None:
+            self.layout.prop(settings, "select_last_shape")
+
+
+class FBP_OT_GPDeleteSelected(Operator):
+    bl_idname = "fbp.gp_delete_selected"
+    bl_label = "Delete Selected"
+    bl_description = "With a Select tool in Draw mode, X or Delete removes the selected points and strokes"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return (
+            context.mode == "PAINT_GREASE_PENCIL" and obj is not None and obj.type == "GREASEPENCIL"
+            and _active_tool_id(context) in SELECT_TOOLS
+        )
+
+    def execute(self, context):
+        try:
+            result = bpy.ops.grease_pencil.delete()
+        except RuntimeError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        _STATE.clear()
+        _schedule_header_sync()
+        return {"FINISHED"} if "FINISHED" in result else {"CANCELLED"}
+
+
+CLASSES = (
+    FBP_OT_GPShapeGizmoEdit, FBP_OT_GPShapeGizmoReset, FBP_OT_GPDeleteSelected, FBP_PT_GPShapeGizmoAdvanced,
+    FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox,
+)
+_KEYMAP_ITEMS = []
+
+
+def _register_keymap():
+    keyconfig = bpy.context.window_manager.keyconfigs.addon
+    if keyconfig is None:
+        return
+    keymap = keyconfig.keymaps.new(name="Grease Pencil Draw Mode", space_type="EMPTY")
+    for key in ("X", "DEL"):
+        item = keymap.keymap_items.new(FBP_OT_GPDeleteSelected.bl_idname, key, "PRESS")
+        _KEYMAP_ITEMS.append((keymap, item))
 
 
 def register():
@@ -1780,6 +1960,8 @@ def register():
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
     if header is not None:
         header.prepend(draw_gizmo_toggle)
+    if not bpy.app.background:
+        _register_keymap()
 
 
 def unregister():
@@ -1789,9 +1971,16 @@ def unregister():
             header.remove(draw_gizmo_toggle)
         except (ValueError, RuntimeError):
             pass
+    while _KEYMAP_ITEMS:
+        keymap, item = _KEYMAP_ITEMS.pop()
+        try:
+            keymap.keymap_items.remove(item)
+        except (ReferenceError, RuntimeError):
+            pass
     _ACTIVE.clear()
     _stop_drawing()
-    if bpy.app.timers.is_registered(_apply_retag):
-        bpy.app.timers.unregister(_apply_retag)
+    for timer in (_apply_retag, _select_last_shape):
+        if bpy.app.timers.is_registered(timer):
+            bpy.app.timers.unregister(timer)
     _STATE.clear()
     unregister_classes(CLASSES)

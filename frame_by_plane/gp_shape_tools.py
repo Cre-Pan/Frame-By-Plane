@@ -157,6 +157,11 @@ class FBP_GPShapeToolSettings(PropertyGroup):
         name="Gizmo Scale", description="How much the shape gizmo scaled the selection along its sides since it was selected",
         size=2, default=(1.0, 1.0), subtype="XYZ", update=_gizmo_scale_changed,
     )
+    select_last_shape: BoolProperty(
+        name="Select Last Shape",
+        description="When you switch to a Select tool, the shape you just drew is selected, with its gizmo",
+        default=True,
+    )
     show_gizmo: BoolProperty(
         name="Shape Gizmo",
         description="With the Select tool, show a box around the selected strokes to move, scale and rotate them, "

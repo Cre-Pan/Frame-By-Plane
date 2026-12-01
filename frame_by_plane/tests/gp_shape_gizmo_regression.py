@@ -156,6 +156,20 @@ try:
                 gap = min(gizmo._segment_distance(point, a, b) for a, b in zip(outline, outline[1:] + outline[:1]))
                 assert gap > width + gizmo._MARK_OFFSET_PX * 0.7, (roundness, index, gap)
 
+    # 11. The inner radius mark sits inside the star, clear of its line.
+    def inside(point, polygon):
+        result = False
+        for a, b in zip(polygon, polygon[1:] + polygon[:1]):
+            if (a.y > point.y) != (b.y > point.y) and point.x < a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y):
+                result = not result
+        return result
+
+    mark = gizmo._outline_mark(target, project, vertices, 1, inside=True)
+    assert len(mark) >= 3 and all(inside(p, outline) for p in mark), mark
+    for point in mark:
+        gap = min(gizmo._segment_distance(point, a, b) for a, b in zip(outline, outline[1:] + outline[:1]))
+        assert gap > width + gizmo._MARK_OFFSET_PX * 0.7, gap
+
     print("FBPTEST gp shape gizmo: PASS")
 except Exception:
     traceback.print_exc()

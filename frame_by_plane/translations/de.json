@@ -7703,5 +7703,9 @@
 "Gizmo Scale": "Gizmo-Skalierung",
 "How far the shape gizmo moved the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen verschoben hat",
 "How much the shape gizmo turned the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen gedreht hat",
-"How much the shape gizmo scaled the selection along its sides since it was selected": "Wie stark das Form-Gizmo die Auswahl seit dem Auswählen entlang ihrer Seiten skaliert hat"
+"How much the shape gizmo scaled the selection along its sides since it was selected": "Wie stark das Form-Gizmo die Auswahl seit dem Auswählen entlang ihrer Seiten skaliert hat",
+"Select Last Shape": "Letzte Form auswählen",
+"When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Wenn du zu einem Auswahlwerkzeug wechselst, wird die gerade gezeichnete Form mit ihrem Gizmo ausgewählt",
+"Delete Selected": "Auswahl löschen",
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Mit einem Auswahlwerkzeug im Zeichenmodus entfernen X oder Entf die ausgewählten Punkte und Striche"
 }

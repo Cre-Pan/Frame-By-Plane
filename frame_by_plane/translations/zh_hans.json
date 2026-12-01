@@ -7848,5 +7848,9 @@
 "Gizmo Scale": "控件缩放",
 "How far the shape gizmo moved the selection since it was selected": "自选中以来形状控件移动选区的距离",
 "How much the shape gizmo turned the selection since it was selected": "自选中以来形状控件旋转选区的角度",
-"How much the shape gizmo scaled the selection along its sides since it was selected": "自选中以来形状控件沿边缩放选区的比例"
+"How much the shape gizmo scaled the selection along its sides since it was selected": "自选中以来形状控件沿边缩放选区的比例",
+"Select Last Shape": "选择最后的形状",
+"When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "切换到选择工具时，会选中刚绘制的形状及其控件",
+"Delete Selected": "删除所选",
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "在绘制模式下使用选择工具时，按 X 或 Delete 删除所选的点和笔画"
 }
