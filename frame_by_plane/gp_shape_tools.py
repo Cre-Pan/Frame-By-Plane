@@ -48,6 +48,8 @@ KIND_CODES = {kind: index + 1 for index, kind in enumerate(KINDS)}
 KIND_ITEMS = tuple((kind, kind.title(), "") for kind in KINDS)
 BOX_KINDS = frozenset({RECT, ELLIPSE, POLYGON, STAR})
 CORNER_KINDS = frozenset({RECT, POLYGON, STAR, POLYLINE})
+# Open shapes that may still be filled (the Draw tool fills open strokes too).
+OPEN_FILL_KINDS = frozenset({POLYLINE, SMOOTH})
 CURVE_TYPE = {
     LINE: "POLY", ARC: "BEZIER", ARROW: "POLY", RECT: "POLY", ELLIPSE: "POLY",
     POLYGON: "POLY", STAR: "POLY", POLYLINE: "POLY", SMOOTH: "BEZIER",
@@ -63,6 +65,14 @@ _UPDATING = {"active": False}
 # -- settings ------------------------------------------------------------------
 
 
+def _size_changed(self, context):
+    # The size fields set the last shape's size; the other settings keep
+    # the size it has now (it may have been scaled since).
+    if _LAST:
+        _LAST["use_size"] = True
+    _settings_changed(self, context)
+
+
 def _settings_changed(self, context):
     if _UPDATING["active"]:
         return
@@ -75,11 +85,11 @@ def _settings_changed(self, context):
 class FBP_GPShapeToolSettings(PropertyGroup):
     size_x: FloatProperty(
         name="Width", description="Width of the shape. Click without dragging to draw a shape of this size",
-        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_size_changed,
     )
     size_y: FloatProperty(
         name="Height", description="Height of the shape. Click without dragging to draw a shape of this size",
-        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_size_changed,
     )
     sides: IntProperty(
         name="Sides", description="Sides of the polygon", default=3, min=3, max=64, update=_settings_changed,
@@ -111,7 +121,7 @@ class FBP_GPShapeToolSettings(PropertyGroup):
         items=CORNER_TYPE_ITEMS, default="SQUIRCLE", update=_settings_changed,
     )
     roundness: FloatProperty(
-        name="Roundness", description="How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side",
+        name="Roundness", description="How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)",
         default=0.0, min=0.0, max=1.0, subtype="FACTOR", update=_settings_changed,
     )
     corner_points: IntProperty(
@@ -304,7 +314,10 @@ def stroke_style(context, obj, plane_origin, region, rv3d):
     """Radius, opacity, material, stroke and fill colors of the active brush."""
     paint = context.scene.tool_settings.gpencil_paint
     brush = paint.brush
-    style = {"radius": 0.01, "opacity": 1.0, "material": max(0, obj.active_material_index), "color": None, "fill": None}
+    style = {
+        "radius": 0.01, "opacity": 1.0, "material": max(0, obj.active_material_index), "color": None, "fill": None,
+        "mode": "STROKE",
+    }
     if brush is None:
         return style
     try:
@@ -328,13 +341,19 @@ def stroke_style(context, obj, plane_origin, region, rv3d):
     try:
         from . import gp_vertex_colors as colors
 
+        mode = colors._draw_mode(gp_settings) if gp_settings is not None else "STROKE"
+        style["mode"] = mode
         if gp_settings is not None and colors._draw_uses_vertex_color(context, gp_settings):
             _paint, _brush, owner, _settings = colors._draw_brush_context(context)
-            if owner is not None:
-                style["color"] = tuple(owner.color)[:3] + (1.0,)
-            state = colors._state(context)
-            if state is not None and colors._draw_mode(gp_settings) == "BOTH":
-                style["fill"] = tuple(state.fill_color)[:3] + (1.0,)
+            brush_color = tuple(owner.color)[:3] + (1.0,) if owner is not None else None
+            if mode == "FILL":
+                # Stroke Mode Fill: the brush color fills the shape.
+                style["fill"] = brush_color
+            else:
+                style["color"] = brush_color
+                state = colors._state(context)
+                if state is not None and mode == "BOTH":
+                    style["fill"] = tuple(state.fill_color)[:3] + (1.0,)
     except (ImportError, *FBP_DATA_ERRORS):
         pass
     return style
@@ -364,8 +383,45 @@ def _ensure_attribute(drawing, name, kind, domain):
     return attribute
 
 
-def write_stroke(drawing, index, knots, cyclic, types, curve_type, style):
-    """Create (``index`` None) or replace the points of a stroke; returns its index."""
+def _next_fill_id(drawing):
+    attribute = drawing.attributes.get("fill_id")
+    if attribute is None or attribute.domain != "CURVE" or not len(attribute.data):
+        return 1
+    values = [0] * len(attribute.data)
+    try:
+        attribute.data.foreach_get("value", values)
+    except (TypeError, *FBP_DATA_ERRORS):
+        values = [int(item.value) for item in attribute.data]
+    return max(values) + 1
+
+
+def _apply_stroke_mode(drawing, index, style, fillable):
+    """Blender's Stroke Mode (Stroke, Fill, Both), as the Draw tool writes it:
+    a fill id for a filled stroke, and its line hidden with Fill."""
+    mode = style.get("mode")
+    if mode not in ("STROKE", "FILL", "BOTH"):
+        return
+    stroke = drawing.strokes[index]
+    filled = fillable and mode in ("FILL", "BOTH")
+    try:
+        if filled:
+            if int(stroke.fill_id) == 0:
+                stroke.fill_id = _next_fill_id(drawing)
+        elif int(stroke.fill_id) != 0:
+            stroke.fill_id = 0
+        hidden = filled and mode == "FILL"
+        if bool(stroke.hide_stroke) != hidden:
+            stroke.hide_stroke = hidden
+    except (AttributeError, TypeError, *FBP_DATA_ERRORS):
+        pass
+
+
+def write_stroke(drawing, index, knots, cyclic, types, curve_type, style, fillable=None):
+    """Create (``index`` None) or replace the points of a stroke; returns its index.
+
+    ``fillable`` (default: ``cyclic``) says if the stroke may be filled: lines
+    and arrows never are, open polylines are, as with the Draw tool."""
+    fillable = bool(cyclic) if fillable is None else bool(fillable)
     count = len(knots)
     if index is None:
         drawing.add_strokes([count])
@@ -389,7 +445,7 @@ def write_stroke(drawing, index, knots, cyclic, types, curve_type, style):
     _ensure_attribute(drawing, "opacity", "FLOAT", "POINT")
     if style.get("color") is not None:
         _ensure_attribute(drawing, "vertex_color", "FLOAT_COLOR", "POINT")
-    if style.get("fill") is not None and cyclic:
+    if style.get("fill") is not None and fillable:
         _ensure_attribute(drawing, "fill_color", "FLOAT_COLOR", "CURVE")
     attributes = drawing.attributes
     first, _last = _curve_point_range(drawing, index)
@@ -405,8 +461,9 @@ def write_stroke(drawing, index, knots, cyclic, types, curve_type, style):
             attributes["handle_right"].data[i].vector = right
             attributes["handle_type_left"].data[i].value = types[offset][0]
             attributes["handle_type_right"].data[i].value = types[offset][1]
-    if style.get("fill") is not None and cyclic:
+    if style.get("fill") is not None and fillable:
         attributes["fill_color"].data[index].color = style["fill"]
+    _apply_stroke_mode(drawing, index, style, fillable)
     drawing.tag_positions_changed()
     return index
 
@@ -546,7 +603,7 @@ def place_shape(drawing, kind, params, frame, style, indices=None, shape_id=None
     for n, (knots, cyclic, types) in enumerate(strokes):
         located = [tuple(frame.layer(p) for p in triple) for triple in knots]
         index = indices[n] if n < len(indices) else None
-        index = write_stroke(drawing, index, located, cyclic, types, curve_type, style)
+        index = write_stroke(drawing, index, located, cyclic, types, curve_type, style, cyclic or kind in OPEN_FILL_KINDS)
         if shape_id is not None:
             tag_shape(drawing, index, kind, shape_id, center, u, v, params)
         result.append(index)
@@ -579,14 +636,29 @@ def rebuild_last_shape(context):
     # Only the tool that drew the shape changes it.
     if tool is None or tool.idname != TOOL_IDS.get(kind):
         return
+    # Where the shape is now: it may have been moved, turned or scaled
+    # since it was drawn. A shape changed by hand is left alone.
+    shape = read_shape(drawing, indices[0])
+    if shape is None or shape["params"].get("edited"):
+        _LAST.pop("use_size", None)
+        return
+    to_world = _layer_to_world(obj, layer)
+    linear = to_world.to_3x3()
+    u, v = linear @ shape["u"], linear @ shape["v"]
+    if u.length < 1.0e-12 or v.length < 1.0e-12:
+        return
+    shape_frame = ShapeFrame(to_world @ shape["center"], u.normalized(), v.normalized(), to_world.inverted_safe())
     params = dict(_LAST["params"])
     params.update(settings_params(settings, kind))
-    if kind in BOX_KINDS:
-        params["rx"], params["ry"] = settings.size_x / 2.0, settings.size_y / 2.0
-    elif kind in (LINE, ARROW, ARC):
-        params["rx"] = settings.size_x / 2.0
+    params["rx"], params["ry"] = u.length, v.length
+    if _LAST.pop("use_size", False):
+        if kind in BOX_KINDS:
+            params["rx"], params["ry"] = settings.size_x / 2.0, settings.size_y / 2.0
+        elif kind in (LINE, ARROW, ARC):
+            params["rx"] = params["ry"] = settings.size_x / 2.0
     _LAST["params"] = params
-    place_shape(drawing, kind, params, _LAST["frame"], _LAST["style"], indices, _LAST["id"])
+    _LAST["frame"] = shape_frame
+    place_shape(drawing, kind, params, shape_frame, _LAST["style"], indices, _LAST["id"])
     for area in context.screen.areas if context.screen else ():
         if area.type == "VIEW_3D":
             area.tag_redraw()
@@ -906,27 +978,74 @@ class FBP_OT_GPShapeDraw(Operator):
 
 
 def _draw_brush_settings(context, layout):
-    """Brush, its colors, size and strength, kept short for the header."""
+    """Brush, its colors, Size, Strength and Stroke Mode, as the Draw tool
+    shows them in the Tool Header."""
     paint = context.tool_settings.gpencil_paint
     brush = paint.brush
     if brush is None:
         return
     try:
-        from bl_ui.properties_paint_common import BrushAssetShelf, brush_basic__draw_color_selector
+        from bl_ui.properties_paint_common import (
+            BrushAssetShelf,
+            brush_basic__draw_color_selector,
+            brush_basic_grease_pencil_paint_settings,
+        )
 
         BrushAssetShelf.draw_popup_selector(layout.row(align=True), context, brush)
         brush_basic__draw_color_selector(context, layout, brush, brush.gpencil_settings)
-    except (ImportError, AttributeError, *FBP_DATA_ERRORS):
+        if brush.gpencil_brush_type == "DRAW":
+            # Size and Strength apart, with their pressure buttons, then
+            # the Stroke Mode (Stroke, Fill, Both).
+            brush_basic_grease_pencil_paint_settings(layout, context, brush, None, compact=True)
+            return
+    except (ImportError, AttributeError, TypeError, *FBP_DATA_ERRORS):
         pass
-    row = layout.row(align=True)
     size = "unprojected_size" if str(getattr(brush, "use_locked_size", "VIEW")) == "SCENE" else "size"
-    row.prop(brush, size, text="Size", slider=True)
-    row.prop(brush, "strength", text="", slider=True)
+    layout.row(align=True).prop(brush, size, text="Size", slider=True)
+    layout.row(align=True).prop(brush, "strength", text="Strength", slider=True)
+    gp_settings = getattr(brush, "gpencil_settings", None)
+    if gp_settings is not None and hasattr(gp_settings, "stroke_type"):
+        draw_stroke_mode(layout, gp_settings)
+
+
+def draw_stroke_mode(layout, gp_settings):
+    row = layout.row(align=True)
+    row.prop_enum(gp_settings, "stroke_type", "STROKE", text="", icon="GP_DRAW_STROKE")
+    row.prop_enum(gp_settings, "stroke_type", "FILL", text="", icon="GP_DRAW_FILL")
+    row.prop_enum(gp_settings, "stroke_type", "BOTH", text="", icon="GP_DRAW_BOTH")
+
+
+# The Draw tool's popovers, in its order.
+BRUSH_POPOVERS = (
+    "VIEW3D_PT_tools_grease_pencil_v3_brush_advanced",
+    "VIEW3D_PT_tools_grease_pencil_v3_brush_stroke",
+    "VIEW3D_PT_tools_grease_pencil_paint_appearance",
+)
+
+
+def draw_brush_popovers(context, layout):
+    """Advanced, Stroke and Cursor, as with the Draw tool."""
+    brush = context.tool_settings.gpencil_paint.brush
+    if brush is None:
+        return
+    for name in BRUSH_POPOVERS:
+        panel = getattr(bpy.types, name, None)
+        if panel is None:
+            continue
+        try:
+            if hasattr(panel, "poll") and not panel.poll(context):
+                continue
+            layout.popover(name)
+        except (AttributeError, RuntimeError, TypeError, *FBP_DATA_ERRORS):
+            continue
 
 
 def draw_tool_settings(context, layout, kind):
-    """Tool Header: brush, colors, size, then the shape's own settings."""
+    """Tool Header: brush, colors, Size, Strength, Stroke Mode, the Draw
+    tool's Advanced, Stroke and Cursor popovers, then the shape's own
+    settings."""
     _draw_brush_settings(context, layout)
+    draw_brush_popovers(context, layout)
     settings = tool_settings(context)
     if settings is None:
         return

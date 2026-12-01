@@ -7649,7 +7649,6 @@
 "Round": "Rund",
 "Circular corners; with 0 points the corner is cut straight (bevel)": "Kreisförmige Ecken; mit 0 Punkten wird die Ecke gerade abgeschnitten (Fase)",
 "Rounding": "Abrundung",
-"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "Wie stark die Ecken abgerundet werden: wie weit die Ecke entlang jeder Seite reicht, höchstens bis zur Hälfte der kürzeren Seite",
 "Corner Points": "Eckpunkte",
 "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Punkte in jeder runden Ecke. Mit 0 wird die Ecke mit einer geraden Linie abgeschnitten, wie eine Fase",
 "Round Corners": "Ecken abrunden",
@@ -7669,7 +7668,6 @@
 "Points of the arc": "Punkte des Bogens",
 "Head": "Spitze",
 "Size of the arrow head, as a share of the arrow's length": "Größe der Pfeilspitze im Verhältnis zur Pfeillänge",
-"How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side": "Wie stark die Ecken abgerundet werden: 0 lässt sie spitz, 1 reicht bis zur Hälfte der kürzeren Seite",
 "How much the smooth line is simplified into few points with handles": "Wie stark die glatte Linie auf wenige Punkte mit Anfassern vereinfacht wird",
 "Draw Shape": "Form zeichnen",
 "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)": "Eine Form mit dem aktiven Pinsel zeichnen: ziehen (Linienzug: jeden Punkt klicken, Doppelklick oder Enter zum Beenden)",
@@ -7694,5 +7692,9 @@
 "Part": "Teil",
 "Could not draw the shape gizmo": "Form-Gizmo konnte nicht gezeichnet werden",
 "Could not read the selected strokes": "Ausgewählte Striche konnten nicht gelesen werden",
-"Could not edit the shape": "Form konnte nicht bearbeitet werden"
+"Could not edit the shape": "Form konnte nicht bearbeitet werden",
+"How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "Wie stark die Ecken abgerundet werden: wie weit die Ecke entlang jeder Seite reicht, höchstens bis sich zwei Ecken berühren (ein Quadrat wird zum Kreis)",
+"How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "Wie stark die Ecken abgerundet werden: 0 lässt sie spitz, 1 rundet sie ab, bis sie sich berühren (ein Quadrat wird zum Kreis)",
+"Reset Gizmo": "Gizmo zurücksetzen",
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Setzt das Gizmo und seinen Pivot wieder um die ausgewählten Striche. Die Striche ändern sich nicht"
 }

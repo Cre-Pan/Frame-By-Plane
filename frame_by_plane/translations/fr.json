@@ -7660,7 +7660,6 @@
 "Round": "Rond",
 "Circular corners; with 0 points the corner is cut straight (bevel)": "Coins circulaires ; avec 0 point le coin est coupé droit (biseau)",
 "Rounding": "Arrondi",
-"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "À quel point les coins sont arrondis : jusqu'où le coin s'étend le long de chaque côté, au plus la moitié du côté le plus court",
 "Corner Points": "Points de coin",
 "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Points dans chaque coin rond. Avec 0 le coin est coupé par une ligne droite, comme un biseau",
 "Round Corners": "Arrondir les coins",
@@ -7680,7 +7679,6 @@
 "Points of the arc": "Points de l'arc",
 "Head": "Pointe",
 "Size of the arrow head, as a share of the arrow's length": "Taille de la pointe, par rapport à la longueur de la flèche",
-"How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side": "À quel point les coins sont arrondis : 0 les garde vifs, 1 atteint la moitié du côté le plus court",
 "How much the smooth line is simplified into few points with handles": "À quel point la ligne lisse est simplifiée en peu de points avec poignées",
 "Draw Shape": "Dessiner une forme",
 "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)": "Dessiner une forme avec le pinceau actif : glisser (Polyligne : cliquer chaque point, double-clic ou Entrée pour finir)",
@@ -7706,5 +7704,9 @@
 "Part": "Partie",
 "Could not draw the shape gizmo": "Impossible de dessiner le gizmo de forme",
 "Could not read the selected strokes": "Impossible de lire les traits sélectionnés",
-"Could not edit the shape": "Impossible de modifier la forme"
+"Could not edit the shape": "Impossible de modifier la forme",
+"How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "À quel point les coins sont arrondis : jusqu'où le coin s'étend le long de chaque côté, au plus jusqu'à ce que deux coins se touchent (un carré devient un cercle)",
+"How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "À quel point les coins sont arrondis : 0 les garde vifs, 1 les arrondit jusqu'à ce qu'ils se touchent (un carré devient un cercle)",
+"Reset Gizmo": "Réinitialiser le gizmo",
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Replace le gizmo et son pivot autour des traits sélectionnés. Les traits ne changent pas"
 }

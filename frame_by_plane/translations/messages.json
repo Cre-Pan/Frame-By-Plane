@@ -8171,7 +8171,7 @@
  "Round",
  "Circular corners; with 0 points the corner is cut straight (bevel)",
  "Rounding",
- "How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side",
+ "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)",
  "Corner Points",
  "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel",
  "Round Corners",
@@ -8192,7 +8192,7 @@
  "Points of the arc",
  "Head",
  "Size of the arrow head, as a share of the arrow's length",
- "How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side",
+ "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)",
  "How much the smooth line is simplified into few points with handles",
  "Draw Shape",
  "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)",
@@ -8217,5 +8217,7 @@
  "Part",
  "Could not draw the shape gizmo",
  "Could not read the selected strokes",
- "Could not edit the shape"
+ "Could not edit the shape",
+ "Reset Gizmo",
+ "Put the gizmo and its pivot back around the selected strokes. The strokes do not change"
 ]

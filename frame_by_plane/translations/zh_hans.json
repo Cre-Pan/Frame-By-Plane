@@ -7794,7 +7794,6 @@
 "Round": "圆角",
 "Circular corners; with 0 points the corner is cut straight (bevel)": "圆形拐角；点数为 0 时拐角被直线切掉（倒角）",
 "Rounding": "倒圆程度",
-"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "拐角倒圆的程度：拐角沿每条边延伸的距离，最多为较短边的一半",
 "Corner Points": "拐角点数",
 "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "每个圆角内部的点数。为 0 时拐角像倒角一样被直线切掉",
 "Round Corners": "圆角",
@@ -7814,7 +7813,6 @@
 "Points of the arc": "圆弧的点数",
 "Head": "箭头",
 "Size of the arrow head, as a share of the arrow's length": "箭头尖端占箭头长度的比例",
-"How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side": "拐角倒圆程度：0 保持尖角，1 达到较短边的一半",
 "How much the smooth line is simplified into few points with handles": "平滑线简化为少量带控制柄的点的程度",
 "Draw Shape": "绘制形状",
 "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)": "用当前笔刷绘制形状：拖动（折线：单击每个点，双击或回车结束）",
@@ -7839,5 +7837,9 @@
 "Part": "部分",
 "Could not draw the shape gizmo": "无法绘制形状控件",
 "Could not read the selected strokes": "无法读取选中的笔画",
-"Could not edit the shape": "无法编辑形状"
+"Could not edit the shape": "无法编辑形状",
+"How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "圆角程度：圆角沿每条边延伸的距离，最多到两个圆角相接（正方形变成圆）",
+"How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "圆角程度：0 保持尖角，1 圆化到圆角相接（正方形变成圆）",
+"Reset Gizmo": "重置 Gizmo",
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "将 Gizmo 及其轴心放回所选笔画周围。笔画不会改变"
 }

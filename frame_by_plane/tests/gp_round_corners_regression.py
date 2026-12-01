@@ -149,6 +149,9 @@ try:
     points = positions(drawing2, 0)
     assert len(points) == 4 * (1 + 7), len(points)  # corners meet in the middle of each side
     assert all(-1.0e-6 <= x <= 1.0 + 1.0e-6 and -1.0e-6 <= y <= 1.0 + 1.0e-6 for x, y, _z in points)
+    # At its full width a Squircle square is a circle.
+    radii = [math.hypot(x - 0.5, y - 0.5) for x, y, _z in points]
+    assert max(radii) - min(radii) < 1.0e-4, (min(radii), max(radii))
 
     print("FBPTEST gp round corners: PASS")
 except Exception:
