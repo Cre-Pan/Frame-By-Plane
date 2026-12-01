@@ -65,6 +65,14 @@ _UPDATING = {"active": False}
 # -- settings ------------------------------------------------------------------
 
 
+def _size_changed(self, context):
+    # The size fields set the last shape's size; the other settings keep
+    # the size it has now (it may have been scaled since).
+    if _LAST:
+        _LAST["use_size"] = True
+    _settings_changed(self, context)
+
+
 def _settings_changed(self, context):
     if _UPDATING["active"]:
         return
@@ -98,11 +106,11 @@ def _gizmo_scale_changed(self, context):
 class FBP_GPShapeToolSettings(PropertyGroup):
     size_x: FloatProperty(
         name="Width", description="Width of the shape. Click without dragging to draw a shape of this size",
-        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_size_changed,
     )
     size_y: FloatProperty(
         name="Height", description="Height of the shape. Click without dragging to draw a shape of this size",
-        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+        default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_size_changed,
     )
     sides: IntProperty(
         name="Sides", description="Sides of the polygon", default=3, min=3, max=64, update=_settings_changed,
@@ -666,14 +674,29 @@ def rebuild_last_shape(context):
     # Only the tool that drew the shape changes it.
     if tool is None or tool.idname != TOOL_IDS.get(kind):
         return
+    # Where the shape is now: it may have been moved, turned or scaled
+    # since it was drawn. A shape changed by hand is left alone.
+    shape = read_shape(drawing, indices[0])
+    if shape is None or shape["params"].get("edited"):
+        _LAST.pop("use_size", None)
+        return
+    to_world = _layer_to_world(obj, layer)
+    linear = to_world.to_3x3()
+    u, v = linear @ shape["u"], linear @ shape["v"]
+    if u.length < 1.0e-12 or v.length < 1.0e-12:
+        return
+    shape_frame = ShapeFrame(to_world @ shape["center"], u.normalized(), v.normalized(), to_world.inverted_safe())
     params = dict(_LAST["params"])
     params.update(settings_params(settings, kind))
-    if kind in BOX_KINDS:
-        params["rx"], params["ry"] = settings.size_x / 2.0, settings.size_y / 2.0
-    elif kind in (LINE, ARROW, ARC):
-        params["rx"] = settings.size_x / 2.0
+    params["rx"], params["ry"] = u.length, v.length
+    if _LAST.pop("use_size", False):
+        if kind in BOX_KINDS:
+            params["rx"], params["ry"] = settings.size_x / 2.0, settings.size_y / 2.0
+        elif kind in (LINE, ARROW, ARC):
+            params["rx"] = params["ry"] = settings.size_x / 2.0
     _LAST["params"] = params
-    place_shape(drawing, kind, params, _LAST["frame"], _LAST["style"], indices, _LAST["id"])
+    _LAST["frame"] = shape_frame
+    place_shape(drawing, kind, params, shape_frame, _LAST["style"], indices, _LAST["id"])
     for area in context.screen.areas if context.screen else ():
         if area.type == "VIEW_3D":
             area.tag_redraw()
