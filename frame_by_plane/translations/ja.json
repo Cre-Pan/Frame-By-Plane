@@ -7839,5 +7839,12 @@
 "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "角をどれだけ丸めるか: 各辺に沿って角が届く距離（2つの角が接するまで。正方形は円になります）",
 "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "角の丸み: 0 で鋭いまま、1 で角同士が接するまで丸めます（正方形は円になります）",
 "Reset Gizmo": "ギズモをリセット",
-"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "ギズモとピボットを選択したストロークの周りに戻します。ストロークは変わりません"
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "ギズモとピボットを選択したストロークの周りに戻します。ストロークは変わりません",
+"Slant": "傾斜",
+"Gizmo Location": "ギズモの位置",
+"Gizmo Rotation": "ギズモの回転",
+"Gizmo Scale": "ギズモのスケール",
+"How far the shape gizmo moved the selection since it was selected": "選択してからシェイプギズモが選択範囲を移動した距離",
+"How much the shape gizmo turned the selection since it was selected": "選択してからシェイプギズモが選択範囲を回転した量",
+"How much the shape gizmo scaled the selection along its sides since it was selected": "選択してからシェイプギズモが選択範囲を辺に沿ってスケールした量"
 }

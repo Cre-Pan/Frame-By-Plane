@@ -7696,5 +7696,12 @@
 "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "Wie stark die Ecken abgerundet werden: wie weit die Ecke entlang jeder Seite reicht, höchstens bis sich zwei Ecken berühren (ein Quadrat wird zum Kreis)",
 "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "Wie stark die Ecken abgerundet werden: 0 lässt sie spitz, 1 rundet sie ab, bis sie sich berühren (ein Quadrat wird zum Kreis)",
 "Reset Gizmo": "Gizmo zurücksetzen",
-"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Setzt das Gizmo und seinen Pivot wieder um die ausgewählten Striche. Die Striche ändern sich nicht"
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Setzt das Gizmo und seinen Pivot wieder um die ausgewählten Striche. Die Striche ändern sich nicht",
+"Slant": "Neigung",
+"Gizmo Location": "Gizmo-Position",
+"Gizmo Rotation": "Gizmo-Drehung",
+"Gizmo Scale": "Gizmo-Skalierung",
+"How far the shape gizmo moved the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen verschoben hat",
+"How much the shape gizmo turned the selection since it was selected": "Wie weit das Form-Gizmo die Auswahl seit dem Auswählen gedreht hat",
+"How much the shape gizmo scaled the selection along its sides since it was selected": "Wie stark das Form-Gizmo die Auswahl seit dem Auswählen entlang ihrer Seiten skaliert hat"
 }

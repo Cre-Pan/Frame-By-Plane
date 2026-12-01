@@ -8219,5 +8219,12 @@
  "Could not read the selected strokes",
  "Could not edit the shape",
  "Reset Gizmo",
- "Put the gizmo and its pivot back around the selected strokes. The strokes do not change"
+ "Put the gizmo and its pivot back around the selected strokes. The strokes do not change",
+ "Slant",
+ "Gizmo Location",
+ "Gizmo Rotation",
+ "Gizmo Scale",
+ "How far the shape gizmo moved the selection since it was selected",
+ "How much the shape gizmo turned the selection since it was selected",
+ "How much the shape gizmo scaled the selection along its sides since it was selected"
 ]

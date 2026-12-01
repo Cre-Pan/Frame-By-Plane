@@ -7841,5 +7841,12 @@
 "How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "圆角程度：圆角沿每条边延伸的距离，最多到两个圆角相接（正方形变成圆）",
 "How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "圆角程度：0 保持尖角，1 圆化到圆角相接（正方形变成圆）",
 "Reset Gizmo": "重置 Gizmo",
-"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "将 Gizmo 及其轴心放回所选笔画周围。笔画不会改变"
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "将 Gizmo 及其轴心放回所选笔画周围。笔画不会改变",
+"Slant": "倾斜",
+"Gizmo Location": "控件位置",
+"Gizmo Rotation": "控件旋转",
+"Gizmo Scale": "控件缩放",
+"How far the shape gizmo moved the selection since it was selected": "自选中以来形状控件移动选区的距离",
+"How much the shape gizmo turned the selection since it was selected": "自选中以来形状控件旋转选区的角度",
+"How much the shape gizmo scaled the selection along its sides since it was selected": "自选中以来形状控件沿边缩放选区的比例"
 }

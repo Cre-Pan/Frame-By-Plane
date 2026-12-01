@@ -1,25 +1,43 @@
 """Shape gizmo for Grease Pencil Draw mode with the Select tools (Blender 5.3).
 
-A box around the selected strokes of the active layer:
+A box around the selected strokes of the active layer, a little larger than
+them so it never covers them:
 
-- corner squares scale (Shift: keep proportions, Alt: from the pivot);
-- side bars scale on one axis;
-- the center cross is the pivot: drag it to move the strokes, Ctrl+drag to
-  move only the pivot; the box outline moves the strokes too;
-- the triangle under the box rotates around the pivot (Ctrl: 15 degree steps);
-- the white dot marks the stroke's first point.
+- corner squares scale (Shift: keep proportions, Alt: from the pivot), with
+  Ctrl they move only their corner: a perspective deformation;
+- side bars scale on one axis (Shift, Alt as above), with Ctrl they slide
+  along themselves and slant the selection;
+- the circle above the box rotates the box and the selection around the
+  pivot (Ctrl: 15 degree steps, Shift: 1 degree); with Blender's own G, R
+  and S the box follows the selection;
+- the triangle under the box rotates only the box, not the selection;
+- the cross is the pivot: drag it, it snaps to the box's center, corners and
+  sides and shows its guides (Ctrl: free);
+- the box outline moves the selection.
 
-When the selection is one shape drawn with the shape tools, the box follows
-the shape's own frame and the shape is rebuilt from its settings, with
-handles for them: the square above the box for sides or star points, the
-chevron for the star's inner radius, the arc mark for the corner roundness,
-the dot at the top of an arc for its curvature and the squares at the ends
-of lines, arrows and arcs. A shape whose points were edited by hand, a
-polyline and a smooth line are moved as points. Points and handles are
-not shown in Draw mode.
+Ctrl, Alt and Shift work also when held before the click. The box keeps its
+own rotation, slant and perspective while the selection stays the same; a new
+selection (or Reset Gizmo in the header) starts from a box around the strokes
+again.
 
-The Select tools' header has, at its left, a toggle to show or hide the
-gizmo and a button that puts the gizmo back around the selection.
+When the selection is one shape drawn with the shape tools, the shape keeps
+its own settings, with handles for them:
+
+- a dot inside the first corner: drag it toward the inside or the outside of
+  the corner to round it more or less;
+- an arc outside the next corner (clockwise from the top) of polygons and
+  stars: turn it clockwise to add sides or points, back to remove them;
+- a chevron in the first valley of stars: drag it in or out for the inner
+  radius;
+- the dot at the top of an arc for its curvature and the squares at the ends
+  of lines, arrows and arcs.
+
+A shape whose points were edited by hand, a polyline and a smooth line are
+moved as points. Points and handles are not shown in Draw mode.
+
+The Select tools' header has, at its left, the Shape Gizmo toggle, Reset
+Gizmo and the gizmo's Location, Rotation and Scale since the selection was
+made.
 """
 
 from __future__ import annotations
@@ -36,22 +54,26 @@ from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector, geometry
 
 from . import gp_shape_tools as shapes
-from .gp_quick_shape import _curve_point_range, _layer_to_world
+from .gp_quick_shape import _curve_point_range, _layer_to_world, corner_reach
 from .registration import register_classes, unregister_classes
 from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 
 SELECT_TOOLS = frozenset({"builtin.select", "builtin.select_box", "builtin.select_lasso", "builtin.select_circle"})
 
 # Parts of the gizmo.
-MOVE, CORNER, SIDE, ROTATE, COUNT, INNER, ROUND, BULGE, END, EDGE, KNOT = (
-    0, 1, 5, 9, 10, 11, 12, 13, 14, 16, 100,
+PIVOT, CORNER, SIDE, ROTATE, COUNT, INNER, ROUND, BULGE, END, EDGE, SPIN = (
+    0, 1, 5, 9, 10, 11, 12, 13, 14, 16, 17,
 )
-_MAX_PARTS = KNOT + 3 * 256
+_MAX_PARTS = SPIN + 1
 
 _HIT_PX = 8.0
 _SQUARE_PX = 5.0
 _STALK_PX = 22.0
-_COUNT_STEP_PX = 14.0
+_MARGIN_PX = 12.0
+_ROUND_MARGIN_PX = 14.0
+_MARK_OFFSET_PX = 11.0
+_COUNT_STEP = math.radians(15.0)
+_SNAP_PX = 14.0
 
 COLOR_LINE = (0.5, 0.5, 0.5, 0.9)
 COLOR_SQUARE = (0.36, 0.36, 0.36, 1.0)
@@ -60,12 +82,109 @@ COLOR_PILL = (0.15, 0.15, 0.15, 1.0)
 COLOR_PILL_BORDER = (0.36, 0.36, 0.36, 1.0)
 COLOR_WHITE = (0.95, 0.95, 0.95, 1.0)
 COLOR_ACTIVE = (1.0, 0.62, 0.05, 1.0)
+COLOR_GUIDE = (1.0, 0.62, 0.05, 0.55)
 
 # Part under the mouse, and the edit being dragged (with the box to draw).
 _HOVER = {"part": -1}
 _ACTIVE = {}
-# Pivots moved by hand, by selection.
-_PIVOTS = {}
+# The gizmo of the current selection: its plane, box, homography, pivot,
+# the strokes' fingerprint and the totals shown in the header.
+_STATE = {}
+
+
+# -- plane and homography ---------------------------------------------------------
+
+
+class Plane:
+    """An orthonormal frame: world points to 2D plane coordinates and back."""
+
+    def __init__(self, origin, x_axis, y_axis):
+        self.origin = Vector(origin)
+        self.x = Vector(x_axis).normalized()
+        y = Vector(y_axis) - self.x * Vector(y_axis).dot(self.x)
+        self.y = y.normalized()
+        self.n = self.x.cross(self.y).normalized()
+
+    def to2d(self, point):
+        d = point - self.origin
+        return Vector((d.dot(self.x), d.dot(self.y)))
+
+    def height(self, point):
+        return (point - self.origin).dot(self.n)
+
+    def to3d(self, q, height=0.0):
+        return self.origin + self.x * q[0] + self.y * q[1] + self.n * height
+
+    def vector3d(self, q):
+        return self.x * q[0] + self.y * q[1]
+
+
+def h_apply(h, q):
+    v = h @ Vector((q[0], q[1], 1.0))
+    w = v.z if abs(v.z) > 1.0e-12 else math.copysign(1.0e-12, v.z or 1.0)
+    return Vector((v.x / w, v.y / w))
+
+
+def h_affine(x_axis, y_axis, center):
+    return Matrix((
+        (x_axis[0], y_axis[0], center[0]),
+        (x_axis[1], y_axis[1], center[1]),
+        (0.0, 0.0, 1.0),
+    ))
+
+
+def h_is_affine(h):
+    w = h[2][2] if abs(h[2][2]) > 1.0e-12 else 1.0
+    return abs(h[2][0] / w) < 1.0e-9 and abs(h[2][1] / w) < 1.0e-9
+
+
+def h_linear(h):
+    """2x2 linear part of an affine homography, as two column vectors."""
+    w = h[2][2] if abs(h[2][2]) > 1.0e-12 else 1.0
+    return Vector((h[0][0] / w, h[1][0] / w)), Vector((h[0][1] / w, h[1][1] / w))
+
+
+def _solve(rows, values):
+    n = len(values)
+    m = [list(row) + [values[i]] for i, row in enumerate(rows)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(m[r][c]))
+        if abs(m[p][c]) < 1.0e-12:
+            return None
+        m[c], m[p] = m[p], m[c]
+        for r in range(n):
+            if r != c and m[r][c] != 0.0:
+                f = m[r][c] / m[c][c]
+                for k in range(c, n + 1):
+                    m[r][k] -= f * m[c][k]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def h_from_points(source, target):
+    """Homography taking the 4 ``source`` points to the 4 ``target`` points."""
+    rows, values = [], []
+    for (x, y), (u, v) in zip(source, target):
+        rows.append([x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y])
+        values.append(u)
+        rows.append([0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y])
+        values.append(v)
+    s = _solve(rows, values)
+    if s is None:
+        return None
+    return Matrix(((s[0], s[1], s[2]), (s[3], s[4], s[5]), (s[6], s[7], 1.0)))
+
+
+def _rotation2(angle):
+    c, s = math.cos(angle), math.sin(angle)
+    return Matrix(((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0)))
+
+
+def _translation2(d):
+    return Matrix(((1.0, 0.0, d[0]), (0.0, 1.0, d[1]), (0.0, 0.0, 1.0)))
+
+
+def _about(point, h):
+    return _translation2(point) @ h @ _translation2(-Vector(point))
 
 
 # -- target: what the gizmo edits ------------------------------------------------
@@ -108,29 +227,18 @@ def _selected_strokes(drawing):
     return [i for i in range(count) if any(values[offsets[i]:offsets[i + 1]])]
 
 
-def _stroke_positions(drawing, index, to_world):
-    first, last = _curve_point_range(drawing, index)
-    positions = drawing.attributes["position"].data
-    return [to_world @ Vector(positions[i].vector) for i in range(first, last)]
-
-
-def _bezier_knots(drawing, index, to_world):
-    attributes = drawing.attributes
-    if int(drawing.strokes[index].curve_type) != 2 or attributes.get("handle_left") is None:
-        return None
-    first, last = _curve_point_range(drawing, index)
-    knots = []
-    for i in range(first, last):
-        knots.append((
-            to_world @ Vector(attributes["handle_left"].data[i].vector),
-            to_world @ Vector(attributes["position"].data[i].vector),
-            to_world @ Vector(attributes["handle_right"].data[i].vector),
-        ))
-    return knots
+def _all_positions(drawing):
+    data = drawing.attributes["position"].data
+    flat = [0.0] * (3 * len(data))
+    try:
+        data.foreach_get("vector", flat)
+    except (TypeError, *FBP_DATA_ERRORS):
+        flat = [c for item in data for c in item.vector]
+    return flat
 
 
 class Target:
-    """The strokes under the gizmo and their box, in world space."""
+    """The strokes under the gizmo, in world space, and the gizmo's frame."""
 
     def __init__(self):
         self.obj = self.layer = self.drawing = None
@@ -138,25 +246,42 @@ class Target:
         self.strokes = []
         self.shape = None  # dict from shapes.read_shape, axes in world space
         self.parametric = False
-        self.origin = self.x_axis = self.y_axis = self.normal = None
-        self.box = (0.0, 0.0, 0.0, 0.0)  # min x, max x, min y, max y
-        self.pivot = None
+        self.plane = None
+        self.points = []  # world points of the strokes
         self.first = None
-        self.bezier = None  # knots of a single Bezier stroke
         self.key = None
+        self.check = 0.0
+        # The gizmo: local box coordinates to plane coordinates.
+        self.h = Matrix.Identity(3)
+        self.box = (0.0, 0.0, 0.0, 0.0)  # min x, max x, min y, max y (local)
+        self.pivot = None
 
-    # Frame helpers.
-    def world(self, x, y):
-        return self.origin + self.x_axis * x + self.y_axis * y
+    # Shape frame helpers (parametric shapes).
+    def shape_world(self, x, y):
+        shape = self.shape
+        return shape["center"] + shape["x_axis"] * x + shape["y_axis"] * y
 
-    def local(self, point):
-        offset = point - self.origin
-        return offset.dot(self.x_axis), offset.dot(self.y_axis)
+    # Gizmo helpers.
+    def local_to_world(self, q):
+        return self.plane.to3d(h_apply(self.h, q))
+
+    def world_to_local(self, point):
+        return h_apply(self.h.inverted_safe(), self.plane.to2d(point))
 
     def copy(self):
         other = Target()
         other.__dict__.update(self.__dict__)
         return other
+
+
+def _fingerprint(flat, ranges):
+    total = 0.0
+    for first, last in ranges:
+        total += (last - first) * 0.001
+        for i in range(first, last):
+            x, y, z = flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]
+            total += x + 1.618 * y + 2.718 * z + 0.01 * (i - first) * (x - y)
+    return total
 
 
 def read_target(context, region=None, rv3d=None):
@@ -182,8 +307,10 @@ def read_target(context, region=None, rv3d=None):
     attribute = drawing.attributes.get("fbp_shape_id")
     if attribute is not None and attribute.domain == "CURVE":
         shape_ids = {int(attribute.data[i].value) for i in strokes}
+    shape_key = None
     if len(shape_ids) == 1 and 0 not in shape_ids:
         shape_id = next(iter(shape_ids))
+        shape_key = ("shape", shape_id)
         strokes = shapes.find_shape_strokes(drawing, shape_id)
         shape = shapes.read_shape(drawing, strokes[0])
         if shape is not None:
@@ -193,44 +320,143 @@ def read_target(context, region=None, rv3d=None):
                     shape["params"]["edited"] = True
             center = target.to_world @ shape["center"]
             u, v = linear @ shape["u"], linear @ shape["v"]
-            shape["center"], shape["rx"], shape["ry"] = center, u.length, v.length
             x_axis = u.normalized() if u.length > 1.0e-12 else None
             y_axis = v.normalized() if v.length > 1.0e-12 else None
             if x_axis is not None and y_axis is not None and abs(x_axis.dot(y_axis)) < 1.0e-3:
+                shape["center"], shape["rx"], shape["ry"] = center, u.length, v.length
+                shape["x_axis"] = x_axis
+                shape["y_axis"] = (y_axis - x_axis * y_axis.dot(x_axis)).normalized()
                 target.shape = shape
                 target.parametric = not shape["params"]["edited"]
-                target.origin, target.x_axis = center, x_axis
-                target.y_axis = (y_axis - x_axis * y_axis.dot(x_axis)).normalized()
+                target.plane = Plane(center, shape["x_axis"], shape["y_axis"])
     target.strokes = strokes
-    if target.shape is None:
-        if region is None or rv3d is None:
-            return None
-        origin, x_axis, y_axis, _normal = shapes.drawing_plane(context, region, rv3d, obj)
-        target.origin, target.x_axis, target.y_axis = origin, x_axis, y_axis
-    target.normal = target.x_axis.cross(target.y_axis).normalized()
+    if target.plane is None:
+        same = _STATE.get("drawing") == int(drawing.as_pointer()) and _STATE.get("plane") is not None
+        if same:
+            target.plane = _STATE["plane"]
+        else:
+            if region is None or rv3d is None:
+                return None
+            origin, x_axis, y_axis, _normal = shapes.drawing_plane(context, region, rv3d, obj)
+            target.plane = Plane(origin, x_axis, y_axis)
+    flat = _all_positions(drawing)
+    ranges = [_curve_point_range(drawing, index) for index in strokes]
+    to_world = target.to_world
     points = []
-    for index in strokes:
-        points += _stroke_positions(drawing, index, target.to_world)
+    for first, last in ranges:
+        for i in range(first, last):
+            points.append(to_world @ Vector((flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])))
     if not points:
         return None
+    target.points = points
     target.first = points[0]
-    xs, ys = zip(*(target.local(p) for p in points))
-    target.box = (min(xs), max(xs), min(ys), max(ys))
-    if target.shape is None:
-        # The box's frame sits at its center, like a shape's.
-        cx, cy = (target.box[0] + target.box[1]) / 2.0, (target.box[2] + target.box[3]) / 2.0
-        target.origin = target.world(cx, cy)
-        target.box = (target.box[0] - cx, target.box[1] - cx, target.box[2] - cy, target.box[3] - cy)
-    # Draw mode shows no points or handles: the box edits the strokes as a
-    # whole. (Points and handles are edited in Edit Mode.)
-    target.bezier = None
-    target.key = (obj.name, layer.name, target.shape["id"] if target.shape else tuple(strokes))
-    pivot = _PIVOTS.get(target.key)
-    if pivot is None:
-        box = target.box
-        pivot = target.world((box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0)
-    target.pivot = pivot
+    target.check = _fingerprint(flat, ranges)
+    target.key = (obj.name, layer.name, shape_key or tuple(strokes))
+    _attach_state(target)
     return target
+
+
+def _fit(target, angle):
+    """A box around the points, turned by ``angle`` in the plane: (h, box)."""
+    plane = target.plane
+    rotation = _rotation2(angle)
+    back = _rotation2(-angle)
+    flat = [h_apply(back, plane.to2d(p)) for p in target.points]
+    xs, ys = [q.x for q in flat], [q.y for q in flat]
+    cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+    center = h_apply(rotation, (cx, cy))
+    h = h_affine(h_apply(rotation, (1.0, 0.0)), h_apply(rotation, (0.0, 1.0)), center)
+    box = (min(xs) - cx, max(xs) - cx, min(ys) - cy, max(ys) - cy)
+    return h, box
+
+
+def _zero_totals():
+    return {"location": Vector((0.0, 0.0)), "rotation": 0.0, "scale": [1.0, 1.0]}
+
+
+def _attach_state(target):
+    """Give the target the gizmo of its selection: the one kept for it, a
+    new one for a new selection, a refitted one after an outside change."""
+    pointer = int(target.drawing.as_pointer())
+    if _STATE.get("key") != target.key or _STATE.get("drawing") != pointer:
+        had_totals = _STATE.get("totals") is not None and _STATE["totals"] != _zero_totals()
+        _STATE.clear()
+        h, box = _fit(target, 0.0)
+        _STATE.update(
+            key=target.key, drawing=pointer, plane=target.plane, h=h, box=box,
+            pivot=target.plane.to3d(h_apply(h, (0.0, 0.0))), check=target.check,
+            totals=_zero_totals(), angle=0.0, points=_plane_points(target),
+        )
+        if had_totals:
+            _schedule_header_sync()
+    elif _STATE.get("refit") or abs(_STATE.get("check", 0.0) - target.check) > 1.0e-6 * max(1.0, abs(target.check)):
+        # The shape's settings changed (keep the pivot), or the strokes were
+        # changed by something else, as Undo: a box around them again.
+        keep_pivot = _STATE.pop("refit", False)
+        if keep_pivot or not _follow(target):
+            _STATE["plane"] = target.plane
+            h, box = _fit(target, _STATE.get("angle", 0.0) if target.shape is None else 0.0)
+            pivot = _STATE["pivot"] if keep_pivot else target.plane.to3d(h_apply(h, (0.0, 0.0)))
+            _STATE.update(h=h, box=box, pivot=pivot)
+        _STATE.update(check=target.check, points=_plane_points(target))
+    elif target.shape is not None and _STATE.get("plane") is not target.plane:
+        # A shape is read again each time: keep the gizmo in the plane it
+        # was made in, as long as the shape did not change.
+        target.plane = _STATE["plane"]
+    if target.shape is None:
+        target.plane = _STATE["plane"]
+    target.h = _STATE["h"]
+    target.box = _STATE["box"]
+    target.pivot = _STATE["pivot"]
+
+
+def _plane_points(target):
+    plane = _STATE.get("plane") or target.plane
+    return [plane.to2d(p) for p in target.points]
+
+
+def _follow(target):
+    """The strokes were moved, turned or scaled by something else (Blender's
+    G, R, S): the gizmo follows them when an affine map explains the change.
+    Returns False when it does not (a new box is fitted)."""
+    before = _STATE.get("points")
+    plane = _STATE.get("plane")
+    if not before or plane is None or len(before) != len(target.points) or len(before) < 3:
+        return False
+    after = [plane.to2d(p) for p in target.points]
+    # Least squares affine map: after = A @ (before, 1).
+    sums = [[0.0] * 3 for _ in range(3)]
+    rhs_x, rhs_y = [0.0] * 3, [0.0] * 3
+    for b, a in zip(before, after):
+        row = (b.x, b.y, 1.0)
+        for i in range(3):
+            for j in range(3):
+                sums[i][j] += row[i] * row[j]
+            rhs_x[i] += row[i] * a.x
+            rhs_y[i] += row[i] * a.y
+    first = _solve(sums, rhs_x)
+    second = _solve(sums, rhs_y)
+    if first is None or second is None:
+        return False
+    m = Matrix(((first[0], first[1], first[2]), (second[0], second[1], second[2]), (0.0, 0.0, 1.0)))
+    size = max(max((p - before[0]).length for p in before), 1.0e-9)
+    if any((h_apply(m, b) - a).length > 1.0e-4 * size for b, a in zip(before, after)):
+        return False
+    pivot = _STATE["pivot"]
+    pivot2 = plane.to2d(pivot)
+    moved = h_apply(m, pivot2)
+    _STATE["h"] = m @ _STATE["h"]
+    _STATE["pivot"] = plane.to3d(moved, plane.height(pivot))
+    angle = math.atan2(m[1][0] - m[0][1], m[0][0] + m[1][1])
+    totals = _STATE.get("totals") or _zero_totals()
+    _STATE["totals"] = _totals_plus(totals, location=moved - pivot2, rotation=angle)
+    _STATE["angle"] = _STATE.get("angle", 0.0) + angle
+    _schedule_header_sync()
+    return True
+
+
+def reset_state():
+    _STATE.clear()
 
 
 # -- screen layout of the parts -------------------------------------------------
@@ -245,109 +471,219 @@ def _end_kinds(target):
     return target.parametric and target.shape["kind"] in (shapes.LINE, shapes.ARROW, shapes.ARC)
 
 
+def gizmo_frame(target, region, rv3d):
+    """The box as drawn: with its margin, in local, world and screen space,
+    with the pivot's snap targets."""
+    project = lambda p: _screen(region, rv3d, p)  # noqa: E731
+    x0, x1, y0, y1 = target.box
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    s0 = project(target.local_to_world((cx, cy)))
+    su = project(target.local_to_world((cx + 1.0, cy)))
+    sv = project(target.local_to_world((cx, cy + 1.0)))
+    if s0 is None or su is None or sv is None:
+        return None
+    pu, pv = (su - s0).length, (sv - s0).length
+    mu = _MARGIN_PX / pu if pu > 1.0e-9 else 0.0
+    mv = _MARGIN_PX / pv if pv > 1.0e-9 else 0.0
+    box = (x0 - mu, x1 + mu, y0 - mv, y1 + mv)
+    local = [(box[0], box[2]), (box[1], box[2]), (box[1], box[3]), (box[0], box[3])]
+    world = [target.local_to_world(q) for q in local]
+    screen = [project(p) for p in world]
+    if any(s is None for s in screen):
+        return None
+    targets_local = [
+        (box[0], box[3]), (cx, box[3]), (box[1], box[3]),
+        (box[0], cy), (cx, cy), (box[1], cy),
+        (box[0], box[2]), (cx, box[2]), (box[1], box[2]),
+    ]
+    targets = [target.local_to_world(q) for q in targets_local]
+    return {
+        "box": box, "local": local, "world": world, "screen": screen,
+        "targets": targets, "s_targets": [project(p) for p in targets],
+        "center": project(target.local_to_world((cx, cy))),
+    }
+
+
+def _shape_vertices(shape):
+    """Outline vertices of a rectangle, polygon or star, in shape coordinates,
+    clockwise from the top (the rectangle from its top left corner)."""
+    kind, rx, ry = shape["kind"], shape["rx"], shape["ry"]
+    params = shape["params"]
+    if kind == shapes.RECT:
+        return [(-rx, ry), (rx, ry), (rx, -ry), (-rx, -ry)]
+    if kind == shapes.POLYGON:
+        sides = max(3, int(params.get("sides", 3)))
+        return [
+            (rx * math.cos(math.pi / 2.0 - 2.0 * math.pi * k / sides), ry * math.sin(math.pi / 2.0 - 2.0 * math.pi * k / sides))
+            for k in range(sides)
+        ]
+    if kind == shapes.STAR:
+        points = max(3, int(params.get("sides", 5)))
+        inner = max(0.01, params.get("inner", 0.5))
+        result = []
+        for k in range(points * 2):
+            angle = math.pi / 2.0 - math.pi * k / points
+            scale = 1.0 if k % 2 == 0 else inner
+            result.append((rx * scale * math.cos(angle), ry * scale * math.sin(angle)))
+        return result
+    return []
+
+
+def _corner_screen(target, project, vertices, index):
+    """A corner on screen: (vertex, unit directions of its two sides, unit
+    bisector between them), or None."""
+    count = len(vertices)
+    v = project(target.shape_world(*vertices[index]))
+    p = project(target.shape_world(*vertices[index - 1]))
+    n = project(target.shape_world(*vertices[(index + 1) % count]))
+    if v is None or p is None or n is None:
+        return None
+    e1, e2 = p - v, n - v
+    if e1.length < 1.0e-6 or e2.length < 1.0e-6:
+        return None
+    e1, e2 = e1.normalized(), e2.normalized()
+    bisector = e1 + e2
+    if bisector.length < 1.0e-6:
+        return None
+    return v, e1, e2, bisector.normalized()
+
+
+def _round_handle(target, project):
+    """The roundness dot: inside the first corner, further in as the corner
+    gets rounder. (vertex, inward direction, margin, span) in screen space."""
+    vertices = _shape_vertices(target.shape)
+    if not vertices:
+        return None
+    corner = _corner_screen(target, project, vertices, 0)
+    center = project(target.shape_world(0.0, 0.0))
+    if corner is None or center is None:
+        return None
+    v, _e1, _e2, inward = corner
+    span = max(0.0, (center - v).length * 0.55 - _ROUND_MARGIN_PX)
+    return v, inward, _ROUND_MARGIN_PX, span
+
+
+def _corner_arc(target, project, vertices, index, offset_px):
+    """Screen points of an arc around a convex corner, outside the shape: it
+    follows the corner's angle and its rounding."""
+    shape = target.shape
+    count = len(vertices)
+    p, v, n = (Vector(vertices[(index + k) % count]) for k in (-1, 0, 1))
+    e1, e2 = p - v, n - v
+    if e1.length < 1.0e-9 or e2.length < 1.0e-9:
+        return []
+    e1, e2 = e1.normalized(), e2.normalized()
+    half = math.acos(max(-1.0, min(1.0, e1.dot(e2)))) / 2.0
+    reach = corner_reach([tuple(x) for x in vertices], True, {index}).get(index, 0.0)
+    # Only this corner is rounded in corner_reach's view: a neighbor that is
+    # rounded too takes half of the side.
+    reach = min(reach, (Vector(vertices[index - 1]) - v).length / 2.0, (Vector(vertices[(index + 1) % count]) - v).length / 2.0)
+    d = shape["params"].get("roundness", 0.0) * reach
+    radius = d * math.tan(half)
+    inward = (e1 + e2).normalized()
+    center = v + inward * (d / max(math.cos(half), 1.0e-6))
+    s_v = project(target.shape_world(*v))
+    s_x = project(target.shape_world(v.x + 1.0, v.y))
+    if s_v is None or s_x is None or (s_x - s_v).length < 1.0e-9:
+        return []
+    offset = offset_px / (s_x - s_v).length
+    normals = []
+    for a, b in ((p, v), (v, n)):
+        edge = (b - a).normalized()
+        normal = Vector((-edge.y, edge.x))
+        if normal.dot((a + b) / 2.0) < 0.0:
+            normal = -normal
+        normals.append(normal)
+    a0 = math.atan2(normals[0].y, normals[0].x)
+    a1 = math.atan2(normals[1].y, normals[1].x)
+    sweep = (a1 - a0 + math.pi) % (2.0 * math.pi) - math.pi
+    steps = 10
+    result = []
+    for k in range(steps + 1):
+        t = a0 + sweep * k / steps
+        point = center + Vector((math.cos(t), math.sin(t))) * (radius + offset)
+        screen = project(target.shape_world(*point))
+        if screen is None:
+            return []
+        result.append(screen)
+    return result
+
+
+def _count_index(kind):
+    """The corner of the side or point count: the first one clockwise after
+    the top."""
+    return 2 if kind == shapes.STAR else 1
+
+
 def layout_parts(target, region, rv3d):
     """Screen positions of the parts: [(part, shape, data)]; draw order."""
     project = lambda p: _screen(region, rv3d, p)  # noqa: E731
-    x0, x1, y0, y1 = target.box
-    corners = [project(target.world(x, y)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-    if any(c is None for c in corners):
+    frame = gizmo_frame(target, region, rv3d)
+    if frame is None:
         return []
-    parts = [(EDGE, "box", corners)]
-    width = (corners[1] - corners[0]).length
-    height = (corners[3] - corners[0]).length
-    center = sum(corners, Vector((0.0, 0.0))) / 4.0
-    down = (corners[0] + corners[1]) / 2.0 - center
-    up = (corners[2] + corners[3]) / 2.0 - center
-    if down.length < 1.0e-3:
-        axis = project(target.world(0.0, 1.0)) - project(target.world(0.0, 0.0))
-        down = -axis.normalized() if axis.length > 1.0e-6 else Vector((0.0, -1.0))
-        up = -down
-    down, up = down.normalized(), up.normalized()
+    corners = frame["screen"]
     ends = _end_kinds(target)
-    # Rotate: a triangle under the box.
-    bottom = (corners[0] + corners[1]) / 2.0
-    parts.append((None, "stalk", (bottom, bottom + down * (_STALK_PX - 6.0))))
-    parts.append((ROTATE, "triangle", (bottom + down * _STALK_PX, -down)))
-    kind = target.shape["kind"] if target.parametric else None
-    top = (corners[2] + corners[3]) / 2.0
-    if kind in (shapes.POLYGON, shapes.STAR):
-        parts.append((None, "stalk", (top, top + up * (_STALK_PX - _SQUARE_PX))))
-        parts.append((COUNT, "square", (top + up * _STALK_PX, up)))
+    parts = []
     if not ends:
-        wide, tall = width > 2.0 * _HIT_PX, height > 2.0 * _HIT_PX
+        parts.append((EDGE, "box", corners))
+    center = frame["center"] or sum(corners, Vector((0.0, 0.0))) / 4.0
+    bottom = (corners[0] + corners[1]) / 2.0
+    top = (corners[2] + corners[3]) / 2.0
+    up = top - bottom
+    if up.length < 1.0e-3:
+        up = Vector((0.0, 1.0))
+    up.normalize()
+    down = -up
+    if not ends:
+        # Rotate: the circle above the box turns the box and the selection,
+        # the triangle under it only the box.
+        parts.append((None, "stalk", (top, top + up * (_STALK_PX - 5.5))))
+        parts.append((ROTATE, "circle", (top + up * _STALK_PX, up)))
+        parts.append((None, "stalk", (bottom, bottom + down * (_STALK_PX - 6.0))))
+        parts.append((SPIN, "triangle", (bottom + down * _STALK_PX, -down)))
         sides = (((corners[3], corners[0]), (corners[1], corners[2])), ((corners[0], corners[1]), (corners[2], corners[3])))
-        if wide and tall:
-            for n, (a, b) in enumerate(sides[0] + sides[1]):
-                parts.append((SIDE + n, "pill", (a, b)))
-            for n, corner in enumerate(corners):
-                parts.append((CORNER + n, "square", (corner, (corner - center).normalized())))
-        elif wide or tall:
-            # A flat box: a square at each end scales its length.
-            first = 0 if wide else 2
-            for n, (a, b) in enumerate(sides[0] if wide else sides[1]):
-                parts.append((SIDE + first + n, "square", ((a + b) / 2.0, up)))
+        for n, (a, b) in enumerate(sides[0] + sides[1]):
+            parts.append((SIDE + n, "pill", (a, b)))
+        for n, corner in enumerate(corners):
+            outward = corner - center
+            parts.append((CORNER + n, "square", (corner, outward.normalized() if outward.length > 1.0e-6 else up)))
     shape = target.shape
     if target.parametric:
-        rx, ry = shape["rx"], shape["ry"]
+        kind = shape["kind"]
+        rx = shape["rx"]
         params = shape["params"]
         if ends:
-            parts.append((END, "square", (project(target.world(-rx, 0.0)), up)))
-            parts.append((END + 1, "square", (project(target.world(rx, 0.0)), up)))
+            parts.append((END, "square", (project(target.shape_world(-rx, 0.0)), up)))
+            parts.append((END + 1, "square", (project(target.shape_world(rx, 0.0)), up)))
         if kind == shapes.ARC:
             sagitta = rx * math.tan(params.get("angle", math.radians(90.0)) / 4.0)
-            apex = project(target.world(0.0, sagitta))
+            apex = project(target.shape_world(0.0, sagitta))
             parts.append((BULGE, "dot", (apex, up)))
-        if kind == shapes.STAR:
-            points = params.get("sides", 5)
-            inner = params.get("inner", 0.5)
-            # The inner corner nearest the bottom.
-            k = min(range(1, 2 * points, 2), key=lambda k: abs(((math.pi / 2.0 - math.pi * k / points) + math.pi / 2.0 + math.pi) % (2.0 * math.pi) - math.pi))
-            angle = math.pi / 2.0 - math.pi * k / points
-            corner = project(target.world(rx * inner * math.cos(angle), ry * inner * math.sin(angle)))
-            outward = project(target.world(rx * math.cos(angle), ry * math.sin(angle))) - corner
-            outward = outward.normalized() if outward.length > 1.0e-6 else -up
-            parts.append((INNER, "chevron", (corner + outward * 10.0, outward)))
-        corner_vertex = _round_corner(target)
-        if corner_vertex is not None:
-            vertex = project(target.world(*corner_vertex))
-            to_center = project(target.world(0.0, 0.0)) - vertex
-            if to_center.length > 1.0e-6:
-                out = -to_center.normalized()
-                parts.append((ROUND, "arcmark", (vertex + out * 12.0, out)))
-    if target.bezier is not None:
-        for k, (left, point, right) in enumerate(target.bezier):
-            a, b, c = project(left), project(point), project(right)
-            if a is None or b is None or c is None:
-                continue
-            parts.append((None, "line", (a, c)))
-            parts.append((KNOT + 3 * k, "handle", (a,)))
-            parts.append((KNOT + 3 * k + 2, "handle", (c,)))
-            parts.append((KNOT + 3 * k + 1, "knot", (b,)))
-    first = project(target.first)
-    if first is not None:
-        parts.append((None, "dot", (first, up)))
-    pivot = project(target.pivot)
-    if pivot is not None:
-        parts.append((MOVE, "cross", (pivot,)))
+        vertices = _shape_vertices(shape)
+        if kind in (shapes.POLYGON, shapes.STAR) and vertices:
+            arc = _corner_arc(target, project, vertices, _count_index(kind), _MARK_OFFSET_PX)
+            if len(arc) > 1:
+                parts.append((COUNT, "arc", arc))
+        if kind == shapes.STAR and vertices:
+            valley = _corner_screen(target, project, vertices, 1)
+            if valley is not None:
+                v, e1, e2, outward = valley
+                parts.append((INNER, "chevron", (v + outward * 9.0, e1, e2)))
+        if kind in (shapes.RECT, shapes.POLYGON, shapes.STAR):
+            handle = _round_handle(target, project)
+            if handle is not None:
+                v, inward, margin, span = handle
+                position = v + inward * (margin + params.get("roundness", 0.0) * span)
+                parts.append((ROUND, "dot", (position, inward)))
+    elif target.first is not None:
+        first = project(target.first)
+        if first is not None:
+            parts.append((None, "dot", (first, up)))
+    if not ends:
+        pivot = project(target.pivot)
+        if pivot is not None:
+            parts.append((PIVOT, "cross", (pivot,)))
     return parts
-
-
-def _round_corner(target):
-    """Local position of the corner with the roundness mark, or None."""
-    shape = target.shape
-    kind = shape["kind"]
-    rx, ry = shape["rx"], shape["ry"]
-    if kind == shapes.RECT:
-        return (rx, ry)
-    if kind == shapes.POLYGON:
-        sides = shape["params"].get("sides", 3)
-        angle = math.pi / 2.0 - 2.0 * math.pi / sides
-        return (rx * math.cos(angle), ry * math.sin(angle))
-    if kind == shapes.STAR:
-        points = shape["params"].get("sides", 5)
-        angle = math.pi / 2.0 - 2.0 * math.pi / points
-        return (rx * math.cos(angle), ry * math.sin(angle))
-    return None
 
 
 def _segment_distance(p, a, b):
@@ -375,10 +711,12 @@ def hit_part(parts, mouse):
             continue
         if shape == "pill":
             distance = _segment_distance(mouse, *_pill_ends(*data)) - 1.0
+        elif shape == "arc":
+            distance = min(_segment_distance(mouse, a, b) for a, b in zip(data, data[1:])) - 1.0
         else:
             distance = (data[0] - mouse).length
-        # Points and handles win over the box parts when they overlap.
-        if part >= KNOT or part in (MOVE, BULGE, END, END + 1):
+        # The shape's own handles and the pivot win over the box's parts.
+        if part in (PIVOT, BULGE, END, END + 1, ROUND, COUNT, INNER):
             distance -= 2.0
         if distance < best_distance:
             best, best_distance = part, distance
@@ -402,6 +740,18 @@ def _draw_lines(points, color, width=1.0, closed=False):
     shader = _shader("POLYLINE_UNIFORM_COLOR")
     coords = [tuple(p) for p in points] + ([tuple(points[0])] if closed else [])
     batch = batch_for_shader(shader, "LINE_STRIP", {"pos": coords})
+    shader.uniform_float("viewportSize", gpu.state.viewport_get()[2:])
+    shader.uniform_float("lineWidth", width)
+    shader.uniform_float("color", color)
+    batch.draw(shader)
+
+
+def _draw_segments(pairs, color, width=1.0):
+    if not pairs:
+        return
+    shader = _shader("POLYLINE_UNIFORM_COLOR")
+    coords = [tuple(p) for pair in pairs for p in pair]
+    batch = batch_for_shader(shader, "LINES", {"pos": coords})
     shader.uniform_float("viewportSize", gpu.state.viewport_get()[2:])
     shader.uniform_float("lineWidth", width)
     shader.uniform_float("color", color)
@@ -434,20 +784,32 @@ def _circle(center, radius, steps=16):
     return [center + Vector((math.cos(2.0 * math.pi * k / steps), math.sin(2.0 * math.pi * k / steps))) * radius for k in range(steps)]
 
 
-def draw_parts(parts, hover, active, label=None):
+def _draw_guides(guides):
+    """The pivot's snap targets and the box's middle lines and diagonals."""
+    lines, dots, snapped = guides
+    _draw_segments(lines, COLOR_GUIDE, 1.0)
+    for n, point in enumerate(dots):
+        if point is None:
+            continue
+        outline = _circle(point, 3.5 if n == snapped else 2.2, 12)
+        _draw_fill(outline, COLOR_ACTIVE if n == snapped else COLOR_WHITE)
+
+
+def draw_parts(parts, hover, active, label=None, guides=None):
     gpu.state.blend_set("ALPHA")
     dragging = active is not None
-    line_color = COLOR_ACTIVE if dragging and active in (ROTATE, MOVE, EDGE) or (dragging and CORNER <= active < ROTATE) else COLOR_LINE
+    box_active = dragging and (active in (ROTATE, SPIN, EDGE) or CORNER <= active < ROTATE)
+    line_color = COLOR_ACTIVE if box_active else COLOR_LINE
+    if guides:
+        _draw_guides(guides)
     for part, shape, data in parts:
         lit = part is not None and (part == active or (not dragging and part == hover))
         if shape == "box":
             _draw_lines(data, line_color, 1.0, closed=True)
         elif shape == "stalk":
             _draw_lines(data, line_color, 1.0)
-        elif shape == "line":
-            _draw_lines(data, COLOR_LINE, 1.0)
         elif shape == "square":
-            center, direction = data
+            center, _direction = data
             outline = _rounded_rect(center, _SQUARE_PX, _SQUARE_PX, 1.5, Vector((1.0, 0.0)))
             _draw_fill(outline, COLOR_ACTIVE if lit else COLOR_SQUARE)
             _draw_lines(outline, COLOR_BORDER, 1.0, closed=True)
@@ -457,6 +819,10 @@ def draw_parts(parts, hover, active, label=None):
             outline = _rounded_rect((a + b) / 2.0, (b - a).length / 2.0 + 3.0, 3.0, 3.0, direction)
             _draw_fill(outline, COLOR_ACTIVE if lit else COLOR_PILL)
             _draw_lines(outline, COLOR_ACTIVE if lit else COLOR_PILL_BORDER, 1.0, closed=True)
+        elif shape == "circle":
+            outline = _circle(data[0], 5.5)
+            _draw_fill(outline, COLOR_ACTIVE if lit else COLOR_SQUARE)
+            _draw_lines(outline, COLOR_BORDER, 1.0, closed=True)
         elif shape == "triangle":
             tip, direction = data[0], data[1]
             side = Vector((-direction.y, direction.x))
@@ -475,26 +841,13 @@ def draw_parts(parts, hover, active, label=None):
             for a, b in (((-4, -4), (4, 4)), ((-4, 4), (4, -4))):
                 _draw_lines([center + Vector(a), center + Vector(b)], color, 2.0)
         elif shape == "chevron":
-            center, direction = data
-            side = Vector((-direction.y, direction.x))
-            points = [center - direction * 3.0 + side * 6.0, center + direction * 3.0, center - direction * 3.0 - side * 6.0]
+            center, e1, e2 = data
+            points = [center + e1 * 8.0, center, center + e2 * 8.0]
             _draw_lines(points, COLOR_BORDER, 5.0)
             _draw_lines(points, COLOR_ACTIVE if lit else COLOR_WHITE, 3.0)
-        elif shape == "arcmark":
-            center, direction = data
-            base = math.atan2(direction.y, direction.x)
-            points = [center + Vector((math.cos(base + t), math.sin(base + t))) * 7.0 - direction * 7.0
-                      for t in (math.radians(a) for a in range(-60, 61, 15))]
-            _draw_lines(points, COLOR_BORDER, 5.0)
-            _draw_lines(points, COLOR_ACTIVE if lit else COLOR_WHITE, 3.0)
-        elif shape == "knot":
-            outline = _rounded_rect(data[0], 4.0, 4.0, 1.0, Vector((1.0, 0.0)))
-            _draw_fill(outline, COLOR_ACTIVE if lit else COLOR_WHITE)
-            _draw_lines(outline, COLOR_BORDER, 1.0, closed=True)
-        elif shape == "handle":
-            outline = _circle(data[0], 3.5, 12)
-            _draw_fill(outline, COLOR_ACTIVE if lit else COLOR_SQUARE)
-            _draw_lines(outline, COLOR_WHITE, 1.0, closed=True)
+        elif shape == "arc":
+            _draw_lines(data, COLOR_BORDER, 5.0)
+            _draw_lines(data, COLOR_ACTIVE if lit else COLOR_WHITE, 3.0)
     if label:
         position, text = label
         font = 0
@@ -508,6 +861,41 @@ def draw_parts(parts, hover, active, label=None):
     gpu.state.blend_set("NONE")
 
 
+# While an edit runs, Blender does not draw the gizmo: a draw handler shows
+# the box being dragged instead.
+_DRAW = {"handle": None}
+
+
+def _draw_active():
+    if not _ACTIVE:
+        return
+    context = bpy.context
+    region, rv3d = context.region, context.region_data
+    target = _ACTIVE.get("target")
+    if region is None or rv3d is None or target is None:
+        return
+    try:
+        parts = layout_parts(target, region, rv3d)
+        if parts:
+            draw_parts(parts, -1, _ACTIVE.get("part"), _ACTIVE.get("label"), _ACTIVE.get("guides"))
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn_once("gp_shape_gizmo.draw_active", "Could not draw the shape gizmo", exc)
+
+
+def _start_drawing():
+    if _DRAW["handle"] is None:
+        _DRAW["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_active, (), "WINDOW", "POST_PIXEL")
+
+
+def _stop_drawing():
+    if _DRAW["handle"] is not None:
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(_DRAW["handle"], "WINDOW")
+        except (ValueError, RuntimeError):
+            pass
+        _DRAW["handle"] = None
+
+
 class FBP_GT_GPShapeBox(Gizmo):
     bl_idname = "FBP_GT_gp_shape_box"
 
@@ -518,13 +906,15 @@ class FBP_GT_GPShapeBox(Gizmo):
         return layout_parts(target, context.region, context.region_data)
 
     def draw(self, context):
+        if _ACTIVE:
+            return
         try:
             parts = self._parts(context)
             if not parts:
                 return
             active = _ACTIVE.get("part")
             hover = _HOVER["part"] if self.is_highlight else -1
-            draw_parts(parts, hover, active, _ACTIVE.get("label"))
+            draw_parts(parts, hover, active, _ACTIVE.get("label"), _ACTIVE.get("guides"))
         except FBP_DATA_ERRORS as exc:
             fbp_warn_once("gp_shape_gizmo.draw", "Could not draw the shape gizmo", exc)
 
@@ -549,6 +939,15 @@ class FBP_GGT_GPShapeBox(GizmoGroup):
     def poll(cls, context):
         return gizmo_enabled(context)
 
+    @classmethod
+    def setup_keymap(cls, keyconfig):
+        # Blender's gizmo keymap leaves out Alt (it emulates the middle
+        # mouse button there): this one takes a click with any modifier, so
+        # Alt, Ctrl and Shift can be held before the click.
+        keymap = keyconfig.keymaps.new(name="FBP Shape Gizmo", space_type="VIEW_3D", region_type="WINDOW")
+        keymap.keymap_items.new("gizmogroup.gizmo_tweak", "LEFTMOUSE", "PRESS", any=True)
+        return keymap
+
     def setup(self, context):
         gizmo = self.gizmos.new(FBP_GT_GPShapeBox.bl_idname)
         for part in range(_MAX_PARTS):
@@ -563,6 +962,10 @@ class FBP_GGT_GPShapeBox(GizmoGroup):
         except FBP_DATA_ERRORS as exc:
             self.target = None
             fbp_warn_once("gp_shape_gizmo.read", "Could not read the selected strokes", exc)
+        if self.target is None and not _ACTIVE and _STATE:
+            # Nothing selected: the gizmo forgets everything.
+            _STATE.clear()
+            _schedule_header_sync()
         self.box.hide = self.target is None and not _ACTIVE
 
 
@@ -603,6 +1006,178 @@ def _snapshot(drawing, strokes):
     return data, frames
 
 
+def _similarity(linear):
+    a, b = linear
+    la, lb = a.length, b.length
+    if la < 1.0e-12 or lb < 1.0e-12:
+        return False
+    return abs(a.dot(b)) <= 1.0e-6 * la * lb and abs(la - lb) <= 1.0e-6 * max(la, lb)
+
+
+class Editor:
+    """Applies a map of the plane (a 3x3 homography) to the selection,
+    starting each time from the strokes as they were when the edit began."""
+
+    def __init__(self, target):
+        self.target = target
+        self.points, self.frames = _snapshot(target.drawing, target.strokes)
+        self.drawing_pointer = int(target.drawing.as_pointer())
+        self.h0, self.box0, self.pivot0 = target.h.copy(), tuple(target.box), target.pivot.copy()
+        totals = _STATE.get("totals") or _zero_totals()
+        self.totals0 = {"location": Vector(totals["location"]), "rotation": totals["rotation"], "scale": list(totals["scale"])}
+        self.angle0 = _STATE.get("angle", 0.0)
+        self.params = None
+        if target.parametric:
+            shape = target.shape
+            self.params = dict(shape["params"])
+            self.params.pop("edited", None)
+            self.params["rx"], self.params["ry"] = shape["rx"], shape["ry"]
+        self.styles = [_read_style(target.drawing, i) for i in target.strokes]
+        # Shapes still made from their settings: they stay so after a move,
+        # a rotation or a uniform scale.
+        self.valid = set()
+        for index in target.strokes:
+            shape = shapes.read_shape(target.drawing, index)
+            if shape is not None and not shape["params"].get("edited"):
+                self.valid.add(index)
+
+    def alive(self):
+        return int(self.target.drawing.as_pointer()) == self.drawing_pointer
+
+    # Writing.
+    def map_points(self, m):
+        """Write the snapshot through ``m`` (plane coordinates)."""
+        target = self.target
+        plane = target.plane
+        drawing = target.drawing
+        attributes = drawing.attributes
+        to_world, to_layer = target.to_world, target.to_layer
+
+        def through(layer_point):
+            world = to_world @ layer_point
+            q = h_apply(m, plane.to2d(world))
+            return to_layer @ plane.to3d(q, plane.height(world))
+
+        for index in target.strokes:
+            first, _last = _curve_point_range(drawing, index)
+            for name, values in self.points[index].items():
+                data = attributes[name].data
+                for offset, value in enumerate(values):
+                    data[first + offset].vector = through(value)
+            frame = self.frames.get(index) or {}
+            center = frame.get("fbp_shape_center")
+            for name, value in frame.items():
+                attribute = attributes[name]
+                if name == "fbp_shape_center":
+                    attribute.data[index].vector = through(value)
+                elif center is not None:
+                    attribute.data[index].vector = through(center + value) - through(center)
+        if self.valid and h_is_affine(m) and _similarity(h_linear(m)) and attributes.get("fbp_shape_check") is not None:
+            for index in self.valid:
+                attributes["fbp_shape_check"].data[index].value = shapes.stroke_checksum(drawing, index)
+        drawing.tag_positions_changed()
+
+    def rebuild(self, center, x_axis, y_axis, params):
+        target = self.target
+        kind = target.shape["kind"]
+        frame = shapes.ShapeFrame(center, x_axis, y_axis, target.to_layer)
+        indices = shapes.find_shape_strokes(target.drawing, target.shape["id"])
+        style = self.styles[0]
+        shapes.place_shape(target.drawing, kind, params, frame, style, indices, target.shape["id"])
+        # The arrow head keeps its own style; new points stay selected.
+        for n, index in enumerate(shapes.find_shape_strokes(target.drawing, target.shape["id"])):
+            if n < len(self.styles) and self.styles[n] != style:
+                _restyle(target.drawing, index, self.styles[n])
+            _select_stroke(target.drawing, index)
+        target.drawing.tag_positions_changed()
+
+    def apply(self, m):
+        """Move the selection by ``m``: a shape keeps its settings when the
+        map keeps its corners square."""
+        target = self.target
+        if target.parametric and h_is_affine(m):
+            shape = target.shape
+            plane = target.plane
+            # The plane's axes are the shape's own when the edit began.
+            a = plane.to2d(plane.origin + shape["x_axis"])
+            b = plane.to2d(plane.origin + shape["y_axis"])
+            ma, mb = h_linear(m)
+            axis_a = ma * a.x + mb * a.y
+            axis_b = ma * b.x + mb * b.y
+            la, lb = axis_a.length, axis_b.length
+            orthogonal = la > 1.0e-12 and lb > 1.0e-12 and abs(axis_a.dot(axis_b)) <= 1.0e-6 * la * lb
+            uniform = abs(la - lb) <= 1.0e-6 * max(la, lb)
+            if orthogonal and (uniform or shape["kind"] != shapes.ARC):
+                params = dict(self.params)
+                params["rx"] *= la
+                params["ry"] *= lb
+                center2 = h_apply(m, plane.to2d(shape["center"]))
+                center = plane.to3d(center2, plane.height(shape["center"]))
+                x_axis = plane.vector3d(axis_a / la)
+                y_axis = plane.vector3d(axis_b / lb)
+                self.rebuild(center, x_axis, y_axis, params)
+                return
+        self.map_points(m)
+
+    def restore(self):
+        target = self.target
+        if target.parametric:
+            shape = target.shape
+            self.rebuild(shape["center"], shape["x_axis"], shape["y_axis"], dict(self.params))
+        else:
+            self.map_points(Matrix.Identity(3))
+        _STATE.update(h=self.h0, box=self.box0, pivot=self.pivot0, angle=self.angle0)
+        _STATE["totals"] = {"location": Vector(self.totals0["location"]), "rotation": self.totals0["rotation"], "scale": list(self.totals0["scale"])}
+        self.refresh_check()
+
+    def refresh_check(self):
+        target = self.target
+        drawing = target.drawing
+        strokes = target.strokes
+        if target.shape is not None:
+            strokes = shapes.find_shape_strokes(drawing, target.shape["id"]) or strokes
+        flat = _all_positions(drawing)
+        ranges = [_curve_point_range(drawing, i) for i in strokes]
+        _STATE["check"] = _fingerprint(flat, ranges)
+        plane = _STATE.get("plane") or target.plane
+        to_world = target.to_world
+        _STATE["points"] = [
+            plane.to2d(to_world @ Vector((flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])))
+            for first, last in ranges for i in range(first, last)
+        ]
+
+    def commit(self, m, h=None, totals=None):
+        """Apply ``m`` and keep the gizmo's new frame."""
+        self.apply(m)
+        _STATE["h"] = h if h is not None else m @ self.h0
+        _STATE["box"] = self.box0
+        _STATE["pivot"] = self.pivot_through(m)
+        if totals is not None:
+            _STATE["totals"] = totals
+        self.refresh_check()
+
+    def pivot_through(self, m):
+        plane = self.target.plane
+        return plane.to3d(h_apply(m, plane.to2d(self.pivot0)), plane.height(self.pivot0))
+
+
+def _gizmo_angle(h, box):
+    cx, cy = (box[0] + box[1]) / 2.0, (box[2] + box[3]) / 2.0
+    d = h_apply(h, (cx + 1.0, cy)) - h_apply(h, (cx, cy))
+    return math.atan2(d.y, d.x)
+
+
+def _totals_plus(totals, location=None, rotation=None, scale=None):
+    result = {"location": Vector(totals["location"]), "rotation": totals["rotation"], "scale": list(totals["scale"])}
+    if location is not None:
+        result["location"] += location
+    if rotation is not None:
+        result["rotation"] += rotation
+    if scale is not None:
+        result["scale"] = [result["scale"][0] * scale[0], result["scale"][1] * scale[1]]
+    return result
+
+
 class FBP_OT_GPShapeGizmoEdit(Operator):
     """Drag to edit the selected strokes"""
 
@@ -618,8 +1193,10 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
 
     def invoke(self, context, event):
         region, rv3d = context.region, context.region_data
+        if region is None or rv3d is None or region.type != "WINDOW":
+            return {"CANCELLED"}
         target = read_target(context, region, rv3d)
-        if target is None or rv3d is None:
+        if target is None:
             return {"CANCELLED"}
         self.region, self.rv3d = region, rv3d
         self.target = target
@@ -627,39 +1204,28 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
         self.press = self._plane_point(self.mouse)
         if self.press is None:
             return {"CANCELLED"}
-        self.points, self.frames = _snapshot(target.drawing, target.strokes)
-        self.drawing_pointer = int(target.drawing.as_pointer())
-        if target.parametric:
-            shape = target.shape
-            self.params = dict(shape["params"])
-            self.params.pop("edited", None)
-            self.params["rx"], self.params["ry"] = shape["rx"], shape["ry"]
-            self.styles = [_read_style(target.drawing, i) for i in target.strokes]
-        self.pivot_stored = target.key in _PIVOTS
-        # Shapes still made from their settings: they stay so after a move,
-        # a rotation or a uniform scale.
-        self.valid = set()
-        for index in target.strokes:
-            shape = shapes.read_shape(target.drawing, index)
-            if shape is not None and not shape["params"].get("edited"):
-                self.valid.add(index)
+        self.editor = Editor(target)
+        self.frame = gizmo_frame(target, region, rv3d)
+        if self.frame is None:
+            return {"CANCELLED"}
         _ACTIVE.clear()
         _ACTIVE.update(part=self.part, target=target)
+        _start_drawing()
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
 
     # Geometry helpers.
     def _plane_point(self, mouse):
-        target = self.target
+        plane = self.target.plane
         start = view3d_utils.region_2d_to_origin_3d(self.region, self.rv3d, mouse)
         direction = view3d_utils.region_2d_to_vector_3d(self.region, self.rv3d, mouse)
-        return geometry.intersect_line_plane(start, start + direction, target.origin, target.normal)
+        return geometry.intersect_line_plane(start, start + direction, plane.origin, plane.n)
 
     def _screen(self, point):
         return _screen(self.region, self.rv3d, point)
 
     def modal(self, context, event):
-        if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL", "LEFT_ALT", "RIGHT_ALT"}:
+        if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL", "LEFT_ALT", "RIGHT_ALT", "OSKEY"}:
             try:
                 self._apply(context, event)
             except FBP_DATA_ERRORS as exc:
@@ -677,140 +1243,81 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
     def _end(self, context, cancel):
         if cancel:
             try:
-                self._restore()
+                self.editor.restore()
             except FBP_DATA_ERRORS:
                 pass
         _ACTIVE.clear()
+        _stop_drawing()
         context.area.header_text_set(None)
         context.area.tag_redraw()
+        _sync_header()
         return {"CANCELLED"} if cancel else {"FINISHED"}
-
-    def _restore(self):
-        target = self.target
-        drawing = target.drawing
-        if self.target.parametric:
-            shape = target.shape
-            self._rebuild(shape["center"], target.x_axis, target.y_axis, dict(self.params))
-        else:
-            self._write_points(Matrix.Identity(4))
-        if target.key in _PIVOTS and not self.pivot_stored:
-            del _PIVOTS[target.key]
-        drawing.tag_positions_changed()
-
-    # Writing.
-    def _write_points(self, matrix):
-        """Points of the strokes from the snapshot through ``matrix`` (world)."""
-        target = self.target
-        drawing = target.drawing
-        attributes = drawing.attributes
-        layer_matrix = target.to_layer @ matrix @ target.to_world
-        linear = layer_matrix.to_3x3()
-        for index in target.strokes:
-            first, _last = _curve_point_range(drawing, index)
-            for name, values in self.points[index].items():
-                data = attributes[name].data
-                for offset, value in enumerate(values):
-                    data[first + offset].vector = layer_matrix @ value
-            frame = self.frames.get(index) or {}
-            for name, value in frame.items():
-                attribute = attributes[name]
-                attribute.data[index].vector = layer_matrix @ value if name == "fbp_shape_center" else linear @ value
-        if self.valid:
-            world = matrix.to_3x3()
-            sx, sy = (world @ self.target.x_axis).length, (world @ self.target.y_axis).length
-            if abs(sx - sy) <= 1.0e-6 * max(sx, sy, 1.0) and attributes.get("fbp_shape_check") is not None:
-                for index in self.valid:
-                    attributes["fbp_shape_check"].data[index].value = shapes.stroke_checksum(drawing, index)
-        drawing.tag_positions_changed()
-
-    def _rebuild(self, center, x_axis, y_axis, params):
-        target = self.target
-        kind = target.shape["kind"]
-        frame = shapes.ShapeFrame(center, x_axis, y_axis, target.to_layer)
-        indices = shapes.find_shape_strokes(target.drawing, target.shape["id"])
-        style = self.styles[0]
-        shapes.place_shape(target.drawing, kind, params, frame, style, indices, target.shape["id"])
-        # The arrow head keeps its own style; new points stay selected.
-        for n, index in enumerate(shapes.find_shape_strokes(target.drawing, target.shape["id"])):
-            if n < len(self.styles) and self.styles[n] != style:
-                _restyle(target.drawing, index, self.styles[n])
-            _select_stroke(target.drawing, index)
-        target.drawing.tag_positions_changed()
 
     # The edit.
     def _apply(self, context, event):
-        target = self.target
-        if int(target.drawing.as_pointer()) != self.drawing_pointer:
+        editor = self.editor
+        if not editor.alive():
             return
         mouse = Vector((event.mouse_region_x, event.mouse_region_y))
         point = self._plane_point(mouse)
         if point is None:
             return
         part = self.part
-        shown = target.copy()
-        label = None
-        if part in (MOVE, EDGE):
-            delta = point - self.press
-            if part == MOVE and (event.ctrl or event.oskey):
-                _PIVOTS[target.key] = target.pivot + delta
-                shown.pivot = target.pivot + delta
-                _ACTIVE.update(target=shown)
-                return
-            matrix = Matrix.Translation(delta)
-            label = self._distance_label(delta)
-        elif CORNER <= part < ROTATE:
-            matrix, label = self._scale_matrix(part, point, event)
+        ctrl = event.ctrl or event.oskey
+        guides = None
+        if part == PIVOT:
+            label, guides = self._pivot(point, mouse, ctrl)
+        elif part == EDGE:
+            label = self._move(point)
+        elif CORNER <= part < SIDE:
+            label = self._perspective(part, point) if ctrl else self._scale(part, point, event)
+        elif SIDE <= part < ROTATE:
+            label = self._shear(part, point) if ctrl else self._scale(part, point, event)
         elif part == ROTATE:
-            matrix, label = self._rotate_matrix(point, event)
-        elif part >= KNOT:
-            self._knot_edit(part, point, event)
-            _ACTIVE.update(target=read_target(context, self.region, self.rv3d) or shown)
-            return
+            label = self._rotate(point, event, ctrl)
+        elif part == SPIN:
+            label = self._spin(point, event, ctrl)
         else:
             label = self._shape_edit(part, point, mouse, event)
-            _ACTIVE.update(target=read_target(context, self.region, self.rv3d) or shown, label=label)
-            context.area.header_text_set(label[1] if label else None)
-            return
-        # Move, scale or rotate: the box follows the matrix.
-        linear = matrix.to_3x3()
-        shown.origin = matrix @ target.origin
-        x_axis, y_axis = linear @ target.x_axis, linear @ target.y_axis
-        sx, sy = x_axis.length, y_axis.length
-        if sx > 1.0e-12 and sy > 1.0e-12:
-            shown.x_axis, shown.y_axis = x_axis / sx, y_axis / sy
-            x0, x1, y0, y1 = target.box
-            shown.box = tuple(sorted((x0 * sx, x1 * sx))) + tuple(sorted((y0 * sy, y1 * sy)))
-            if linear.determinant() < 0.0:
-                # A mirror: keep the frame right handed for the box.
-                pass
-        shown.first = matrix @ target.first
-        shown.pivot = target.pivot if (CORNER <= part < ROTATE and event.alt) or part == ROTATE else matrix @ target.pivot
-        if target.key in _PIVOTS:
-            _PIVOTS[target.key] = shown.pivot
-        if target.parametric:
-            params = dict(self.params)
-            params["rx"] *= sx
-            params["ry"] *= sy
-            center = matrix @ target.shape["center"]
-            self._rebuild(center, shown.x_axis, shown.y_axis, params)
-        else:
-            self._write_points(matrix)
-        if target.bezier is not None:
-            shown.bezier = [tuple(matrix @ p for p in knot) for knot in target.bezier]
-        _ACTIVE.update(target=shown, label=(mouse, label) if label else None)
+        shown = read_target(context, self.region, self.rv3d) or self.target
+        _ACTIVE.update(target=shown, label=(mouse, label) if label else None, guides=guides)
         context.area.header_text_set(label)
 
-    def _distance_label(self, delta):
-        return "%.3f, %.3f" % (delta.dot(self.target.x_axis), delta.dot(self.target.y_axis))
+    def _local(self, point):
+        return h_apply(self.editor.h0.inverted_safe(), self.target.plane.to2d(point))
 
-    def _scale_matrix(self, part, point, event):
-        target = self.target
-        x0, x1, y0, y1 = target.box
+    def _pivot(self, point, mouse, ctrl):
+        """Move the pivot only; it snaps to the box (Ctrl: free)."""
+        frame = self.frame
+        snapped = -1
+        if not ctrl:
+            best = _SNAP_PX
+            for n, screen in enumerate(frame["s_targets"]):
+                if screen is None:
+                    continue
+                distance = (mouse - screen).length
+                if distance <= best:
+                    best, snapped = distance, n
+        pivot = frame["targets"][snapped] if snapped >= 0 else point
+        plane = self.target.plane
+        _STATE["pivot"] = plane.to3d(plane.to2d(pivot), plane.height(self.editor.pivot0))
+        s = frame["s_targets"]
+        lines = [(s[a], s[b]) for a, b in ((3, 5), (1, 7), (0, 8), (2, 6)) if s[a] is not None and s[b] is not None]
+        return None, (lines, s, snapped)
+
+    def _move(self, point):
+        plane = self.target.plane
+        delta = plane.to2d(point) - plane.to2d(self.press)
+        self.editor.commit(_translation2(delta), totals=_totals_plus(self.editor.totals0, location=delta))
+        return "%.3f, %.3f" % (delta.x, delta.y)
+
+    def _scale(self, part, point, event):
+        editor = self.editor
+        x0, x1, y0, y1 = self.frame["box"]
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
         if part < SIDE:
             n = part - CORNER
-            grab = corners[n]
-            anchor = corners[(n + 2) % 4]
+            grab, anchor = corners[n], corners[(n + 2) % 4]
             axes = (True, True)
         else:
             n = part - SIDE
@@ -819,87 +1326,133 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
                             ((middle_x, y0), (middle_x, y1)), ((middle_x, y1), (middle_x, y0)))[n]
             axes = (n < 2, n >= 2)
         if event.alt:
-            anchor = target.local(target.pivot)
-        press = target.local(self.press)
-        now = target.local(point)
-        # The point grabbed follows the mouse, without a jump at the press.
-        grab = (grab[0] + now[0] - press[0], grab[1] + now[1] - press[1])
-        original = corners[part - CORNER] if part < SIDE else (((x0, (y0 + y1) / 2.0), (x1, (y0 + y1) / 2.0), ((x0 + x1) / 2.0, y0), ((x0 + x1) / 2.0, y1))[part - SIDE])
+            anchor = tuple(self._local(editor.pivot0))
+        press, now = self._local(self.press), self._local(point)
+        moved = (grab[0] + now[0] - press[0], grab[1] + now[1] - press[1])
         scale = [1.0, 1.0]
         for axis in (0, 1):
             if axes[axis]:
-                span = original[axis] - anchor[axis]
+                span = grab[axis] - anchor[axis]
                 if abs(span) > 1.0e-9:
-                    scale[axis] = (grab[axis] - anchor[axis]) / span
+                    scale[axis] = (moved[axis] - anchor[axis]) / span
         if event.shift:
-            if axes == (True, True):
-                uniform = max(scale, key=abs)
-            else:
-                uniform = scale[0] if axes[0] else scale[1]
+            uniform = max(scale, key=abs) if axes == (True, True) else (scale[0] if axes[0] else scale[1])
             scale = [uniform, uniform]
         for axis in (0, 1):
             if abs(scale[axis]) < 1.0e-4:
                 scale[axis] = math.copysign(1.0e-4, scale[axis] or 1.0)
-        if target.parametric and target.shape["kind"] in (shapes.ARC, shapes.ARROW, shapes.LINE):
-            uniform = scale[0] if axes[0] else scale[1]
-            scale = [uniform, uniform]
-        basis = Matrix((target.x_axis, target.y_axis, target.normal)).transposed()
-        linear = basis @ Matrix.Diagonal((scale[0], scale[1], 1.0)) @ basis.transposed()
-        anchor_world = target.world(*anchor)
-        matrix = Matrix.Translation(anchor_world) @ linear.to_4x4() @ Matrix.Translation(-anchor_world)
-        return matrix, "%.0f%% x %.0f%%" % (scale[0] * 100.0, scale[1] * 100.0)
+        local = _about(anchor, Matrix(((scale[0], 0.0, 0.0), (0.0, scale[1], 0.0), (0.0, 0.0, 1.0))))
+        h = editor.h0 @ local
+        editor.commit(h @ editor.h0.inverted_safe(), h=h, totals=_totals_plus(editor.totals0, scale=scale))
+        return "%.0f%% x %.0f%%" % (scale[0] * 100.0, scale[1] * 100.0)
 
-    def _rotate_matrix(self, point, event):
-        target = self.target
-        pivot = target.pivot
-        a = target.local(self.press)
-        b = target.local(point)
-        p = target.local(pivot)
-        angle = math.atan2(b[1] - p[1], b[0] - p[0]) - math.atan2(a[1] - p[1], a[0] - p[0])
+    def _shear(self, part, point):
+        """Ctrl on a side: slide it along itself; the opposite side stays."""
+        editor = self.editor
+        x0, x1, y0, y1 = self.frame["box"]
+        n = part - SIDE
+        press, now = self._local(self.press), self._local(point)
+        if n < 2:
+            # Left or right side: slides along y.
+            side, other = (x0, x1) if n == 0 else (x1, x0)
+            span = side - other
+            k = (now[1] - press[1]) / span if abs(span) > 1.0e-9 else 0.0
+            local = Matrix(((1.0, 0.0, 0.0), (k, 1.0, -k * other), (0.0, 0.0, 1.0)))
+        else:
+            side, other = (y0, y1) if n == 2 else (y1, y0)
+            span = side - other
+            k = (now[0] - press[0]) / span if abs(span) > 1.0e-9 else 0.0
+            local = Matrix(((1.0, k, -k * other), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+        h = editor.h0 @ local
+        editor.commit(h @ editor.h0.inverted_safe(), h=h)
+        return "%s: %.0f°" % (bpy.app.translations.pgettext_iface("Slant"), math.degrees(math.atan(k)))
+
+    def _perspective(self, part, point):
+        """Ctrl on a corner: only that corner moves, the others stay."""
+        editor = self.editor
+        plane = self.target.plane
+        local = self.frame["local"]
+        quad = [h_apply(editor.h0, q) for q in local]
+        n = part - CORNER
+        quad[n] = quad[n] + (plane.to2d(point) - plane.to2d(self.press))
+        h = h_from_points(local, quad)
+        if h is None:
+            return None
+        editor.commit(h @ editor.h0.inverted_safe(), h=h)
+        return bpy.app.translations.pgettext_iface("Perspective")
+
+    def _angle(self, point, event, ctrl):
+        plane = self.target.plane
+        p = plane.to2d(self.editor.pivot0)
+        a = plane.to2d(self.press) - p
+        b = plane.to2d(point) - p
+        angle = math.atan2(b.y, b.x) - math.atan2(a.y, a.x)
         angle = (angle + math.pi) % (2.0 * math.pi) - math.pi
-        if event.ctrl or event.oskey:
+        if ctrl:
             step = math.radians(15.0)
             angle = round(angle / step) * step
-        if event.shift:
+        elif event.shift:
             angle = round(angle / math.radians(1.0)) * math.radians(1.0)
-        rotation = Matrix.Rotation(angle, 4, target.normal)
-        matrix = Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot)
-        return matrix, "%.1f°" % math.degrees(angle)
+        return angle, p
+
+    def _rotate(self, point, event, ctrl):
+        """The box and the selection turn around the pivot."""
+        editor = self.editor
+        angle, p = self._angle(point, event, ctrl)
+        _STATE["angle"] = editor.angle0 + angle
+        editor.commit(_about(p, _rotation2(angle)), totals=_totals_plus(editor.totals0, rotation=angle))
+        return "%.1f°" % math.degrees(angle)
+
+    def _spin(self, point, event, ctrl):
+        """Only the box turns: it stays around the selection."""
+        editor = self.editor
+        angle, _p = self._angle(point, event, ctrl)
+        base = _gizmo_angle(editor.h0, editor.box0)
+        h, box = _fit(self.target, base + angle)
+        _STATE.update(h=h, box=box, angle=base + angle)
+        return "%.1f°" % math.degrees(angle)
 
     def _shape_edit(self, part, point, mouse, event):
         """Handles of the shape's own settings: rebuild with new settings."""
         target = self.target
+        editor = self.editor
         if not target.parametric:
             return None
         shape = target.shape
         kind = shape["kind"]
-        params = dict(self.params)
+        params = dict(editor.params)
         center = shape["center"]
-        x_axis, y_axis = target.x_axis, target.y_axis
-        local = target.local(point)
-        rx, ry = params["rx"], params["ry"]
+        x_axis, y_axis = shape["x_axis"], shape["y_axis"]
+        offset = point - center
+        local = (offset.dot(x_axis), offset.dot(y_axis))
+        rx = params["rx"]
         label = None
         if part == COUNT:
-            steps = round((mouse - self.mouse).dot(self._screen_up()) / _COUNT_STEP_PX)
-            params["sides"] = max(3, min(64, int(self.params.get("sides", 3)) + steps))
+            screen_center = self._screen(center)
+            if screen_center is None:
+                return None
+            a, b = self.mouse - screen_center, mouse - screen_center
+            if a.length < 1.0e-6 or b.length < 1.0e-6:
+                return None
+            turned = math.atan2(b.y, b.x) - math.atan2(a.y, a.x)
+            turned = (turned + math.pi) % (2.0 * math.pi) - math.pi
+            # Clockwise on screen adds sides or points.
+            steps = int(round(-turned / _COUNT_STEP))
+            params["sides"] = max(3, min(64, int(editor.params.get("sides", 3)) + steps))
             label = "%s: %d" % (bpy.app.translations.pgettext_iface("Points" if kind == shapes.STAR else "Sides"), params["sides"])
         elif part == INNER:
             points = params.get("sides", 5)
-            k = min(range(1, 2 * points, 2), key=lambda k: abs(((math.pi / 2.0 - math.pi * k / points) + math.pi / 2.0 + math.pi) % (2.0 * math.pi) - math.pi))
-            angle = math.pi / 2.0 - math.pi * k / points
-            unit = (local[0] / max(rx, 1.0e-9), local[1] / max(ry, 1.0e-9))
+            angle = math.pi / 2.0 - math.pi / points
+            unit = (local[0] / max(rx, 1.0e-9), local[1] / max(params["ry"], 1.0e-9))
             params["inner"] = max(0.05, min(1.0, unit[0] * math.cos(angle) + unit[1] * math.sin(angle)))
             label = "%s: %.2f" % (bpy.app.translations.pgettext_iface("Inner Radius"), params["inner"])
         elif part == ROUND:
-            vertex = _round_corner(target)
-            screen_vertex = self._screen(target.world(*vertex))
-            screen_center = self._screen(target.world(0.0, 0.0))
-            if screen_vertex is None or screen_center is None:
+            handle = _round_handle(target, self._screen)
+            if handle is None:
                 return None
-            inward = screen_center - screen_vertex
-            distance = max(inward.length, 1.0)
-            moved = (mouse - self.mouse).dot(inward.normalized())
-            params["roundness"] = max(0.0, min(1.0, self.params.get("roundness", 0.0) + 1.5 * moved / distance))
+            _v, inward, _margin, span = handle
+            moved = (mouse - self.mouse).dot(inward)
+            params["roundness"] = max(0.0, min(1.0, editor.params.get("roundness", 0.0) + moved / max(span, 1.0)))
             label = "%s: %.2f" % (bpy.app.translations.pgettext_iface("Roundness"), params["roundness"])
         elif part == BULGE:
             sagitta = local[1]
@@ -910,19 +1463,19 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
             params["angle"] = max(math.radians(5.0), min(math.radians(350.0), angle))
             label = "%s: %.0f°" % (bpy.app.translations.pgettext_iface("Angle"), math.degrees(params["angle"]))
         elif part in (END, END + 1):
-            start = target.world(-rx, 0.0)
-            end = target.world(rx, 0.0)
+            start = target.shape_world(-rx, 0.0)
+            end = target.shape_world(rx, 0.0)
             if part == END:
                 start = point
             else:
                 end = point
             if event.ctrl or event.oskey:
-                fixed, moving = (end, start) if part == END else (start, end)
-                screen_fixed, screen_moving = self._screen(fixed), mouse
+                fixed = end if part == END else start
+                screen_fixed = self._screen(fixed)
                 if screen_fixed is not None:
                     from .gp_quick_shape import quick_shape_settings, snap_screen_angle
 
-                    snapped = snap_screen_angle(tuple(screen_fixed), tuple(screen_moving), quick_shape_settings(bpy.context)[2])
+                    snapped = snap_screen_angle(tuple(screen_fixed), tuple(mouse), quick_shape_settings(bpy.context)[2])
                     snapped_point = self._plane_point(Vector(snapped))
                     if snapped_point is not None:
                         if part == END:
@@ -932,62 +1485,19 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
             chord = end - start
             if chord.length < 1.0e-6:
                 return None
-            sign = 1.0 if y_axis.dot(target.normal.cross(x_axis)) >= 0.0 else -1.0
+            normal = target.plane.n
+            sign = 1.0 if y_axis.dot(normal.cross(x_axis)) >= 0.0 else -1.0
             x_axis = chord.normalized()
-            y_axis = target.normal.cross(x_axis) * sign
+            y_axis = normal.cross(x_axis) * sign
             params["rx"] = params["ry"] = chord.length / 2.0
             center = (start + end) / 2.0
             label = "%s: %.3f" % (bpy.app.translations.pgettext_iface("Length"), chord.length)
         else:
             return None
-        self._rebuild(center, x_axis, y_axis, params)
-        return (mouse, label) if label else None
-
-    def _screen_up(self):
-        target = self.target
-        a = self._screen(target.world(0.0, 0.0))
-        b = self._screen(target.world(0.0, 1.0))
-        if a is None or b is None or (b - a).length < 1.0e-9:
-            return Vector((0.0, 1.0))
-        return (b - a).normalized()
-
-    def _knot_edit(self, part, point, event):
-        target = self.target
-        index = target.strokes[0]
-        drawing = target.drawing
-        attributes = drawing.attributes
-        first, _last = _curve_point_range(drawing, index)
-        knot, which = divmod(part - KNOT, 3)
-        original = self.points[index]
-        if knot >= len(original["position"]):
-            return
-        to_layer = target.to_layer
-        delta_world = point - self.press
-        delta = to_layer.to_3x3() @ delta_world
-        i = first + knot
-        if which == 1:
-            for name in ("position", "handle_left", "handle_right"):
-                attributes[name].data[i].vector = original[name][knot] + delta
-        else:
-            name, other = ("handle_left", "handle_right") if which == 0 else ("handle_right", "handle_left")
-            moved = original[name][knot] + delta
-            attributes[name].data[i].vector = moved
-            center = original["position"][knot]
-            types = (attributes["handle_type_left"].data[i].value, attributes["handle_type_right"].data[i].value)
-            if types[0] in (1, 3) or types[1] in (1, 3):
-                # Aligned (or automatic) handles stay aligned, unless Shift.
-                if event.shift:
-                    attributes["handle_type_left"].data[i].value = 0
-                    attributes["handle_type_right"].data[i].value = 0
-                    attributes[other].data[i].vector = original[other][knot]
-                else:
-                    attributes["handle_type_left"].data[i].value = 3
-                    attributes["handle_type_right"].data[i].value = 3
-                    direction = center - moved
-                    length = (original[other][knot] - center).length
-                    if direction.length > 1.0e-9:
-                        attributes[other].data[i].vector = center + direction.normalized() * length
-        drawing.tag_positions_changed()
+        editor.rebuild(center, x_axis, y_axis, params)
+        # The box follows the shape's new outline; the pivot stays.
+        _STATE["refit"] = True
+        return label
 
 
 def _select_stroke(drawing, index):
@@ -1012,7 +1522,89 @@ def _restyle(drawing, index, style):
             attributes["vertex_color"].data[i].color = style["color"]
 
 
-# -- header toggle -------------------------------------------------------------
+# -- header: toggle, reset and the gizmo's transform -------------------------------
+
+_HEADER = {"updating": False, "reset_pending": False}
+
+
+def _sync_header():
+    """Show the gizmo's totals in the header fields."""
+    settings = shapes.tool_settings(bpy.context)
+    if settings is None:
+        return
+    totals = _STATE.get("totals") or _zero_totals()
+    _HEADER["updating"] = True
+    try:
+        settings.gizmo_location = tuple(totals["location"])
+        settings.gizmo_rotation = totals["rotation"]
+        settings.gizmo_scale = tuple(totals["scale"])
+    except FBP_DATA_ERRORS:
+        pass
+    finally:
+        _HEADER["updating"] = False
+
+
+def _schedule_header_sync():
+    """Show the gizmo's totals in the header (zero for a new selection) from
+    a timer: drawing code cannot change data."""
+    if _HEADER["reset_pending"]:
+        return
+    _HEADER["reset_pending"] = True
+
+    def reset():
+        _HEADER["reset_pending"] = False
+        try:
+            _sync_header()
+        except FBP_DATA_ERRORS:
+            pass
+        return None
+
+    try:
+        bpy.app.timers.register(reset, first_interval=0.0)
+    except (ValueError, RuntimeError):
+        _HEADER["reset_pending"] = False
+
+
+def _view3d_window(context):
+    area = context.area
+    if area is None or area.type != "VIEW_3D":
+        return None, None
+    for region in area.regions:
+        if region.type == "WINDOW":
+            return region, area.spaces.active.region_3d
+    return None, None
+
+
+def header_value_changed(context, which):
+    """A field of the header was edited: move, turn or scale the selection
+    around the pivot by the difference."""
+    if _HEADER["updating"] or not _STATE.get("key"):
+        return
+    region, rv3d = _view3d_window(context)
+    target = read_target(context, region, rv3d)
+    if target is None or target.key != _STATE.get("key"):
+        return
+    settings = shapes.tool_settings(context)
+    editor = Editor(target)
+    totals = editor.totals0
+    plane = target.plane
+    pivot = plane.to2d(editor.pivot0)
+    if which == "location":
+        wanted = Vector(tuple(settings.gizmo_location))
+        editor.commit(_translation2(wanted - totals["location"]), totals=dict(_totals_plus(totals), location=wanted))
+    elif which == "rotation":
+        angle = settings.gizmo_rotation - totals["rotation"]
+        _STATE["angle"] = editor.angle0 + angle
+        editor.commit(_about(pivot, _rotation2(angle)), totals=_totals_plus(totals, rotation=angle))
+    elif which == "scale":
+        wanted = list(settings.gizmo_scale)
+        ratio = [wanted[i] / totals["scale"][i] if abs(totals["scale"][i]) > 1.0e-9 else 1.0 for i in (0, 1)]
+        anchor = h_apply(editor.h0.inverted_safe(), pivot)
+        local = _about(anchor, Matrix(((ratio[0], 0.0, 0.0), (0.0, ratio[1], 0.0), (0.0, 0.0, 1.0))))
+        h = editor.h0 @ local
+        editor.commit(h @ editor.h0.inverted_safe(), h=h, totals=dict(_totals_plus(totals), scale=wanted))
+    if context.area is not None:
+        context.area.tag_redraw()
 
 
 class FBP_OT_GPShapeGizmoReset(Operator):
@@ -1027,11 +1619,8 @@ class FBP_OT_GPShapeGizmoReset(Operator):
         return gizmo_enabled(context)
 
     def execute(self, context):
-        target = read_target(context, context.region, context.region_data)
-        if target is not None:
-            _PIVOTS.pop(target.key, None)
-        else:
-            _PIVOTS.clear()
+        reset_state()
+        _sync_header()
         if context.area is not None:
             context.area.tag_redraw()
         return {"FINISHED"}
@@ -1039,18 +1628,31 @@ class FBP_OT_GPShapeGizmoReset(Operator):
 
 def draw_gizmo_toggle(self, context):
     """At the left of the Tool Header of the Select tools in Draw mode: the
-    Shape Gizmo toggle and its reset."""
+    Shape Gizmo toggle, its reset and the gizmo's transform."""
     if context.mode != "PAINT_GREASE_PENCIL" or _active_tool_id(context) not in SELECT_TOOLS:
         return
     settings = shapes.tool_settings(context)
     if settings is None:
         return
-    row = self.layout.row(align=True)
+    layout = self.layout
+    row = layout.row(align=True)
     row.prop(settings, "show_gizmo", text="Shape Gizmo", icon="GIZMO", toggle=True)
     sub = row.row(align=True)
     sub.enabled = bool(settings.show_gizmo)
     sub.operator(FBP_OT_GPShapeGizmoReset.bl_idname, text="", icon="LOOP_BACK")
-    self.layout.separator()
+    if settings.show_gizmo and _STATE.get("key"):
+        row = layout.row(align=True)
+        row.label(text="", icon="CON_LOCLIKE")
+        row.prop(settings, "gizmo_location", text="")
+        row = layout.row(align=True)
+        row.label(text="", icon="CON_ROTLIKE")
+        sub = row.row(align=True)
+        sub.ui_units_x = 3.5
+        sub.prop(settings, "gizmo_rotation", text="")
+        row = layout.row(align=True)
+        row.label(text="", icon="CON_SIZELIKE")
+        row.prop(settings, "gizmo_scale", text="")
+    layout.separator()
 
 
 CLASSES = (FBP_OT_GPShapeGizmoEdit, FBP_OT_GPShapeGizmoReset, FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox)
@@ -1071,5 +1673,6 @@ def unregister():
         except (ValueError, RuntimeError):
             pass
     _ACTIVE.clear()
-    _PIVOTS.clear()
+    _stop_drawing()
+    _STATE.clear()
     unregister_classes(CLASSES)
