@@ -8,6 +8,13 @@ All notable public changes to Frame By Plane are documented here.
 
 - Version 9.0.0 (was prepared as 8.6.0) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. The splash artwork is not updated yet and still shows the 8.x artwork.
 
+### Blender 5.3 compatibility
+
+- **Compositor Effects stack.** Blender 5.3 moves the scene compositor into a stack of Compositor Effects and deprecates the old single node group of the scene. Compositor Layers now read and write the node group of the active effect, so Blender 5.3 no longer prints deprecation warnings for it, and Blender 5.2 keeps the old path.
+- **Project Doctor checks the compositor again.** The check for Frame By Plane compositor group nodes that lost their node group read a scene property that Blender 5.0 removed, so it never ran. It now looks at the compositor in use.
+- Materials and Projector lights no longer set the deprecated `use_nodes` flag when they already have nodes (always the case since Blender 5.0).
+- Interface texts say "9 LTS" instead of "8 LTS".
+
 ### Link Timelines
 
 - **Every timeline lines up, frame by frame.** A link button at the right of the header of every Timeline, Dope Sheet, Graph Editor, NLA and Sequencer, on by default. The editor you scroll, zoom or resize leads and the others follow with the same zoom and each frame at the same horizontal position on the screen, so the playhead and the Start/End frames sit on one vertical line across all of them. Unlike Blender's Sync Visible Range they stay aligned when one editor has a wider channel list or an open sidebar: opening the N panel moves nothing, resizing the channel list moves the others with it. Editors side by side or in another window get the same visible range. While the link is on, Sync Visible Range is switched off on those editors so the two do not fight. When the Sequencer shows another scene and the scene of the Timeline is used there as a scene clip, the Timeline (and Dope Sheet, Graph, NLA) lines up under that clip, follows it when the clip is moved and picks the active clip when there are several; Scene Time sync is turned on so the playheads follow each other.

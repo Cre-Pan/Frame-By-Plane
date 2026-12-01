@@ -12,6 +12,7 @@ from bpy.types import Operator, PropertyGroup, UIList
 
 from .runtime import (
     FBP_DATA_ERRORS,
+    fbp_scene_compositor_tree,
     fbp_registration_busy,
     fbp_registration_state,
 )
@@ -472,7 +473,7 @@ def scan_project_health(scene, *, repair=False):
             _issue(
                 "WARNING",
                 "PREVIEW_FEATURE",
-                f"Preview limitation (not an LTS error): {definition['label']} is enabled outside the Frame By Plane 8 LTS core scope",
+                f"Preview limitation (not an LTS error): {definition['label']} is enabled outside the Frame By Plane 9 LTS core scope",
                 repair_hint=str(definition.get("disable_hint", "") or "Disable the preview feature for an LTS-only project"),
             ),
             seen,
@@ -1210,10 +1211,16 @@ def scan_project_health(scene, *, repair=False):
 
     # Validate only FBP-owned compositor references. User nodes are never
     # interpreted as broken merely because their topology is custom.
+    # Blender 5.x removed ``Scene.node_tree``; FBP group nodes carry the
+    # ``fbp_owned`` tag (``fbp_compositor_group`` is the pre-5.0 marker).
     try:
-        tree = getattr(scene, "node_tree", None)
-        if bool(getattr(scene, "use_nodes", False)) and tree is not None:
-            fbp_groups = [node for node in tree.nodes if bool(node.get("fbp_compositor_group", False))]
+        tree = fbp_scene_compositor_tree(scene)
+        if tree is not None:
+            fbp_groups = [
+                node for node in tree.nodes
+                if getattr(node, "bl_idname", "") == "CompositorNodeGroup"
+                and bool(node.get("fbp_owned", False) or node.get("fbp_compositor_group", False))
+            ]
             for node in fbp_groups:
                 if getattr(node, "node_tree", None) is None:
                     stats["invalid_compositor_refs"] += 1

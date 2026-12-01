@@ -22,7 +22,7 @@ from bpy.props import (
 from bpy.types import NodeTree, Operator, Panel, PropertyGroup, UIList
 
 from .ui_list_state import invoke_with_selection_modifiers
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_warn, fbp_scene_compositor_tree, fbp_set_scene_compositor_tree
 from .feature_scope import fbp_feature_enabled
 from .registration import register_classes, unregister_classes, unregister_type_properties
 from .shortcut_runtime import (
@@ -1445,7 +1445,7 @@ def _tag_node(node, role, persistent_id=""):
 
 def _owned_tree(scene):
     token = _scene_id(scene)
-    current = scene.compositing_node_group
+    current = fbp_scene_compositor_tree(scene)
     if (
         current is not None
         and bool(current.get(FBP_COMPOSITOR_TREE_TAG, False))
@@ -1518,7 +1518,7 @@ def fbp_ensure_native_render_output(scene, tree=None):
     """
     if scene is None:
         return None
-    tree = tree or getattr(scene, "compositing_node_group", None)
+    tree = tree or fbp_scene_compositor_tree(scene)
     if tree is None or getattr(tree, "bl_idname", "") != "CompositorNodeTree":
         return None
     try:
@@ -2659,7 +2659,7 @@ def _remove_default_stack_stage(scene, tree):
 
 def _build_compact_node_tree(scene, context=None, native_group=False, activate_compositor=False):
     """Build the compact Layers → Effects / Masks → Export compositor."""
-    current = scene.compositing_node_group
+    current = fbp_scene_compositor_tree(scene)
     tree = _owned_tree(scene)
     if current is not tree and not bool(getattr(scene, "fbp_compositor_enabled", False)):
         scene.fbp_compositor_previous_group = current
@@ -2771,15 +2771,15 @@ def _build_compact_node_tree(scene, context=None, native_group=False, activate_c
         # The Compositor editor shows the scene's compositor. Until the FBP
         # tree is that compositor the editor has nothing to edit, and the
         # native group operators refuse to run.
-        previous_root = scene.compositing_node_group
+        previous_root = fbp_scene_compositor_tree(scene)
         if previous_root is not tree:
-            scene.compositing_node_group = tree
+            fbp_set_scene_compositor_tree(scene, tree)
         group, native_ok, native_error = _native_ctrl_g_roundtrip(
             context, scene, tree, group
         )
         if not native_ok or group is None:
             if previous_root is not tree:
-                scene.compositing_node_group = previous_root
+                fbp_set_scene_compositor_tree(scene, previous_root)
             raise RuntimeError(
                 native_error or f"Could not create FBP Layers with Blender's native {primary_shortcut_label('G')} operator"
             )
@@ -2799,7 +2799,7 @@ def _build_compact_node_tree(scene, context=None, native_group=False, activate_c
     _sync_layers_package_socket_visibility(scene, group)
     render = getattr(scene, "render", None)
     use_compositing_before = bool(getattr(render, "use_compositing", False)) if render is not None else False
-    scene.compositing_node_group = tree
+    fbp_set_scene_compositor_tree(scene, tree)
     # A graph kept by Compositor Off needed a fake user to survive saving;
     # once attached again the scene owns it.
     for kept in (tree, effects.node_tree):
@@ -2920,9 +2920,9 @@ def fbp_restore_compositor(scene, remove_generated=True, keep_node_trees=False):
     """
     if scene is None:
         return
-    current = scene.compositing_node_group
+    current = fbp_scene_compositor_tree(scene)
     previous = scene.fbp_compositor_previous_group
-    scene.compositing_node_group = previous
+    fbp_set_scene_compositor_tree(scene, previous)
     scene.render.use_compositing = bool(scene.fbp_compositor_previous_use_compositing)
     scene.render.film_transparent = bool(
         scene.fbp_compositor_previous_film_transparent
@@ -3251,7 +3251,7 @@ def _apply_render_compositor_opt_in(scene, *, managed_activation=False):
     ):
         return False
     if not managed_activation:
-        tree = getattr(scene, "compositing_node_group", None)
+        tree = fbp_scene_compositor_tree(scene)
         try:
             if (
                 tree is None
@@ -3471,7 +3471,7 @@ def _update_compositor_opacity(owner, context):
     value = float(owner.opacity if owner.enabled else 0.0)
     if factor.is_linked:
         identifier = factor.links[0].from_socket.identifier
-        root = scene.compositing_node_group
+        root = fbp_scene_compositor_tree(scene)
         for group in root.nodes if root else ():
             if getattr(group, "node_tree", None) is source:
                 socket = next((item for item in group.inputs if item.identifier == identifier), None)
@@ -3730,7 +3730,7 @@ def _update_compositor_output_exposure(owner, context):
     if scene is None:
         return
     try:
-        tree = getattr(scene, "compositing_node_group", None)
+        tree = fbp_scene_compositor_tree(scene)
         node = next(
             (
                 item for item in getattr(tree, "nodes", ())

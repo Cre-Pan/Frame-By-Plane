@@ -585,7 +585,7 @@ def _material_has_image(obj: bpy.types.Object) -> bool:
     for material_obj in _material_objects(obj):
         for slot in getattr(material_obj, "material_slots", ()):
             mat = getattr(slot, "material", None)
-            if not mat or not mat.use_nodes or not mat.node_tree:
+            if not mat or not mat.node_tree:
                 continue
             for node in mat.node_tree.nodes:
                 if node.type == "TEX_IMAGE" and getattr(node, "image", None) is not None:
@@ -602,7 +602,7 @@ def _material_has_gradient(obj: bpy.types.Object) -> bool:
     for material_obj in _material_objects(obj):
         for slot in getattr(material_obj, "material_slots", ()):
             mat = getattr(slot, "material", None)
-            if not mat or not mat.use_nodes or not mat.node_tree:
+            if not mat or not mat.node_tree:
                 continue
             for node in mat.node_tree.nodes:
                 label = f"{node.name} {node.label}".lower()
@@ -661,7 +661,7 @@ def _material_signature(obj: bpy.types.Object) -> tuple[Any, ...]:
             if not mat:
                 continue
             output.append(("diffuse", tuple(round(float(v), 5) for v in mat.diffuse_color)))
-            if not mat.use_nodes or not mat.node_tree:
+            if not mat.node_tree:
                 continue
             for node in mat.node_tree.nodes:
                 node_sig: list[Any] = [node.type, node.name]

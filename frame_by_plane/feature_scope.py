@@ -7,6 +7,7 @@ cannot accidentally remain visible or executable after its toggle is disabled.
 from __future__ import annotations
 
 from .generic_mesh_metadata import mesh_modifier_metadata
+from .runtime import fbp_scene_compositor_tree
 
 from .support_policy import (
     FBP_FEATURE_DEFINITIONS,
@@ -98,7 +99,7 @@ def fbp_preview_feature_usage(scene=None):
         if compositor_enabled:
             evidence["compositor_layers"].append("managed compositor contract enabled")
         try:
-            compositor_tree = getattr(scene, "compositing_node_group", None)
+            compositor_tree = fbp_scene_compositor_tree(scene)
             if compositor_tree and bool(
                 compositor_tree.get("fbp_compositor_owned", False)
                 or compositor_tree.get("fbp_compositor_scene_id", "")
@@ -172,7 +173,7 @@ def fbp_preview_diagnostics_text(scene=None):
         f"Feature scope schema: {FBP_FEATURE_SCOPE_SCHEMA}",
         f"Enabled Preview features: {enabled}/{len(records)}",
         f"Preview features with stored data: {used}/{len(records)}",
-        "Policy: Preview data remains readable but is outside the Frame By Plane 8 LTS stability promise.",
+        "Policy: Preview data remains readable but is outside the Frame By Plane 9 LTS stability promise.",
         "",
     ]
     for record in records:
