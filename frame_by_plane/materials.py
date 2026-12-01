@@ -10,6 +10,7 @@ from .color_names import color_plane_name_from_color
 # SECTION 00B - Shared runtime helpers #
 from .runtime import (
     FBP_DATA_ERRORS,
+    fbp_ensure_node_tree,
     FBP_DATA_IO_ERRORS,
     fbp_warn, fbp_set_rna_property_silent, fbp_obj_runtime_key,
     fbp_find_id_by_runtime_key, fbp_find_action_fcurve,
@@ -723,8 +724,7 @@ def create_fbp_color_material(name, color=(1.0, 1.0, 1.0, 1.0), use_emission=Tru
 
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name=name)
     try:
-        if not bool(getattr(mat, "use_nodes", False)):
-            mat.use_nodes = True
+        fbp_ensure_node_tree(mat)
     except FBP_DATA_IO_ERRORS:
         pass
     try:

@@ -1242,10 +1242,73 @@ def fbp_action_fcurves(id_block):
     except (AttributeError, ReferenceError, RuntimeError):
         return None
 
+def fbp_ensure_node_tree(id_block):
+    """Return the shader node tree of a Material, Light or World.
+
+    Since Blender 5.0 these always carry a node tree and ``use_nodes`` is
+    deprecated (removal planned for 6.0). Touch the flag only when no tree
+    exists, which keeps older data working without deprecation warnings.
+    """
+    tree = getattr(id_block, "node_tree", None)
+    if tree is None:
+        id_block.use_nodes = True
+        tree = getattr(id_block, "node_tree", None)
+    return tree
+
+
+def fbp_scene_compositor_tree(scene):
+    """Return the scene's compositor node tree.
+
+    Blender 5.3 moved the scene compositor into a stack of Compositor Effects
+    and deprecated ``Scene.compositing_node_group`` (removal planned for 6.0),
+    which now proxies the active effect's node group. Read the active effect
+    directly when the stack exists and fall back to the 5.2 property.
+    """
+    if scene is None:
+        return None
+    effects = getattr(scene, "compositor_effects", None)
+    if effects is None:
+        return getattr(scene, "compositing_node_group", None)
+    try:
+        active = effects.active
+    except FBP_DATA_ERRORS:
+        return None
+    return getattr(active, "node_group", None) if active is not None else None
+
+
+def fbp_set_scene_compositor_tree(scene, tree):
+    """Assign the scene's compositor node tree (see ``fbp_scene_compositor_tree``).
+
+    Matches the Blender 5.3 proxy: the active Compositor Effect receives the
+    tree and one is created when the stack is empty. Clearing an empty stack
+    is a no-op instead of creating an empty effect.
+    """
+    effects = getattr(scene, "compositor_effects", None)
+    if effects is None:
+        scene.compositing_node_group = tree
+        return
+    active = effects.active
+    if active is None:
+        if tree is None:
+            return
+        active = effects.new("Scene Effect")
+        effects.active = active
+    active.node_group = tree
+
+
 def fbp_find_action_fcurve(id_block, data_path, array_index=None):
     curves = fbp_action_fcurves(id_block)
     if curves is None:
         return None
+    if array_index is not None:
+        # ``find`` is a C-side lookup; the Python loop below stays as the
+        # fallback for collections that do not expose it.
+        finder = getattr(curves, "find", None)
+        if finder is not None:
+            try:
+                return finder(data_path, index=int(array_index))
+            except FBP_DATA_ERRORS:
+                pass
     for curve in curves:
         if curve.data_path != data_path:
             continue

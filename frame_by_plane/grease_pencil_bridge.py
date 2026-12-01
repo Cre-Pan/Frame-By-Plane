@@ -33,6 +33,7 @@ from mathutils import Matrix, Vector
 from .ui_list_state import invoke_with_selection_modifiers, transient_get, transient_set
 from .runtime import (
     FBP_DATA_ERRORS,
+    fbp_ensure_node_tree,
     fbp_is_silent_property_update,
     fbp_undo_guard_active,
     fbp_main_data_collection,
@@ -2792,9 +2793,7 @@ def _gp_cycles_proxy_material(canvas, source_material, index, *, fill=False):
     set_value(material, "diffuse_color", (color[0], color[1], color[2], alpha))
     set_value(material, "surface_render_method", "DITHERED")
     set_value(material, "alpha_threshold", 0.003)
-    if not bool(getattr(material, "use_nodes", False)):
-        material.use_nodes = True
-    tree = getattr(material, "node_tree", None)
+    tree = fbp_ensure_node_tree(material)
     if tree is None:
         raise RuntimeError(f"Could not create Cycles GP material nodes: {name}")
 

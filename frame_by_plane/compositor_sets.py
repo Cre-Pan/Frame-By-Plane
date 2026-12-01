@@ -30,7 +30,7 @@ from .compositor_contracts import (
 )
 from .ui_list_state import invoke_with_selection_modifiers
 from .shortcut_runtime import primary_shortcut_label
-from .runtime import FBP_DATA_ERRORS, FBP_DATA_IO_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, FBP_DATA_IO_ERRORS, fbp_warn, fbp_scene_compositor_tree, fbp_set_scene_compositor_tree
 from .feature_scope import fbp_feature_enabled
 from .layers import fbp_set_ui_units_x
 from .registration import (
@@ -367,7 +367,7 @@ def _scene_for_compositor_node(node):
     ]
     for scene in candidates:
         try:
-            if _tree_contains_compositor_tree(getattr(scene, 'compositing_node_group', None), tree):
+            if _tree_contains_compositor_tree(fbp_scene_compositor_tree(scene), tree):
                 return scene
         except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
             continue
@@ -458,7 +458,7 @@ def _controller_update_locator(scene, node, role):
 
 def _node_tree_from_locator(scene, tree_name, tree_pointer):
     candidates = []
-    root = getattr(scene, 'compositing_node_group', None) if scene is not None else None
+    root = fbp_scene_compositor_tree(scene) if scene is not None else None
     if root is not None:
         candidates.append(root)
     try:
@@ -692,7 +692,7 @@ def _flush_node_property_updates():
         if (
             scene is None
             or not hasattr(scene, "fbp_layer_sets")
-            or getattr(scene, "compositing_node_group", None) is None
+            or fbp_scene_compositor_tree(scene) is None
         ):
             # Deferred edits only update an existing graph; creating one is
             # left to the explicit compositor operators.
@@ -1119,13 +1119,13 @@ def _find(collection, attr, value):
 
 
 def _root_tree(scene):
-    tree = scene.compositing_node_group
+    tree = fbp_scene_compositor_tree(scene)
     if tree is None:
         tree = bpy.data.node_groups.new(f"FBP Composite - {_clean(scene.name)}", "CompositorNodeTree")
         tree.interface.new_socket(name="Image", in_out='OUTPUT', socket_type='NodeSocketColor')
         render = getattr(scene, "render", None)
         use_compositing_before = bool(getattr(render, "use_compositing", False)) if render is not None else False
-        scene.compositing_node_group = tree
+        fbp_set_scene_compositor_tree(scene, tree)
         if render is not None:
             render.use_compositing = use_compositing_before
     scene_uuid = str(getattr(scene, "fbp_compositor_scene_id", "") or "")
@@ -1415,7 +1415,7 @@ def _resolve_exclusive_conflicts(scene):
 
 
 def _row_socket_linked(scene, layer_set, row):
-    tree = scene.compositing_node_group
+    tree = fbp_scene_compositor_tree(scene)
     if tree is None or not row.socket_identifier:
         return False
     node = next((item for item in tree.nodes if item.get("fbp_uuid", "") == layer_set.set_uuid), None)
@@ -1479,7 +1479,7 @@ def fbp_source_dependency_usage(scene, source_uuid):
         usage["source"].add(
             f"Source Registry · {record.name}{' (Missing)' if not record.valid else ''}"
         )
-    tree = scene.compositing_node_group
+    tree = fbp_scene_compositor_tree(scene)
     if tree is None:
         return {key: tuple(sorted(value)) for key, value in usage.items()}
     for layer_set in scene.fbp_layer_sets:
@@ -4656,7 +4656,7 @@ def fbp_compositor_artist_graph_snapshot(scene, *, max_nodes=2048, max_links=819
     pathological graph exceeds the bounded snapshot contract.  ``complete`` is
     therefore part of the result rather than silently omitting failed records.
     """
-    tree = getattr(scene, "compositing_node_group", None) if scene is not None else None
+    tree = fbp_scene_compositor_tree(scene) if scene is not None else None
     if tree is None:
         return {"nodes": (), "links": (), "complete": True, "errors": ()}
     errors = []
@@ -4833,7 +4833,7 @@ def fbp_validate_composite(scene):
     if not existing_parent or not os.access(existing_parent, os.W_OK):
         errors.append("Output path is not writable")
 
-    tree = scene.compositing_node_group
+    tree = fbp_scene_compositor_tree(scene)
     set_nodes = [node for node in (tree.nodes if tree else ()) if _node_role_without_idprops(node) == ROLE_SET]
     output_nodes = [node for node in (tree.nodes if tree else ()) if _node_role_without_idprops(node) == ROLE_OUTPUT]
     stack_nodes = [node for node in (tree.nodes if tree else ()) if _node_role_without_idprops(node) == ROLE_STACK]
@@ -5233,12 +5233,12 @@ def _fbp_safe_repair_restore(scene, state):
     if scene is None or not state:
         return False
     backup = state.get("backup")
-    failed_root = getattr(scene, "compositing_node_group", None)
+    failed_root = fbp_scene_compositor_tree(scene)
     if backup is None:
         return False
     render = getattr(scene, "render", None)
     try:
-        scene.compositing_node_group = backup
+        fbp_set_scene_compositor_tree(scene, backup)
         if render is not None:
             render.use_compositing = bool(state.get("use_compositing", False))
         if failed_root is not None and failed_root is not backup and int(getattr(failed_root, "users", 0) or 0) == 0:
@@ -5954,7 +5954,7 @@ def _detach_empty_generated_root(scene):
     F12 then rendered through. An FBP root without a single node holds no
     artist work, so it is unassigned and removed when nothing else uses it.
     """
-    tree = getattr(scene, "compositing_node_group", None)
+    tree = fbp_scene_compositor_tree(scene)
     try:
         if (
             tree is None
@@ -5963,7 +5963,7 @@ def _detach_empty_generated_root(scene):
             or len(tree.nodes)
         ):
             return False
-        scene.compositing_node_group = None
+        fbp_set_scene_compositor_tree(scene, None)
         if tree.users == 0:
             bpy.data.node_groups.remove(tree)
     except (AttributeError, ReferenceError, RuntimeError, TypeError):
@@ -5990,7 +5990,7 @@ def fbp_compositor_sets_load_post(_dummy):
     for scene in bpy.data.scenes:
         _detach_empty_generated_root(scene)
         # Opening a file must never give a scene a compositor it did not have.
-        if getattr(scene, "compositing_node_group", None) is None:
+        if fbp_scene_compositor_tree(scene) is None:
             continue
         key = _scene_runtime_key(scene)
         _FBP_ACTIVE_NODE_SCENES.add(key)
@@ -6157,7 +6157,7 @@ def fbp_ensure_scene_copy_independence(scene):
 
     scene.fbp_compositor_scene_id = _id()
     new_scene_id = scene.fbp_compositor_scene_id
-    root = scene.compositing_node_group
+    root = fbp_scene_compositor_tree(scene)
     if root is None:
         return True
     if int(getattr(root, "users", 0) or 0) > 1:
@@ -6166,7 +6166,7 @@ def fbp_ensure_scene_copy_independence(scene):
         copied_root["fbp_compositor_scene_id"] = new_scene_id
         render = getattr(scene, "render", None)
         use_compositing_before = bool(getattr(render, "use_compositing", False)) if render is not None else False
-        scene.compositing_node_group = copied_root
+        fbp_set_scene_compositor_tree(scene, copied_root)
         if render is not None:
             render.use_compositing = use_compositing_before
         root = copied_root
@@ -6203,7 +6203,7 @@ def fbp_ensure_scene_copy_independence(scene):
 def fbp_compositor_sets_depsgraph_post(scene, depsgraph, *, updates=None):
     if scene is None or bpy.app.is_job_running('RENDER') or not hasattr(scene, "fbp_layer_sets"):
         return
-    tree = scene.compositing_node_group
+    tree = fbp_scene_compositor_tree(scene)
     if tree is None or not _compositor_sets_update_relevant(
         scene, depsgraph, tree, updates=updates
     ):
@@ -6221,7 +6221,7 @@ def fbp_compositor_sets_depsgraph_post(scene, depsgraph, *, updates=None):
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
             fbp_warn("Could not restore the native compositor output", exc)
     if fbp_ensure_scene_copy_independence(scene):
-        tree = scene.compositing_node_group
+        tree = fbp_scene_compositor_tree(scene)
         if tree is None:
             return
     signature = _fbp_compositor_node_signature(tree)

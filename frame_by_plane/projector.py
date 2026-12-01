@@ -21,7 +21,7 @@ from .layers import fbp_resolve_rig_from_any_object
 from .geometry_nodes import _fbp_material_image_node
 from .native_backend import _cache_loaded_image_dimensions, _image_source_dimensions
 from .ownership import tag_managed
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_warn
 from .ui_style import configure_layout
 from .registration import register_classes, unregister_classes, unregister_type_properties
 
@@ -192,8 +192,7 @@ def _unlink_layer_timing(light):
 
 
 def _build_projector_nodes(light, image=None, *, frame_duration=1, source_node=None):
-    light.use_nodes = True
-    tree = light.node_tree
+    tree = fbp_ensure_node_tree(light)
     nodes = tree.nodes
     links = tree.links
     nodes.clear()

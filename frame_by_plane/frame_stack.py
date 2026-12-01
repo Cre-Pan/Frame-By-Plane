@@ -30,7 +30,7 @@ from collections import OrderedDict
 
 import bpy
 
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_warn
 
 
 FBP_FRAME_STACK_EFFECT_ID = "FRAME_STACK"
@@ -525,8 +525,7 @@ def fbp_frame_stack_material(rig):
 
 
 def _build_material(material):
-    material.use_nodes = True
-    tree = material.node_tree
+    tree = fbp_ensure_node_tree(material)
     nodes, links = tree.nodes, tree.links
     nodes.clear()
     x = -1800.0

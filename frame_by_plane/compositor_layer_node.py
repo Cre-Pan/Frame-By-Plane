@@ -25,7 +25,7 @@ from .registration import (
     register_interactive_classes,
     unregister_classes,
 )
-from .runtime import FBP_DATA_ERRORS
+from .runtime import FBP_DATA_ERRORS, fbp_scene_compositor_tree
 from .ui_style import configure_layout, hint_row, section_header
 
 
@@ -113,7 +113,7 @@ def compositor_layer_node_snapshot(scene):
     """Return a JSON-safe read-only snapshot without retaining RNA wrappers."""
     schema = fbp_compositor_layer_node_schema_status(scene)
     try:
-        tree = getattr(scene, "compositing_node_group", None) if scene else None
+        tree = fbp_scene_compositor_tree(scene) if scene else None
     except FBP_DATA_ERRORS:
         tree = None
     layers_nodes = _role_nodes(tree, "layers_package")
@@ -310,7 +310,7 @@ def _audit_compositor_layer_node(scene):
                 f"{row['name'] or row['id']}"
             )
 
-    tree = getattr(scene, "compositing_node_group", None) if scene else None
+    tree = fbp_scene_compositor_tree(scene) if scene else None
     layers_node = (
         _role_nodes(tree, "layers_package")[0]
         if snapshot["layers_node_count"] == 1
@@ -543,7 +543,7 @@ def _compositor_layer_node_header_status(scene):
         return False
     try:
         schema = fbp_compositor_layer_node_schema_status(scene)
-        tree = getattr(scene, "compositing_node_group", None)
+        tree = fbp_scene_compositor_tree(scene)
         return bool(
             getattr(scene, "fbp_compositor_enabled", False)
             and tree is not None

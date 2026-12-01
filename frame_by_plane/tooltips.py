@@ -42,7 +42,7 @@ EXACT_TOOLTIPS = {
     "fbp.select_generation_rename_row": "Select this sequence in the report. Shift extends, Ctrl/Cmd toggles.",
     "fbp.drop_media": "Import the dropped images, videos or folders as layers.",
 
-    # Compositor Layers is explicitly Preview in the 8 LTS policy.
+    # Compositor Layers is explicitly Preview in the 9 LTS policy.
     "fbp.stack_row_action": "Edit a row of the Composite Stack (Preview).",
     "fbp.add_compositor_asset": "Add this node asset to the Compositor (Preview).",
     "fbp.layer_set_row_action": "Edit a source row of the Compositor Layer Set (Preview).",

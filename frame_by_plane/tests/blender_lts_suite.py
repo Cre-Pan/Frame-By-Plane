@@ -12,6 +12,7 @@ import tracemalloc
 import traceback
 import tomllib
 import types
+import warnings
 from pathlib import Path
 
 import bpy
@@ -4153,7 +4154,7 @@ def test_preview_scope_policy(_module):
     assert all(item["used"] for item in usage), usage
     assert next(item for item in usage if item["id"] == "compositor_layers")["enabled"]
     diagnostics = feature_scope.fbp_preview_diagnostics_text(PreviewScene())
-    assert "outside the Frame By Plane 8 LTS stability promise" in diagnostics
+    assert "outside the Frame By Plane 9 LTS stability promise" in diagnostics
     assert "no file paths, project media or telemetry" in diagnostics
 
     project_health = importlib.import_module(f"{PACKAGE}.project_health")
@@ -6355,6 +6356,49 @@ def test_projector_contract(_module):
     return sorted(projector._VIDEO_EXTENSIONS)
 
 
+def test_blender_5x_compat_helpers(_module):
+    runtime = importlib.import_module(f"{PACKAGE}.runtime")
+    project_health = importlib.import_module(f"{PACKAGE}.project_health")
+    scene = bpy.context.scene
+    previous = runtime.fbp_scene_compositor_tree(scene)
+    tree = bpy.data.node_groups.new("FBP Compat Root", "CompositorNodeTree")
+    try:
+        runtime.fbp_set_scene_compositor_tree(scene, tree)
+        assert runtime.fbp_scene_compositor_tree(scene) == tree
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            assert getattr(scene, "compositing_node_group", None) == tree
+
+        # Project Doctor must see FBP-owned group nodes in the 5.x root.
+        broken = tree.nodes.new("CompositorNodeGroup")
+        broken.name = "FBP Compat Broken Group"
+        broken["fbp_owned"] = True
+        broken["fbp_role"] = "effects_stage"
+        user_node = tree.nodes.new("CompositorNodeGroup")
+        user_node.name = "User Empty Group"
+        health = project_health.scan_project_health(scene, repair=False)
+        names = {
+            item.get("object_name") or item.get("data_name") or ""
+            for item in health.get("issues", ())
+            if item.get("code") == "COMPOSITOR"
+        }
+        assert "FBP Compat Broken Group" in str(health), health
+        assert "User Empty Group" not in names, names
+    finally:
+        runtime.fbp_set_scene_compositor_tree(scene, previous)
+        bpy.data.node_groups.remove(tree)
+
+    material = bpy.data.materials.new("FBP Compat Material")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            node_tree = runtime.fbp_ensure_node_tree(material)
+        assert node_tree is not None and node_tree == material.node_tree
+    finally:
+        bpy.data.materials.remove(material)
+    return "compositor root, Project Doctor and node-tree helpers"
+
+
 def test_save_reopen(_module):
     path = WORKDIR / f"fbp_{RELEASE_TOKEN}_regression.blend"
     bpy.ops.wm.save_as_mainfile(filepath=str(path), check_existing=False)
@@ -7381,6 +7425,7 @@ def run_background():
             ("icon_runtime_contract", test_icon_runtime_contract),
             ("icon_rebuild_skips_thumbnail_cache", test_icon_rebuild_skips_thumbnail_cache),
             ("layer_box_animated_orientation_guard", test_layer_box_animated_orientation_guard),
+            ("blender_5x_compat_helpers", test_blender_5x_compat_helpers),
             ("save_reopen", test_save_reopen),
             ("tiny_render", test_tiny_render),
         )
