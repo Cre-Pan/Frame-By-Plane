@@ -100,7 +100,16 @@ Built on Blender's own image, sequence and movie datablocks, so scenes render wi
 
 ---
 
-## Prepared update: 9.0.0
+## Prepared update: 9.0.1
+
+- **Shape Gizmo** reworked: movable pivot with snapping, rotate, slant and perspective, Location / Rotation / Scale fields.
+- **Shape handles** that follow each shape: roundness, sides and star points, inner radius, bend of lines and arrows.
+- **Pen** in Draw mode, and **Stroke, Fill or Both** for shapes, polylines and the Pen.
+- Corners round all the way to a circle or a pill.
+
+See the [9.0.1 release notes](release-notes/9.0.1.md). It also includes everything from 9.0.0:
+
+### 9.0.0
 
 - **Plane groups** with a box rig: a click selects the group, a double click enters it.
 - **Group Controller:** move, rotate, scale and fade a whole group, with keyframes. **Ungroup** with Ctrl+Shift+G.
@@ -174,11 +183,11 @@ See the complete [7.2.0 release notes](release-notes/7.2.0.md).
 
 | Computer | Release asset |
 |---|---|
-| Most Windows PCs | `frame_by_plane-9.0.0-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-9.0.0-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-9.0.0-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-9.0.0-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-9.0.0-linux_x64.zip` |
+| Most Windows PCs | `frame_by_plane-9.0.1-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-9.0.1-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-9.0.1-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-9.0.1-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-9.0.1-linux_x64.zip` |
 
 > [!IMPORTANT]
 > Do not install GitHub's automatically generated **Source code (zip)** archive. Install one of the Frame By Plane release assets listed above.

@@ -134,8 +134,12 @@ class FBP_GPShapeToolSettings(PropertyGroup):
         name="Points", description="Points of the arc", default=3, min=3, max=256, update=_settings_changed,
     )
     head_size: FloatProperty(
-        name="Head", description="Size of the arrow head, as a share of the arrow's length",
-        default=0.25, min=0.02, max=1.0, subtype="FACTOR", update=_settings_changed,
+        name="Head", description="Length of the arrow head. It stays the same whatever the arrow's length",
+        default=0.25, min=0.001, soft_max=2.0, subtype="DISTANCE", unit="LENGTH", update=_settings_changed,
+    )
+    bend: FloatProperty(
+        name="Bend", description="How much the line or the arrow bends: the height of its middle, as a share of half its length",
+        default=0.0, min=-4.0, max=4.0, soft_min=-1.0, soft_max=1.0, update=_settings_changed,
     )
     corner_type: EnumProperty(
         name="Corner Type", description="How the corners are rounded",
@@ -195,6 +199,34 @@ def _bulge_arc(rx, angle, points):
     return shape_knots(shape, points)
 
 
+def bend_height(params):
+    """Height of the middle of a bent line or arrow (0: straight)."""
+    return float(params.get("bend", 0.0)) * max(params.get("ry", params.get("rx", 0.0)), 0.0)
+
+
+def _bent_shaft(rx, height):
+    """Knots of a line from (-rx, 0) to (rx, 0) through (0, ``height``), and
+    its direction at the end.
+
+    A bent line is one Bezier segment shaped like a parabola, so its middle
+    is exactly at ``height``."""
+    if abs(height) < 1.0e-9:
+        return quick._polyline_knots([(-rx, 0.0), (rx, 0.0)], False), (1.0, 0.0)
+    lift = height * 4.0 / 3.0
+    first = ((-rx - rx / 3.0 * 2.0, -lift), (-rx, 0.0), (-rx / 3.0, lift))
+    last = ((rx / 3.0, lift), (rx, 0.0), (rx + rx / 3.0 * 2.0, -lift))
+    length = math.hypot(rx, 2.0 * height)
+    return [first, last], (rx / length, -2.0 * height / length)
+
+
+def shape_curve_type(kind, params, stroke, curve_type=None):
+    """Curve type of one stroke of a shape: a bent line or arrow shaft is a
+    Bezier curve."""
+    if kind in (LINE, ARROW) and stroke == 0 and abs(bend_height(params)) >= 1.0e-9:
+        return "BEZIER"
+    return curve_type or CURVE_TYPE[kind]
+
+
 def _corner_options(kind, params, curve_type):
     if kind not in CORNER_KINDS or params.get("roundness", 0.0) <= 0.0:
         return None
@@ -219,16 +251,22 @@ def shape_strokes_2d(kind, params, curve_type=None):
     """
     curve_type = curve_type or CURVE_TYPE[kind]
     rx, ry = max(params.get("rx", 0.0), 1.0e-6), max(params.get("ry", 0.0), 1.0e-6)
-    if kind == LINE:
-        knots = quick._polyline_knots([(-rx, 0.0), (rx, 0.0)], False)
-        return [(knots, False, [(_HANDLE_FREE, _HANDLE_FREE)] * 2)]
-    if kind == ARROW:
-        shaft = quick._polyline_knots([(-rx, 0.0), (rx, 0.0)], False)
-        head = max(params.get("head", 0.25), 0.01) * 2.0 * rx
-        wing = head * math.tan(math.radians(30.0))
-        tip = quick._polyline_knots([(rx - head, wing), (rx, 0.0), (rx - head, -wing)], False)
+    if kind in (LINE, ARROW):
         free = (_HANDLE_FREE, _HANDLE_FREE)
-        return [(shaft, False, [free] * 2), (tip, False, [free] * 3)]
+        shaft, direction = _bent_shaft(rx, bend_height(params))
+        strokes = [(shaft, False, [free] * 2)]
+        if kind == ARROW:
+            # The head keeps its own length (never longer than the arrow)
+            # and follows the end of the shaft.
+            head = min(max(params.get("head", 0.25), 1.0e-4), 2.0 * rx)
+            wing = head * math.tan(math.radians(30.0))
+            dx, dy = direction
+            back = (rx - dx * head, -dy * head)
+            tip = quick._polyline_knots(
+                [(back[0] - dy * wing, back[1] + dx * wing), (rx, 0.0), (back[0] + dy * wing, back[1] - dx * wing)], False,
+            )
+            strokes.append((tip, False, [free] * 3))
+        return strokes
     if kind == ARC:
         knots, _cyclic, types = _bulge_arc(rx, params.get("angle", math.radians(90.0)), params.get("points", 3))
         return [(knots, False, types)]
@@ -404,7 +442,8 @@ _SHAPE_ATTRIBUTES = (
     ("fbp_shape_center", "FLOAT_VECTOR"), ("fbp_shape_u", "FLOAT_VECTOR"), ("fbp_shape_v", "FLOAT_VECTOR"),
 )
 # The shape's own settings, so the gizmo can rebuild it: sides or points,
-# inner radius / arc angle / arrow head, roundness, corner type and points.
+# inner radius / arc angle / arrow head, roundness (bend for lines and
+# arrows), corner type and points.
 _PARAM_ATTRIBUTES = (
     ("fbp_shape_count", "INT"), ("fbp_shape_ratio", "FLOAT"), ("fbp_shape_round", "FLOAT"),
     ("fbp_shape_corner", "INT"), ("fbp_shape_check", "FLOAT"),
@@ -454,6 +493,9 @@ def _apply_stroke_mode(drawing, index, style, fillable):
         pass
 
 
+_CURVE_TYPE_CODES = {"CATMULL_ROM": 0, "POLY": 1, "BEZIER": 2, "NURBS": 3}
+
+
 def write_stroke(drawing, index, knots, cyclic, types, curve_type, style, fillable=None):
     """Create (``index`` None) or replace the points of a stroke; returns its index.
 
@@ -470,7 +512,7 @@ def write_stroke(drawing, index, knots, cyclic, types, curve_type, style, fillab
         first, last = _curve_point_range(drawing, index)
         if last - first != count:
             drawing.resize_strokes(sizes=[count], indices=[index])
-    if int(drawing.strokes[index].curve_type) != (2 if curve_type == "BEZIER" else 1):
+    if int(drawing.strokes[index].curve_type) != _CURVE_TYPE_CODES.get(curve_type, 1):
         drawing.set_types(type=curve_type, indices=[index])
     drawing.strokes[index].cyclic = bool(cyclic)
     if curve_type == "BEZIER":
@@ -525,7 +567,9 @@ def _param_values(kind, params):
     ratio = {STAR: "inner", ARC: "angle", ARROW: "head"}.get(kind)
     ratio = float(params.get(ratio, 0.0)) if ratio else 0.0
     corner = _CORNER_CODES.get(params.get("corner_type", "SQUIRCLE"), 0) * 1000 + int(params.get("corner_points", 4))
-    return count, ratio, float(params.get("roundness", 0.0)), corner
+    # Lines and arrows have no corners: their bend takes the roundness slot.
+    rounding = params.get("bend", 0.0) if kind in (LINE, ARROW) else params.get("roundness", 0.0)
+    return count, ratio, float(rounding), corner
 
 
 def tag_shape(drawing, index, kind, shape_id, center, u, v, params=None):
@@ -587,6 +631,8 @@ def read_shape(drawing, index):
             params["angle"] = ratio
         elif kind == ARROW:
             params["head"] = ratio
+        if kind in (LINE, ARROW):
+            params["bend"], roundness = roundness, 0.0
         params["roundness"] = roundness
         corner = int(corner)
         params["corner_type"] = CORNER_TYPE_ITEMS[max(0, min(len(CORNER_TYPE_ITEMS) - 1, corner // 1000))][0]
@@ -641,7 +687,8 @@ def place_shape(drawing, kind, params, frame, style, indices=None, shape_id=None
     for n, (knots, cyclic, types) in enumerate(strokes):
         located = [tuple(frame.layer(p) for p in triple) for triple in knots]
         index = indices[n] if n < len(indices) else None
-        index = write_stroke(drawing, index, located, cyclic, types, curve_type, style, cyclic or kind in OPEN_FILL_KINDS)
+        stroke_type = shape_curve_type(kind, params, n, curve_type)
+        index = write_stroke(drawing, index, located, cyclic, types, stroke_type, style, cyclic or kind in OPEN_FILL_KINDS)
         if shape_id is not None:
             tag_shape(drawing, index, kind, shape_id, center, u, v, params)
         result.append(index)
@@ -720,6 +767,8 @@ def settings_params(settings, kind):
         params["points"] = settings.arc_points
     elif kind == ARROW:
         params["head"] = settings.head_size
+    if kind in (LINE, ARROW):
+        params["bend"] = settings.bend
     return params
 
 
@@ -1106,7 +1155,9 @@ def draw_tool_settings(context, layout, kind):
         row.prop(settings, "arc_angle", text="")
         row.prop(settings, "arc_points")
     elif kind == ARROW:
-        row.prop(settings, "head_size", slider=True)
+        row.prop(settings, "head_size")
+    if kind in (LINE, ARROW):
+        row.prop(settings, "bend", slider=True)
     elif kind == SMOOTH:
         row.prop(settings, "smoothness", slider=True)
     if kind in CORNER_KINDS:
@@ -1117,6 +1168,339 @@ def draw_tool_settings(context, layout, kind):
         row.prop(settings, "roundness", slider=True)
         if settings.corner_type == "ROUND":
             row.prop(settings, "corner_points", text="")
+
+
+# -- pen -------------------------------------------------------------------------
+#
+# Blender's own Pen (the Edit Mode tool) also works in Draw Mode. The Pen tool
+# runs it, then gives the strokes it starts the brush's style: material,
+# radius, strength, color and the Stroke Mode. The points it adds later copy
+# the point they grow from.
+
+_PEN = {}
+_PEN_OPTIONS = ("extrude_point", "move_segment", "select_point", "move_point", "insert_point", "delete_point", "cycle_handle_type")
+_SELECTION_ATTRIBUTES = (".selection", ".selection_handle_left", ".selection_handle_right")
+
+
+def _pen_drawing(context):
+    obj = context.active_object
+    if obj is None or obj.type != "GREASEPENCIL":
+        return None
+    layer = obj.data.layers.active
+    frame = layer.current_frame() if layer is not None else None
+    return frame.drawing if frame is not None else None
+
+
+def _pen_deselect(drawing):
+    attributes = drawing.attributes
+    for name in _SELECTION_ATTRIBUTES:
+        attribute = attributes.get(name)
+        if attribute is None:
+            continue
+        for item in attribute.data:
+            item.value = False
+
+
+def _pen_selected_stroke(drawing):
+    """The stroke whose points or handles are selected, if only one is
+    (-1: none is)."""
+    found = [drawing.attributes.get(name) for name in _SELECTION_ATTRIBUTES]
+    found = [attribute for attribute in found if attribute is not None]
+    if not found:
+        return None
+    selected = set()
+    for attribute in found:
+        if attribute.domain == "CURVE":
+            selected.update(i for i in range(len(drawing.strokes)) if attribute.data[i].value)
+            continue
+        for i in range(len(drawing.strokes)):
+            first, last = _curve_point_range(drawing, i)
+            if any(attribute.data[k].value for k in range(first, last)):
+                selected.add(i)
+    if not selected:
+        return -1
+    return next(iter(selected)) if len(selected) == 1 else None
+
+
+def _pen_style_stroke(drawing, index, style):
+    stroke = drawing.strokes[index]
+    stroke.material_index = style["material"]
+    _ensure_attribute(drawing, "opacity", "FLOAT", "POINT")
+    if style.get("color") is not None:
+        _ensure_attribute(drawing, "vertex_color", "FLOAT_COLOR", "POINT")
+    if style.get("fill") is not None:
+        _ensure_attribute(drawing, "fill_color", "FLOAT_COLOR", "CURVE")
+    attributes = drawing.attributes
+    first, last = _curve_point_range(drawing, index)
+    for i in range(first, last):
+        attributes["opacity"].data[i].value = style["opacity"]
+        if style.get("color") is not None:
+            attributes["vertex_color"].data[i].color = style["color"]
+    if style.get("fill") is not None:
+        attributes["fill_color"].data[index].color = style["fill"]
+    _apply_stroke_mode(drawing, index, style, True)
+    drawing.tag_positions_changed()
+
+
+class FBP_OT_GPPen(Operator):
+    bl_idname = "fbp.gp_pen"
+    bl_label = "Pen"
+    bl_description = "Blender's Pen in Draw Mode, with the brush's style"
+    bl_options = {"INTERNAL"}
+
+    extrude_point: BoolProperty(name="Extrude Point", default=False, options={"SKIP_SAVE"})
+    extrude_handle: EnumProperty(
+        name="Extrude Handle", items=(("AUTO", "Auto", ""), ("VECTOR", "Vector", "")), default="VECTOR",
+        options={"SKIP_SAVE"},
+    )
+    move_segment: BoolProperty(name="Move Segment", default=False, options={"SKIP_SAVE"})
+    select_point: BoolProperty(name="Select Point", default=False, options={"SKIP_SAVE"})
+    move_point: BoolProperty(name="Move Point", default=False, options={"SKIP_SAVE"})
+    insert_point: BoolProperty(name="Insert Point", default=False, options={"SKIP_SAVE"})
+    delete_point: BoolProperty(name="Delete Point", default=False, options={"SKIP_SAVE"})
+    cycle_handle_type: BoolProperty(name="Cycle Handle Type", default=False, options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        return (
+            context.mode == "PAINT_GREASE_PENCIL" and obj is not None and obj.type == "GREASEPENCIL"
+            and context.region_data is not None
+        )
+
+    def invoke(self, context, event):
+        obj = context.active_object
+        layer = obj.data.layers.active
+        if layer is None or layer.lock or layer.hide:
+            self.report({"WARNING"}, "The active layer is locked or hidden")
+            return {"CANCELLED"}
+        drawing = _pen_drawing(context)
+        if drawing is not None:
+            # A new click goes on the line the Pen drew last; any other
+            # selection (left by another tool) would be extruded instead.
+            try:
+                selected = _pen_selected_stroke(drawing)
+                last = _PEN.get("last")
+                still = (
+                    last is not None and selected == last[1] and last[0] == int(drawing.as_pointer())
+                    and selected < len(drawing.strokes) and len(drawing.strokes[selected].points) == last[2]
+                )
+                if selected != -1 and not still:
+                    _pen_deselect(drawing)
+                self._before = len(drawing.strokes)
+            except FBP_DATA_ERRORS:
+                self._before = None
+        else:
+            self._before = 0
+        origin = drawing_plane(context, context.region, context.region_data, obj)[0]
+        self._style = stroke_style(context, obj, origin, context.region, context.region_data)
+        options = {name: getattr(self, name) for name in _PEN_OPTIONS}
+        try:
+            result = bpy.ops.grease_pencil.pen(
+                "INVOKE_DEFAULT", extrude_handle=self.extrude_handle, size=self._style["radius"] * 2.0, **options,
+            )
+        except RuntimeError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        if "RUNNING_MODAL" not in result:
+            self._finish(context)
+            return {"FINISHED"}
+        self._done = False
+        self._timer = context.window_manager.event_timer_add(0.05, window=context.window)
+        context.window_manager.modal_handler_add(self)
+        return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        # The Pen gets every event; it ends when the button is let go.
+        if event.type == "TIMER":
+            if self._done:
+                context.window_manager.event_timer_remove(self._timer)
+                self._finish(context)
+                return {"FINISHED"}
+            return {"PASS_THROUGH"}
+        if event.value == "RELEASE" and event.type in {"LEFTMOUSE", "RIGHTMOUSE"} or event.type in {"ESC", "RIGHTMOUSE"}:
+            self._done = True
+        return {"PASS_THROUGH"}
+
+    def _finish(self, context):
+        drawing = _pen_drawing(context)
+        if drawing is None:
+            return
+        try:
+            styled = False
+            if self._before is not None:
+                for index in range(self._before, len(drawing.strokes)):
+                    _pen_style_stroke(drawing, index, self._style)
+                    styled = True
+            selected = _pen_selected_stroke(drawing)
+            if selected is not None and selected >= 0:
+                _PEN["last"] = (int(drawing.as_pointer()), selected, len(drawing.strokes[selected].points))
+            else:
+                _PEN.pop("last", None)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn_once("gp_shape_tools.pen_style", "Could not style the Pen stroke", exc)
+            return
+        if styled:
+            try:
+                bpy.ops.ed.undo_push(message="Pen")
+            except RuntimeError:
+                pass
+        for area in context.screen.areas if context.screen else ():
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+
+class FBP_OT_GPPenEnd(Operator):
+    bl_idname = "fbp.gp_pen_end"
+    bl_label = "End Pen Line"
+    bl_description = "End the Pen's line: the next click starts a new one"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == "PAINT_GREASE_PENCIL"
+
+    def execute(self, context):
+        _PEN.pop("last", None)
+        drawing = _pen_drawing(context)
+        if drawing is not None:
+            try:
+                _pen_deselect(drawing)
+            except FBP_DATA_ERRORS:
+                pass
+        return {"FINISHED"}
+
+
+# While the Pen draws, its line's first and last points show, with their
+# handles (Draw mode shows no points of its own).
+_PEN_OVERLAY = {"handle": None}
+_PEN_POINT_COLOR = (1.0, 1.0, 1.0, 1.0)
+_PEN_HANDLE_COLOR = (0.85, 0.55, 0.1, 1.0)
+_PEN_BORDER_COLOR = (0.1, 0.1, 0.1, 1.0)
+
+
+def _pen_overlay_points(context):
+    """Screen positions of the Pen line's ends: [(point, left handle,
+    right handle)], or []."""
+    if context.mode != "PAINT_GREASE_PENCIL":
+        return []
+    try:
+        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
+    except FBP_DATA_ERRORS:
+        return []
+    if tool is None or tool.idname != FBP_TOOL_GPPen.bl_idname:
+        return []
+    obj = context.active_object
+    drawing = _pen_drawing(context)
+    region, rv3d = context.region, context.region_data
+    if drawing is None or region is None or rv3d is None:
+        return []
+    index = _pen_selected_stroke(drawing)
+    last = _PEN.get("last")
+    if index is None or index < 0:
+        if last is None or last[0] != int(drawing.as_pointer()) or last[1] >= len(drawing.strokes):
+            return []
+        index = last[1]
+    to_world = _layer_to_world(obj, obj.data.layers.active)
+    attributes = drawing.attributes
+    left_handles, right_handles = attributes.get("handle_left"), attributes.get("handle_right")
+    first, end = _curve_point_range(drawing, index)
+    if end <= first:
+        return []
+    bezier = int(drawing.strokes[index].curve_type) == 2 and left_handles is not None and right_handles is not None
+
+    def screen(layer_point):
+        result = view3d_utils.location_3d_to_region_2d(region, rv3d, to_world @ Vector(layer_point))
+        return Vector(result) if result is not None else None
+
+    result = []
+    for i in sorted({first, end - 1}):
+        point = screen(attributes["position"].data[i].vector)
+        if point is None:
+            continue
+        left = screen(left_handles.data[i].vector) if bezier else None
+        right = screen(right_handles.data[i].vector) if bezier else None
+        result.append((point, left, right))
+    return result
+
+
+def _draw_pen_overlay():
+    context = bpy.context
+    try:
+        ends = _pen_overlay_points(context)
+    except (KeyError, IndexError, *FBP_DATA_ERRORS):
+        return
+    if not ends:
+        return
+    import gpu
+    from gpu_extras.batch import batch_for_shader
+
+    shader = gpu.shader.from_builtin("UNIFORM_COLOR")
+    gpu.state.blend_set("ALPHA")
+    lines, handles, squares = [], [], []
+    for point, left, right in ends:
+        for handle in (left, right):
+            if handle is not None and (handle - point).length > 0.5:
+                lines += [point, handle]
+                handles.append(handle)
+        squares.append(point)
+
+    def draw(kind, coords, color, size):
+        if not coords:
+            return
+        gpu.state.point_size_set(size)
+        batch = batch_for_shader(shader, kind, {"pos": [tuple(c) for c in coords]})
+        shader.bind()
+        shader.uniform_float("color", color)
+        batch.draw(shader)
+
+    gpu.state.line_width_set(1.5)
+    draw("LINES", lines, _PEN_HANDLE_COLOR, 1.0)
+    draw("POINTS", handles, _PEN_BORDER_COLOR, 8.0)
+    draw("POINTS", handles, _PEN_HANDLE_COLOR, 6.0)
+    draw("POINTS", squares, _PEN_BORDER_COLOR, 10.0)
+    draw("POINTS", squares, _PEN_POINT_COLOR, 7.0)
+    gpu.state.line_width_set(1.0)
+    gpu.state.point_size_set(1.0)
+    gpu.state.blend_set("NONE")
+
+
+def _pen_draw_settings(context, layout, _tool):
+    _draw_brush_settings(context, layout)
+    draw_brush_popovers(context, layout)
+
+
+def _pen_keymap():
+    pen = FBP_OT_GPPen.bl_idname
+    extrude = [("extrude_point", True), ("move_segment", True), ("select_point", True), ("move_point", True)]
+    new_line = [("extrude_point", True), ("move_segment", False), ("select_point", False), ("move_point", False)]
+    return (
+        (pen, {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": extrude + [("extrude_handle", "VECTOR")]}),
+        (pen, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True}, {"properties": extrude + [("extrude_handle", "AUTO")]}),
+        (pen, {"type": "LEFTMOUSE", "value": "PRESS", "alt": True}, {"properties": new_line + [("extrude_handle", "VECTOR")]}),
+        (pen, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True, "alt": True}, {"properties": new_line + [("extrude_handle", "AUTO")]}),
+        (pen, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("insert_point", True), ("delete_point", True)]}),
+        (pen, {"type": "LEFTMOUSE", "value": "DOUBLE_CLICK"}, {"properties": [("cycle_handle_type", True)]}),
+        (FBP_OT_GPPenEnd.bl_idname, {"type": "RET", "value": "PRESS"}, None),
+        (FBP_OT_GPPenEnd.bl_idname, {"type": "ESC", "value": "PRESS"}, None),
+    )
+
+
+class FBP_TOOL_GPPen(WorkSpaceTool):
+    bl_space_type = "VIEW_3D"
+    bl_context_mode = "PAINT_GREASE_PENCIL"
+    bl_idname = "fbp.gp_pen"
+    bl_label = "Pen"
+    bl_description = (
+        "Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). "
+        "Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. "
+        "Enter or Esc ends the line"
+    )
+    bl_icon = "ops.curve.pen"
+    bl_widget = None
+    bl_cursor = "CROSSHAIR"
+    bl_keymap = _pen_keymap()
+    draw_settings = staticmethod(_pen_draw_settings)
 
 
 _TOOL_INFO = (
@@ -1160,8 +1544,10 @@ def _make_tool(kind, icon, label, description):
 
 
 TOOLS = tuple(_make_tool(*info) for info in _TOOL_INFO)
-# Toolbar groups, as in the design: lines, closed shapes, free lines.
-_GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8))
+# Toolbar groups, as in the design: lines, closed shapes, free lines; the
+# Pen on its own.
+_TOOLBAR = TOOLS + (FBP_TOOL_GPPen,)
+_GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8), (9,))
 _REGISTERED_TOOLS = []
 
 
@@ -1170,10 +1556,10 @@ def _register_tools():
     for group in _GROUPS:
         first = True
         for index in group:
-            tool = TOOLS[index]
+            tool = _TOOLBAR[index]
             try:
                 if first:
-                    bpy.utils.register_tool(tool, after={previous}, separator=False, group=True)
+                    bpy.utils.register_tool(tool, after={previous}, separator=False, group=len(group) > 1)
                     group_head = tool.bl_idname
                 else:
                     bpy.utils.register_tool(tool, after={group_head})
@@ -1193,7 +1579,7 @@ def _unregister_tools():
             pass
 
 
-classes = (FBP_GPShapeToolSettings, FBP_OT_GPShapeDraw)
+classes = (FBP_GPShapeToolSettings, FBP_OT_GPShapeDraw, FBP_OT_GPPen, FBP_OT_GPPenEnd)
 
 
 def register():
@@ -1201,11 +1587,19 @@ def register():
     bpy.types.Scene.fbp_gp_shape_tool = PointerProperty(type=FBP_GPShapeToolSettings)
     if not bpy.app.background:
         _register_tools()
+        _PEN_OVERLAY["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_pen_overlay, (), "WINDOW", "POST_PIXEL")
 
 
 def unregister():
+    if _PEN_OVERLAY["handle"] is not None:
+        try:
+            bpy.types.SpaceView3D.draw_handler_remove(_PEN_OVERLAY["handle"], "WINDOW")
+        except (ValueError, RuntimeError):
+            pass
+        _PEN_OVERLAY["handle"] = None
     _unregister_tools()
     _LAST.clear()
+    _PEN.clear()
     try:
         del bpy.types.Scene.fbp_gp_shape_tool
     except AttributeError:

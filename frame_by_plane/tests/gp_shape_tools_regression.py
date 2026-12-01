@@ -91,6 +91,21 @@ try:
     knots = tools.smooth_knots(path, 0.5)
     assert 3 <= len(knots) < 30 and knots[0][1] == path[0] and knots[-1][1] == path[-1], len(knots)
 
+    # The arrow head keeps its length whatever the arrow's length.
+    for rx in (0.5, 4.0):
+        head = tools.shape_strokes_2d(tools.ARROW, dict(params, rx=rx, head=0.3))[1][0]
+        assert abs(head[1][1][0] - rx) < 1.0e-9 and abs(rx - head[0][1][0] - 0.3) < 1.0e-9, (rx, head)
+    # A bent line: one Bezier segment through the middle at its bend.
+    bent = tools.shape_strokes_2d(tools.LINE, dict(params, rx=2.0, ry=2.0, bend=0.5))[0][0]
+    assert len(bent) == 2 and tools.shape_curve_type(tools.LINE, dict(params, ry=2.0, bend=0.5), 0) == "BEZIER"
+    (_l0, p0, h0), (h1, p1, _r1) = bent
+    middle = [0.125 * a + 0.375 * b + 0.375 * c + 0.125 * d for a, b, c, d in zip(p0, h0, h1, p1)]
+    assert abs(middle[0]) < 1.0e-9 and abs(middle[1] - 1.0) < 1.0e-9, middle
+    # The bent arrow's head follows the end of the shaft.
+    head = tools.shape_strokes_2d(tools.ARROW, dict(params, rx=2.0, ry=2.0, bend=0.5, head=0.3))[1][0]
+    wings = (head[0][1][1] + head[2][1][1]) / 2.0
+    assert wings > 0.1, head
+
     # 2. Writing: strokes get the style, the shape tags, and are rewritten
     #    in place with another number of points.
     gp = bpy.data.grease_pencils.new("FBP Shapes")
@@ -122,6 +137,15 @@ try:
     # Fewer strokes when the shape changes into one with fewer.
     line = tools.place_shape(drawing, tools.LINE, params, frame, style, arrow, arrow_id)
     assert len(line) == 1 and len(drawing.strokes) == 2
+
+    # A bent line keeps its bend, as a Bezier stroke.
+    bend_id = tools._next_shape_id(drawing)
+    bent = tools.place_shape(drawing, tools.LINE, dict(params, ry=2.0, bend=0.4), frame, style, None, bend_id)
+    assert drawing.strokes[bent[0]].curve_type == 2
+    assert abs(tools.read_shape(drawing, bent[0])["params"]["bend"] - 0.4) < 1.0e-6
+    bent = tools.place_shape(drawing, tools.LINE, dict(params, ry=2.0, bend=0.0), frame, style, bent, bend_id)
+    assert drawing.strokes[bent[0]].curve_type == 1 and not tools.read_shape(drawing, bent[0])["params"]["edited"]
+    drawing.remove_strokes(indices=bent)
 
     # 3. The shape keeps its settings; a hand edit is noticed.
     shape = tools.read_shape(drawing, line[0])

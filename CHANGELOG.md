@@ -2,6 +2,29 @@
 
 All notable public changes to Frame By Plane are documented here.
 
+## [9.0.1] - Unreleased
+
+### Release
+
+- Version 9.0.1 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.0.
+
+### Grease Pencil Shape Gizmo, reworked
+
+- A margin between the box and the strokes. The **X** in the middle is the pivot: drag it; it snaps to the center, corners and sides with guides (Ctrl: free). The **circle above** the box turns the box and the selection, the **triangle below** turns only the box. **Ctrl on a side** slants the selection, **Ctrl on a corner** gives it perspective. Alt and Ctrl work when held before the click (own gizmo keymap).
+- Blender's G, R and S are followed: the box moves with the strokes, and a shape moved, turned or scaled evenly keeps its settings and handles, without flicker while it moves.
+- **Shape handles:** a dot inside the first corner sets the roundness (in toward the center rounds more); an arc along the outline at the first corner clockwise from the top sets the sides or star points (counter-clockwise adds, clockwise removes); a mark inside the star's first valley sets its inner radius; a dot in the middle of an arc, line or arrow bends it. The marks follow the corner's rounding and size, with a margin from the line. Lines, arrows and arcs have no box and no pivot: their end squares move them.
+- The handles also show right after a shape is drawn with a shape tool; what they change becomes the tool's setting.
+- **Location, Rotation and Scale** fields in the Select tool header while a shape is selected, after the **Shape Gizmo** toggle and **Reset Gizmo**; they start from zero for each selection. **Advanced > Select Last Shape** (on by default) selects the shape just drawn when you switch to a Select tool. **X** or **Delete** with a Select tool deletes the selection.
+- The gizmo no longer shows a dot on the first point, and Draw mode shows no points or handles of the selection. Large selections are read about ten times faster.
+
+### Grease Pencil shape tools
+
+- **Corners round all the way:** at full roundness a square or regular polygon becomes a circle (Round or Squircle) and a rectangle a pill; on open polylines a corner may reach the line's end and two corners stop where they touch. The same in the Tool Header, the Adjust Last Operation panels and Ctrl+B in Edit Mode.
+- **Tool Header** like the Draw tool's: Size and Strength apart with their labels, **Stroke / Fill / Both**, and the **Advanced**, **Stroke** and **Cursor** popovers. The Quick Shape toggle moved next to Draw on Back.
+- **Arrow head** of fixed length (Head is now a distance), following a bent shaft. **Bend** for lines and arrows (Tool Header and gizmo).
+- **Pen** tool (its own toolbar group): Blender's Pen in Draw mode, with the brush's material, size, strength, color and Stroke Mode; the line's first and last points show with their handles; Enter or Esc ends the line.
+- Changing a setting of the last shape drawn keeps it where it was moved, turned or scaled since.
+
 ## [9.0.0] - Unreleased
 
 ### Release
