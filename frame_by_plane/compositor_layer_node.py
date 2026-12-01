@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 from bpy.props import BoolProperty
 from bpy.types import Operator, Panel
@@ -33,7 +33,7 @@ COMPOSITOR_LAYER_NODE_REPORT_NAME = "FBP_Compositor_Layer_Node"
 
 
 def _utc_now():
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def _safe_int(owner, key, default=0):

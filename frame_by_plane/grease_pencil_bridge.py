@@ -1010,7 +1010,7 @@ def _active_gp_brush_unprojected_size(context=None, fallback=DEFAULT_GP_MASK_STR
     brush = _active_gp_brush(context)
     unprojected = None
     try:
-        value = float(getattr(brush, "unprojected_size"))
+        value = float(brush.unprojected_size)
         if math.isfinite(value) and value > 0.0:
             unprojected = value
     except FBP_DATA_ERRORS:
@@ -1018,7 +1018,7 @@ def _active_gp_brush_unprojected_size(context=None, fallback=DEFAULT_GP_MASK_STR
     if unprojected is not None:
         return float(unprojected)
     try:
-        value = float(getattr(brush, "size"))
+        value = float(brush.size)
         if math.isfinite(value) and value > 0.0:
             # Pixel brush size fallback. Keep ratios but map to plane-ish units.
             return max(1.0e-5, value / 1000.0)
@@ -7693,9 +7693,9 @@ class FBP_OT_ToggleGPInternalLayerMask(_FBP_GPCanvasRowOperator, Operator):
         active = _fbp_gp_layer_has_native_mask(layer, source_name)
         changed = False
         if active:
-            if _fbp_gp_call_native_layer_mask_rna(layer, source, add=False):
-                changed = True
-            elif _fbp_gp_call_native_layer_mask_operator(context, canvas, layer, source_name, add=False):
+            if _fbp_gp_call_native_layer_mask_rna(layer, source, add=False) or _fbp_gp_call_native_layer_mask_operator(
+                context, canvas, layer, source_name, add=False
+            ):
                 changed = True
             else:
                 collection = _fbp_gp_mask_collection(layer)

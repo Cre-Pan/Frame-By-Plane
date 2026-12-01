@@ -5961,7 +5961,7 @@ def fbp_effect_instance_channel(
         )
         socket = _fbp_node_socket(getattr(nodes[0], "inputs", ()), socket_name) if nodes else None
         try:
-            value = getattr(socket, "default_value") if socket is not None else None
+            value = socket.default_value if socket is not None else None
         except FBP_DATA_ERRORS:
             value = None
     if value is None:
@@ -8608,9 +8608,7 @@ def _fbp_resolve_effect_group_id(
     owners_unanimous = bool(
         owners and owner_ids and all(item == owner_ids[0] for item in raw_owner_ids)
     )
-    if stored and stored in owner_ids:
-        group_id = stored
-    elif stored and not owners_unanimous:
+    if stored and (stored in owner_ids or not owners_unanimous):
         group_id = stored
     elif owner_ids:
         group_id = owner_ids[0]

@@ -104,11 +104,6 @@ def _sequencer_scene(window):
     return getattr(workspace, "sequencer_scene", None) or getattr(window, "scene", None)
 
 
-def _shown_scene(window, area):
-    if area.type == "SEQUENCE_EDITOR":
-        return _sequencer_scene(window)
-    return getattr(window, "scene", None)
-
 
 def _scene_strips(sequencer_scene, scene):
     editor = getattr(sequencer_scene, "sequence_editor", None)

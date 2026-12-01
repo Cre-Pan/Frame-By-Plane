@@ -376,10 +376,7 @@ def _fbp_sync_mask_source(rig, effect_id, node):
         refresh_gp_mask = None
 
     source_is_gp = bool(source_rig and is_gp_drawing_canvas(source_rig))
-    if source_rig is rig or not _fbp_objects_share_scene(rig, source_rig):
-        source_rig = None
-        source_is_gp = False
-    elif not source_is_gp and (
+    if source_rig is rig or not _fbp_objects_share_scene(rig, source_rig) or not source_is_gp and (
         not bool(getattr(source_rig, "is_fbp_control", False))
         or bool(getattr(source_rig, "fbp_is_color_plane", False))
     ):

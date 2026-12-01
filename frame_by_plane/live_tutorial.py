@@ -11,7 +11,8 @@ through so the user can keep working normally.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 import math
 import time
 
@@ -685,7 +686,7 @@ def _scene_fbp_objects(context: bpy.types.Context) -> tuple[bpy.types.Object, ..
         return tuple(obj for obj in context.scene.objects if _is_fbp_object(obj))
 
 
-def _possible_image_planes(context: bpy.types.Context, state: "TutorialState") -> tuple[bpy.types.Object, ...]:
+def _possible_image_planes(context: bpy.types.Context, state: TutorialState) -> tuple[bpy.types.Object, ...]:
     del state
     result = []
     for rig in _scene_fbp_objects(context):
@@ -698,12 +699,12 @@ def _possible_image_planes(context: bpy.types.Context, state: "TutorialState") -
     return tuple(result)
 
 
-def _possible_color_planes(context: bpy.types.Context, state: "TutorialState") -> tuple[bpy.types.Object, ...]:
+def _possible_color_planes(context: bpy.types.Context, state: TutorialState) -> tuple[bpy.types.Object, ...]:
     del state
     return tuple(rig for rig in _scene_fbp_objects(context) if bool(getattr(rig, "fbp_is_color_plane", False)))
 
 
-def _new_tutorial_rigs(objects: Iterable[bpy.types.Object], state: "TutorialState") -> tuple[bpy.types.Object, ...]:
+def _new_tutorial_rigs(objects: Iterable[bpy.types.Object], state: TutorialState) -> tuple[bpy.types.Object, ...]:
     return tuple(obj for obj in objects if obj.as_pointer() not in state.baseline_objects)
 
 
@@ -721,7 +722,7 @@ def _active_or_last(objects: Iterable[bpy.types.Object], context: bpy.types.Cont
 
 def _activate_tutorial_color_rig(
     context: bpy.types.Context,
-    state: "TutorialState",
+    state: TutorialState,
 ) -> bpy.types.Object | None:
     """Activate the Color Plane created during this tutorial session."""
     rig = _active_or_last(_new_tutorial_rigs(_possible_color_planes(context, state), state), context)
@@ -2803,7 +2804,7 @@ def _draw_step(state: TutorialState, hud: dict[str, Any]) -> None:
 
 
 @fbp_guarded("viewport.live_tutorial")
-def _draw_overlay(operator: "FBP_OT_live_tutorial_modal") -> None:
+def _draw_overlay(operator: FBP_OT_live_tutorial_modal) -> None:
     context = bpy.context
     area = context.area
     region = context.region
@@ -3181,7 +3182,7 @@ def fbp_notify_tutorial_action(context: bpy.types.Context, *task_keys: str) -> b
     operator._refresh()
     return True
 
-_ACTIVE_OPERATOR: "FBP_OT_live_tutorial_modal | None" = None
+_ACTIVE_OPERATOR: FBP_OT_live_tutorial_modal | None = None
 _RESUME_STATE: TutorialState | None = None
 _RESUME_SCENE_PTR = 0
 

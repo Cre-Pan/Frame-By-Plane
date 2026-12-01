@@ -8,7 +8,7 @@ import re
 import tempfile
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import unquote, urlparse
 
 import bpy
@@ -2903,8 +2903,8 @@ class FBP_OT_RenameSequenceForBlender(Operator):
 
     def _write_rename_manifest(self, directory, sources, targets):
         operation_id = uuid.uuid4().hex
-        created_at = datetime.now(timezone.utc).isoformat()
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        created_at = datetime.now(UTC).isoformat()
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         payload = {
             "schema": 2,
             "operation_id": operation_id,
@@ -2972,10 +2972,10 @@ class FBP_OT_RenameSequenceForBlender(Operator):
             f".fbp_rename_tmp_{uuid.uuid4().hex[:12]}",
         )
         try:
-            with open(manifest_path, "r", encoding="utf-8") as handle:
+            with open(manifest_path, encoding="utf-8") as handle:
                 payload = json.load(handle)
             payload["status"] = str(status or "UNKNOWN").upper()
-            payload["finalized_at"] = datetime.now(timezone.utc).isoformat()
+            payload["finalized_at"] = datetime.now(UTC).isoformat()
             if detail:
                 payload["detail"] = str(detail)[:2048]
             with open(temporary, "x", encoding="utf-8") as handle:
