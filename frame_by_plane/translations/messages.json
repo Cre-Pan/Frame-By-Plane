@@ -8234,5 +8234,9 @@
  "Blender's Pen in Draw Mode, with the brush's style",
  "End the Pen's line: the next click starts a new one",
  "Could not style the Pen stroke",
- "Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line"
+ "Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line",
+ "Select Last Shape",
+ "When you switch to a Select tool, the shape you just drew is selected, with its gizmo",
+ "Delete Selected",
+ "With a Select tool in Draw mode, X or Delete removes the selected points and strokes"
 ]

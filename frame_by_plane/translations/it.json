@@ -8085,5 +8085,9 @@
 "Blender's Pen in Draw Mode, with the brush's style": "La Penna di Blender in Draw Mode, con lo stile del pennello",
 "End the Pen's line: the next click starts a new one": "Termina la linea della penna: il prossimo clic ne inizia una nuova",
 "Could not style the Pen stroke": "Impossibile applicare lo stile al tratto della penna",
-"Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line": "Disegna una curva punto per punto: il clic aggiunge un punto, trascinando tiri le sue maniglie (Shift: maniglie morbide). Clicca un punto per spostarlo, Ctrl+clic inserisce o elimina un punto, il doppio clic cambia le sue maniglie. Invio o Esc termina la linea"
+"Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). Click a point to move it, Ctrl+click inserts or deletes a point, double-click changes its handles. Enter or Esc ends the line": "Disegna una curva punto per punto: il clic aggiunge un punto, trascinando tiri le sue maniglie (Shift: maniglie morbide). Clicca un punto per spostarlo, Ctrl+clic inserisce o elimina un punto, il doppio clic cambia le sue maniglie. Invio o Esc termina la linea",
+"Select Last Shape": "Seleziona ultima forma",
+"When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Quando passi a uno strumento di selezione, la forma appena disegnata viene selezionata, con il suo gizmo",
+"Delete Selected": "Elimina selezionati",
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati"
 }
