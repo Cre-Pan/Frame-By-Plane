@@ -7792,7 +7792,6 @@
 "Round": "円形",
 "Circular corners; with 0 points the corner is cut straight (bevel)": "円形の角。点数 0 では角がまっすぐ切り落とされます（ベベル）",
 "Rounding": "丸め量",
-"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "角をどれだけ丸めるか: 各辺に沿って角が届く距離（短い辺の半分まで）",
 "Corner Points": "角の点数",
 "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "丸い角の内側の点数。0 では角がベベルのように直線で切り落とされます",
 "Round Corners": "角を丸める",
@@ -7812,7 +7811,6 @@
 "Points of the arc": "円弧の点数",
 "Head": "矢じり",
 "Size of the arrow head, as a share of the arrow's length": "矢印の長さに対する矢じりの大きさ",
-"How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side": "角の丸み: 0 で鋭いまま、1 で短い辺の半分まで",
 "How much the smooth line is simplified into few points with handles": "なめらかな線をハンドル付きの少ない点にどれだけ簡略化するか",
 "Draw Shape": "図形を描画",
 "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)": "アクティブなブラシで図形を描画: ドラッグ（折れ線: 各点をクリック、ダブルクリックまたは Enter で終了）",
@@ -7837,5 +7835,9 @@
 "Part": "部分",
 "Could not draw the shape gizmo": "図形ギズモを描画できませんでした",
 "Could not read the selected strokes": "選択したストロークを読み取れませんでした",
-"Could not edit the shape": "図形を編集できませんでした"
+"Could not edit the shape": "図形を編集できませんでした",
+"How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "角をどれだけ丸めるか: 各辺に沿って角が届く距離（2つの角が接するまで。正方形は円になります）",
+"How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "角の丸み: 0 で鋭いまま、1 で角同士が接するまで丸めます（正方形は円になります）",
+"Reset Gizmo": "ギズモをリセット",
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "ギズモとピボットを選択したストロークの周りに戻します。ストロークは変わりません"
 }

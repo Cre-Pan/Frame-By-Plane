@@ -146,6 +146,19 @@ try:
     assert all(abs(a - b) < 1.0e-5 for a, b in zip(target.box, (-2.0, 2.0, -1.0, 1.0))), target.box
     assert (target.pivot - Vector((1.0, 0.0, 0.0))).length < 1.0e-5, target.pivot
 
+    # 5. Stroke Mode: Fill and Both give closed shapes a fill id (Fill also
+    # hides the line); a line is never filled; Stroke leaves no fill.
+    for mode, filled, hidden in (("STROKE", False, False), ("FILL", True, True), ("BOTH", True, False)):
+        mode_id = tools._next_shape_id(drawing)
+        ellipse = tools.place_shape(drawing, tools.ELLIPSE, params, frame, dict(style, mode=mode), None, mode_id)
+        stroke = drawing.strokes[ellipse[0]]
+        assert (stroke.fill_id != 0) == filled and stroke.hide_stroke == hidden, (mode, stroke.fill_id, stroke.hide_stroke)
+        line_id = tools._next_shape_id(drawing)
+        placed = tools.place_shape(drawing, tools.LINE, params, frame, dict(style, mode=mode), None, line_id)
+        plain = drawing.strokes[placed[0]]
+        assert plain.fill_id == 0 and not plain.hide_stroke, (mode, plain.fill_id)
+        drawing.remove_strokes(indices=tools.find_shape_strokes(drawing, mode_id) + tools.find_shape_strokes(drawing, line_id))
+
     print("FBPTEST gp shape tools: PASS")
 except Exception:
     traceback.print_exc()

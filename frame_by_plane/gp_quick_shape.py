@@ -1952,7 +1952,7 @@ class FBP_OT_GPQuickShapeApply(Operator):
     )
     corner_radius: FloatProperty(
         name="Rounding",
-        description="How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side",
+        description="How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)",
         default=0.0,
         min=0.0,
         max=1.0,
@@ -2660,8 +2660,8 @@ def _unregister_keymaps():
             pass
 
 
-# Header toggle: shown at the right of the 3D Viewport header in Grease
-# Pencil Draw mode, it switches the Quick Shape preference on and off.
+# Header toggle: shown in the Tool Header in Grease Pencil Draw mode, next
+# to Draw on Back, it switches the Quick Shape preference on and off.
 HEADER_ICON = "GEOMETRY_SET"
 
 
@@ -2671,21 +2671,23 @@ def draw_quick_shape_header(self, context):
     preferences = fbp_get_addon_preferences(context)
     if preferences is None or not hasattr(preferences, "gp_quick_shape_enabled"):
         return
-    layout = self.layout
-    layout.separator(factor=0.5)
-    layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)
+    self.layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)
 
 
 def _register_header():
     _unregister_header()
-    bpy.types.VIEW3D_HT_header.append(draw_quick_shape_header)
+    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
+    if header is not None:
+        header.append(draw_quick_shape_header)
 
 
 def _unregister_header():
-    try:
-        bpy.types.VIEW3D_HT_header.remove(draw_quick_shape_header)
-    except (AttributeError, RuntimeError, ValueError):
-        pass
+    # Also from the main header, where earlier versions drew it.
+    for name in ("VIEW3D_HT_tool_header", "VIEW3D_HT_header"):
+        try:
+            getattr(bpy.types, name).remove(draw_quick_shape_header)
+        except (AttributeError, RuntimeError, ValueError):
+            pass
 
 
 def register():

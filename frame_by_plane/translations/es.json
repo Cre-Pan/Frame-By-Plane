@@ -7689,7 +7689,6 @@
 "Round": "Redonda",
 "Circular corners; with 0 points the corner is cut straight (bevel)": "Esquinas circulares; con 0 puntos la esquina se corta recta (bisel)",
 "Rounding": "Redondeo",
-"How much the corners are rounded: how far along each side the corner reaches, up to half the shorter side": "Cuánto se redondean las esquinas: hasta dónde llega la esquina a lo largo de cada lado, como máximo la mitad del lado más corto",
 "Corner Points": "Puntos de esquina",
 "Points inside each round corner. With 0 the corner is cut with a straight line, like a bevel": "Puntos dentro de cada esquina redonda. Con 0 la esquina se corta con una línea recta, como un bisel",
 "Round Corners": "Redondear esquinas",
@@ -7709,7 +7708,6 @@
 "Points of the arc": "Puntos del arco",
 "Head": "Punta",
 "Size of the arrow head, as a share of the arrow's length": "Tamaño de la punta, respecto a la longitud de la flecha",
-"How much the corners are rounded: 0 keeps them sharp, 1 reaches half the shorter side": "Cuánto se redondean las esquinas: 0 las deja vivas, 1 llega a la mitad del lado más corto",
 "How much the smooth line is simplified into few points with handles": "Cuánto se simplifica la línea suave en pocos puntos con manejadores",
 "Draw Shape": "Dibujar forma",
 "Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)": "Dibuja una forma con el pincel activo: arrastra (Polilínea: clic en cada punto, doble clic o Intro para terminar)",
@@ -7734,5 +7732,9 @@
 "Part": "Parte",
 "Could not draw the shape gizmo": "No se pudo dibujar el gizmo de formas",
 "Could not read the selected strokes": "No se pudieron leer los trazos seleccionados",
-"Could not edit the shape": "No se pudo editar la forma"
+"Could not edit the shape": "No se pudo editar la forma",
+"How much the corners are rounded: how far along each side the corner reaches, up to where two corners touch (a square becomes a circle)": "Cuánto se redondean las esquinas: hasta dónde llega la esquina a lo largo de cada lado, como máximo hasta que dos esquinas se tocan (un cuadrado se vuelve un círculo)",
+"How much the corners are rounded: 0 keeps them sharp, 1 rounds them until they touch (a square becomes a circle)": "Cuánto se redondean las esquinas: 0 las deja vivas, 1 las redondea hasta que se tocan (un cuadrado se vuelve un círculo)",
+"Reset Gizmo": "Restablecer gizmo",
+"Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Vuelve a colocar el gizmo y su pivote alrededor de los trazos seleccionados. Los trazos no cambian"
 }

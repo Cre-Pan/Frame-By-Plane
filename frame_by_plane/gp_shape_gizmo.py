@@ -15,10 +15,11 @@ handles for them: the square above the box for sides or star points, the
 chevron for the star's inner radius, the arc mark for the corner roundness,
 the dot at the top of an arc for its curvature and the squares at the ends
 of lines, arrows and arcs. A shape whose points were edited by hand, a
-polyline and a smooth line are moved as points; a single Bezier stroke
-shows its points and handles.
+polyline and a smooth line are moved as points. Points and handles are
+not shown in Draw mode.
 
-The Select tool's header has a toggle to show or hide the gizmo.
+The Select tools' header has, at its left, a toggle to show or hide the
+gizmo and a button that puts the gizmo back around the selection.
 """
 
 from __future__ import annotations
@@ -220,8 +221,9 @@ def read_target(context, region=None, rv3d=None):
         cx, cy = (target.box[0] + target.box[1]) / 2.0, (target.box[2] + target.box[3]) / 2.0
         target.origin = target.world(cx, cy)
         target.box = (target.box[0] - cx, target.box[1] - cx, target.box[2] - cy, target.box[3] - cy)
-    if len(strokes) == 1 and (target.shape is None or not target.parametric):
-        target.bezier = _bezier_knots(drawing, strokes[0], target.to_world)
+    # Draw mode shows no points or handles: the box edits the strokes as a
+    # whole. (Points and handles are edited in Edit Mode.)
+    target.bezier = None
     target.key = (obj.name, layer.name, target.shape["id"] if target.shape else tuple(strokes))
     pivot = _PIVOTS.get(target.key)
     if pivot is None:
@@ -1013,24 +1015,52 @@ def _restyle(drawing, index, style):
 # -- header toggle -------------------------------------------------------------
 
 
+class FBP_OT_GPShapeGizmoReset(Operator):
+    """Put the gizmo and its pivot back around the selected strokes. The strokes do not change"""
+
+    bl_idname = "fbp.gp_shape_gizmo_reset"
+    bl_label = "Reset Gizmo"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return gizmo_enabled(context)
+
+    def execute(self, context):
+        target = read_target(context, context.region, context.region_data)
+        if target is not None:
+            _PIVOTS.pop(target.key, None)
+        else:
+            _PIVOTS.clear()
+        if context.area is not None:
+            context.area.tag_redraw()
+        return {"FINISHED"}
+
+
 def draw_gizmo_toggle(self, context):
+    """At the left of the Tool Header of the Select tools in Draw mode: the
+    Shape Gizmo toggle and its reset."""
     if context.mode != "PAINT_GREASE_PENCIL" or _active_tool_id(context) not in SELECT_TOOLS:
         return
     settings = shapes.tool_settings(context)
     if settings is None:
         return
+    row = self.layout.row(align=True)
+    row.prop(settings, "show_gizmo", text="Shape Gizmo", icon="GIZMO", toggle=True)
+    sub = row.row(align=True)
+    sub.enabled = bool(settings.show_gizmo)
+    sub.operator(FBP_OT_GPShapeGizmoReset.bl_idname, text="", icon="LOOP_BACK")
     self.layout.separator()
-    self.layout.prop(settings, "show_gizmo", text="", icon="GIZMO")
 
 
-CLASSES = (FBP_OT_GPShapeGizmoEdit, FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox)
+CLASSES = (FBP_OT_GPShapeGizmoEdit, FBP_OT_GPShapeGizmoReset, FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox)
 
 
 def register():
     register_classes(CLASSES)
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
     if header is not None:
-        header.append(draw_gizmo_toggle)
+        header.prepend(draw_gizmo_toggle)
 
 
 def unregister():
