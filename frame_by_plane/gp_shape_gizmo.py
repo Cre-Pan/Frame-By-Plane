@@ -46,6 +46,7 @@ import math
 
 import blf
 import bpy
+import numpy
 import gpu
 from bpy.props import IntProperty
 from bpy.types import Gizmo, GizmoGroup, Operator, Panel
@@ -304,13 +305,23 @@ def _selected_strokes(drawing):
 
 
 def _all_positions(drawing):
+    """All point positions of the drawing, as an (n, 3) array."""
     data = drawing.attributes["position"].data
-    flat = [0.0] * (3 * len(data))
+    flat = numpy.empty(3 * len(data), dtype=numpy.float32)
     try:
         data.foreach_get("vector", flat)
     except (TypeError, *FBP_DATA_ERRORS):
-        flat = [c for item in data for c in item.vector]
-    return flat
+        flat = numpy.array([c for item in data for c in item.vector], dtype=numpy.float32)
+    return flat.reshape(-1, 3)
+
+
+def _range_indices(ranges):
+    """Point indices of the curve ranges, and each one's place in its curve."""
+    if not ranges:
+        return numpy.empty(0, dtype=numpy.int64), numpy.empty(0)
+    indices = numpy.concatenate([numpy.arange(first, last) for first, last in ranges])
+    places = numpy.concatenate([numpy.arange(last - first) for first, last in ranges])
+    return indices, places.astype(numpy.float64)
 
 
 class Target:
@@ -323,8 +334,8 @@ class Target:
         self.shape = None  # dict from shapes.read_shape, axes in world space
         self.parametric = False
         self.plane = None
-        self.points = []  # world points of the strokes
-        self.first = None
+        self.point_source = None  # (positions, ranges, to_world)
+        self._points = None
         self.controls_only = False  # a shape tool: only the shape's own controls
         self.key = None
         self.check = 0.0
@@ -332,6 +343,17 @@ class Target:
         self.h = Matrix.Identity(3)
         self.box = (0.0, 0.0, 0.0, 0.0)  # min x, max x, min y, max y (local)
         self.pivot = None
+
+    @property
+    def points(self):
+        """World points of the strokes."""
+        if self._points is None:
+            self._points = _world_points(*self.point_source) if self.point_source else []
+        return self._points
+
+    @points.setter
+    def points(self, value):
+        self._points = value
 
     # Shape frame helpers (parametric shapes).
     def shape_world(self, x, y):
@@ -351,14 +373,24 @@ class Target:
         return other
 
 
-def _fingerprint(flat, ranges):
-    total = 0.0
-    for first, last in ranges:
-        total += (last - first) * 0.001
-        for i in range(first, last):
-            x, y, z = flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]
-            total += x + 1.618 * y + 2.718 * z + 0.01 * (i - first) * (x - y)
-    return total
+def _fingerprint(positions, ranges):
+    """A number that changes when any point of the ranges moves."""
+    indices, places = _range_indices(ranges)
+    if not len(indices):
+        return 0.0
+    p = positions[indices].astype(numpy.float64)
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    return float(len(indices) * 0.001 + numpy.sum(x + 1.618 * y + 2.718 * z + 0.01 * places * (x - y)))
+
+
+def _world_points(positions, ranges, to_world):
+    indices, _places = _range_indices(ranges)
+    if not len(indices):
+        return []
+    p = positions[indices].astype(numpy.float64)
+    m = numpy.array(to_world, dtype=numpy.float64)
+    world = p @ m[:3, :3].T + m[:3, 3]
+    return [Vector(row) for row in world]
 
 
 def _read_shape_frame(target, strokes):
@@ -487,18 +519,14 @@ def read_target(context, region=None, rv3d=None):
                 return None
             origin, x_axis, y_axis, _normal = shapes.drawing_plane(context, region, rv3d, obj)
             target.plane = Plane(origin, x_axis, y_axis)
-    flat = _all_positions(drawing)
+    positions = _all_positions(drawing)
     ranges = [_curve_point_range(drawing, index) for index in strokes]
-    to_world = target.to_world
-    points = []
-    for first, last in ranges:
-        for i in range(first, last):
-            points.append(to_world @ Vector((flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])))
-    if not points:
+    if not any(last > first for first, last in ranges):
         return None
-    target.points = points
-    target.first = points[0]
-    target.check = _fingerprint(flat, ranges)
+    # The world points are made only when they are needed (a new selection,
+    # an outside change): not on every redraw.
+    target.point_source = (positions, ranges, target.to_world)
+    target.check = _fingerprint(positions, ranges)
     target.key = (obj.name, layer.name, "controls" if controls else "", shape_key or tuple(strokes))
     _attach_state(target)
     return target
@@ -1366,15 +1394,11 @@ class Editor:
         strokes = target.strokes
         if target.shape is not None:
             strokes = shapes.find_shape_strokes(drawing, target.shape["id"]) or strokes
-        flat = _all_positions(drawing)
+        positions = _all_positions(drawing)
         ranges = [_curve_point_range(drawing, i) for i in strokes]
-        _STATE["check"] = _fingerprint(flat, ranges)
+        _STATE["check"] = _fingerprint(positions, ranges)
         plane = _STATE.get("plane") or target.plane
-        to_world = target.to_world
-        _STATE["points"] = [
-            plane.to2d(to_world @ Vector((flat[3 * i], flat[3 * i + 1], flat[3 * i + 2])))
-            for first, last in ranges for i in range(first, last)
-        ]
+        _STATE["points"] = [plane.to2d(p) for p in _world_points(positions, ranges, target.to_world)]
 
     def commit(self, m, h=None, totals=None):
         """Apply ``m`` and keep the gizmo's new frame."""
