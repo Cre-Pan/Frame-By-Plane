@@ -305,12 +305,6 @@ def _lattice_shape_geometry(armature, pose_bone, region=None, region_data=None):
     return knob_tris, area_tris, rim_points, head
 
 
-def _lattice_shape_triangles(armature, pose_bone, region_data=None):
-    """World triangles of one Lattice handle, as the overlay draws it."""
-    knob, area, _rim, _head = _lattice_shape_geometry(armature, pose_bone, None, region_data)
-    return knob + area
-
-
 def _visible_lattice_handles(context):
     try:
         from .lattice_bones import is_bones_object
@@ -1138,13 +1132,6 @@ def _label_text_color(rig):
         mix = (_LABEL_MIN_LUMINANCE - luminance) / max(1.0e-6, 1.0 - luminance)
         red, green, blue = (value + (1.0 - value) * mix for value in (red, green, blue))
     return (red, green, blue)
-
-
-def _rects_overlap(first, second, gap):
-    return not (
-        first[2] + gap <= second[0] or second[2] + gap <= first[0]
-        or first[3] + gap <= second[1] or second[3] + gap <= first[1]
-    )
 
 
 def spread_label_rects(rects, axis=1, gap=_LABEL_GAP_PX):

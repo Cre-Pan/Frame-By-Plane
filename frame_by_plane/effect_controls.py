@@ -3584,10 +3584,7 @@ def effect_controls_depsgraph_update(scene, depsgraph, *, updates=None):
                 ):
                     needs_control_refresh = True
                     needs_lattice_refresh = True
-            elif is_fbp_control:
-                if bool(getattr(update, "is_updated_transform", False)):
-                    needs_lattice_refresh = True
-            elif object_type == "CAMERA":
+            elif is_fbp_control or object_type == "CAMERA":
                 if bool(getattr(update, "is_updated_transform", False)):
                     needs_lattice_refresh = True
         elif isinstance(datablock, mesh_rna) and scene is not None:

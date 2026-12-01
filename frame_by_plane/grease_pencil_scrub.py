@@ -3183,7 +3183,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             rows = sorted(
                 self._transform_sources,
                 key=lambda item: (_rna_pointer(item[0]), item[1]),
-                reverse=(0 > current),
+                reverse=(current < 0),
             )
             restored_rows = []
             for layer, original in rows:
@@ -4826,8 +4826,8 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 self._cursor_in_owned_window = bool(in_window)
                 if in_window:
                     try:
-                        self._mouse_x = float(getattr(event, "mouse_region_x"))
-                        self._mouse_y = float(getattr(event, "mouse_region_y"))
+                        self._mouse_x = float(event.mouse_region_x)
+                        self._mouse_y = float(event.mouse_region_y)
                     except (AttributeError, TypeError, ValueError, OverflowError):
                         pass
             if event_type == "TIMER":
@@ -4980,8 +4980,8 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 self._magnetic_target_offset = 0.0
                 return {"RUNNING_MODAL"} if self._shortcut_pending else {"PASS_THROUGH"}
             try:
-                next_mouse_x = float(getattr(event, "mouse_region_x"))
-                next_mouse_y = float(getattr(event, "mouse_region_y"))
+                next_mouse_x = float(event.mouse_region_x)
+                next_mouse_y = float(event.mouse_region_y)
             except (AttributeError, TypeError, ValueError, OverflowError):
                 return {"RUNNING_MODAL"} if self._shortcut_pending else {"PASS_THROUGH"}
             if self._shortcut_pending and self._shortcut_anchor_pending:

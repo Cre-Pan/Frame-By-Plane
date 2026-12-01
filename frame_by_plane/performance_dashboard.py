@@ -7,7 +7,7 @@ import os
 import statistics
 import time
 import tracemalloc
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import bpy
 from bpy.props import (
@@ -71,7 +71,7 @@ _PROFILE_RUN_ACTIVE = False
 
 
 def _utc_now():
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def _safe_name(value, fallback=""):

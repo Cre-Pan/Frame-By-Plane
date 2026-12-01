@@ -1450,7 +1450,7 @@ def _fbp_bg_read_state_file():
         mtime_ns = int(getattr(stat, "st_mtime_ns", 0) or 0)
         if mtime_ns and mtime_ns == int(FBP_BG_RENDER_STATE.get("state_mtime_ns", 0) or 0):
             return True
-        with open(state_path, "r", encoding="utf-8") as stream:
+        with open(state_path, encoding="utf-8") as stream:
             payload = json.load(stream)
     except (OSError, json.JSONDecodeError, RuntimeError, TypeError, ValueError):
         return False

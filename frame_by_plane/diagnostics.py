@@ -224,9 +224,7 @@ def diagnostic_report_messages(text):
         candidate = ""
         if in_section and line:
             candidate = line[2:].strip() if line.startswith("- ") else line
-        elif line == "REVIEW REQUIRED":
-            candidate = line
-        elif ": FAIL" in line or ": ERROR" in line:
+        elif line == "REVIEW REQUIRED" or ": FAIL" in line or ": ERROR" in line:
             candidate = line
 
         if not candidate:

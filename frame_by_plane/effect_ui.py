@@ -918,7 +918,7 @@ def _fbp_build_auto_effect_ui_groups():
             continue
         if bool(definition.get("custom_ui", False)):
             continue
-        property_names = tuple((definition.get("property_map", {}) or {}))
+        property_names = tuple(definition.get("property_map", {}) or {})
         if not property_names:
             continue
         buckets = []
@@ -998,7 +998,7 @@ def fbp_effect_settings_ui_issues():
         if not definition:
             issues.append(f"{effect_id}: UI groups reference an unknown effect")
             continue
-        registered = set((definition.get("property_map", {}) or {})) | set(definition.get("extra_properties", ()))
+        registered = set(definition.get("property_map", {}) or {}) | set(definition.get("extra_properties", ()))
         grouped = []
         for _title, _icon, properties in groups:
             grouped.extend(properties)

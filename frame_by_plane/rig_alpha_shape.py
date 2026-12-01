@@ -18,7 +18,7 @@ Two outline styles are produced:
 from __future__ import annotations
 
 import os
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 from .lazy_numpy import np  # NumPy loads on first use, not at Blender start
 

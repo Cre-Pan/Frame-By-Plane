@@ -181,7 +181,7 @@ def fbp_apply_preferences_to_scene(scene, *, force=False, context=None):
 
 def fbp_mark_scenes_preferences_initialized(scenes=None):
     try:
-        scenes = scenes if scenes is not None else getattr(bpy.data, "scenes")
+        scenes = scenes if scenes is not None else bpy.data.scenes
         items = tuple(scenes)
     except FBP_DATA_ERRORS:
         return 0

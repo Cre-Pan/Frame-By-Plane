@@ -747,7 +747,7 @@ def fbp_native_modifiers_depsgraph_post(_scene, depsgraph):
     try:
         # Fewer objects: a layer (or a plane) may have been deleted.
         count = len(bpy.data.objects)
-        if 0 <= _OBJECT_COUNT[0] and count < _OBJECT_COUNT[0]:
+        if _OBJECT_COUNT[0] >= 0 and count < _OBJECT_COUNT[0]:
             _schedule_purge()
         _OBJECT_COUNT[0] = count
     except FBP_DATA_ERRORS:

@@ -217,10 +217,8 @@ def audit_effect_stack_presets(scene, *, repair=False):
             number += 1
         if candidate != name:
             warnings.append(
-                (
-                    f'Effect Stack Preset "{name or "<unnamed>"}" has an '
-                    "empty or duplicate name"
-                )
+                f'Effect Stack Preset "{name or "<unnamed>"}" has an '
+                "empty or duplicate name"
             )
             if repair:
                 preset.name = candidate
