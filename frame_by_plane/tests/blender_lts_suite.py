@@ -5369,7 +5369,6 @@ def test_blur_spiral_and_frame_stack_fallback(_module):
             bpy.data.images.remove(image)
         previous = frame_stack._OIIO[0]
         frame_stack._OIIO[0] = False
-        images_before = len(bpy.data.images)
         try:
             frame_stack._SIZES.clear()
             frame_stack._RAW.clear()
@@ -5396,7 +5395,8 @@ def test_blur_spiral_and_frame_stack_fallback(_module):
             frame_stack._poll()
             assert key not in frame_stack._PENDING
             assert frame_stack._cached_thumb(key) is not None
-            assert len(bpy.data.images) == images_before, "fallback leaked image datablocks"
+            readers = [image for image in bpy.data.images if image.filepath and Path(bpy.path.abspath(image.filepath)) == path]
+            assert all(image.users == 0 and not image.has_data for image in readers), [(i.name, i.users, i.has_data) for i in readers]
             results["fallback"] = "ok"
         finally:
             frame_stack._OIIO[0] = previous

@@ -33,7 +33,7 @@ from collections import OrderedDict
 
 import bpy
 
-from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_release_orphan_image, fbp_warn
 
 
 FBP_FRAME_STACK_EFFECT_ID = "FRAME_STACK"
@@ -122,10 +122,9 @@ def _bpy_read(path, key):
         pixels = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
     finally:
-        try:
-            bpy.data.images.remove(image)
-        except FBP_DATA_ERRORS:
-            pass
+        # Never delete Image IDs at runtime (stale GPU materials may still
+        # point at them): free the pixels; the empty ID is not saved.
+        fbp_release_orphan_image(image)
     result = (pixels.reshape(height, width, 4), is_float)
     _RAW[key] = result
     _RAW_BYTES[0] += int(pixels.nbytes)
