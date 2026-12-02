@@ -528,7 +528,7 @@ class FBP_OT_NavigateProjectHealthIssue(Operator):
     bl_idname = "fbp.navigate_project_health_issue"
     bl_label = "Navigate to Project Doctor Issue"
     bl_description = "Select the affected layer or open the associated data/source"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     index: IntProperty(default=-1, options={"HIDDEN", "SKIP_SAVE"})
 

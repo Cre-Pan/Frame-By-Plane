@@ -1644,6 +1644,7 @@ class FBP_OT_EditPendingPlane(Operator):
     bl_idname      = "fbp.edit_pending_plane"
     bl_label       = "Choose Images"
     bl_description = "Open file manager to assign images to this layer"
+    bl_options     = {'UNDO'}
 
     index:     IntProperty(description="Zero-based index of the frame, drawing, layer or setup entry targeted by this action.")
     target_uid: StringProperty(

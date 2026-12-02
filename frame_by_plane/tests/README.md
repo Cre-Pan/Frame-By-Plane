@@ -27,6 +27,22 @@ Blender processes:
 python tests/run_7_2_feature_gate.py --blender /path/to/blender
 ```
 
+## Undo with real input
+
+`undo_interactive_regression.py` draws, drags and presses keys in the 3D
+Viewport through the X server (XTest), then checks Ctrl+Z and Redo: Pen,
+shape tools and Shape Gizmo, Quick Shape, plane groups, Tab, the layer
+transform box and the main layer operators. It needs Linux and X11 (Xvfb
+without a display) and the OpenGL backend:
+
+```bash
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
+    --gpu-backend opengl --python tests/undo_interactive_regression.py
+```
+
+`FBP_UNDO_CASES=pen,groups` runs only some cases. Blender exits with code 1
+when a check fails.
+
 ## Result handling
 
 The launcher does **not** trust Blender's process exit code alone. Blender can exit with code `0` even when one or more Python tests failed. The generated JSON report is parsed and the launcher returns failure unless both conditions are true:

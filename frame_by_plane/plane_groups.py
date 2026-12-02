@@ -52,12 +52,18 @@ _DRAW_HANDLE = None
 _BADGE_HANDLE = None
 _LINE_SHADER = None
 
-# Scene pointer -> name of the entered group collection.
+# Scene key -> name of the entered group collection.
 _ENTERED = {}
-# Scene pointer -> names of the rigs currently faded by the isolation.
+# Scene key -> names of the rigs currently faded by the isolation.
 _FADED = {}
+# Scene key -> names of every rig faded in this session. Undo steps pushed
+# while a group was entered keep the fade: Undo/Redo restores these rigs.
+_EVER_FADED = {}
 # Material name -> viewport colour (RGB) before the fade darkened it.
 _SOLID_COLORS = {}
+# Material name -> that colour, kept after the plane is restored, for a fade
+# brought back by Undo/Redo.
+_SOLID_HISTORY = {}
 # Rigs restored before Save or a render, faded again right after.
 _SUSPENDED = {"active": False}
 
@@ -83,8 +89,9 @@ def _any_groups() -> bool:
 
 
 def _scene_key(scene) -> int:
+    """Key of a scene that Undo/Redo keeps (its memory address can change)."""
     try:
-        return int(scene.as_pointer()) if scene is not None else 0
+        return int(scene.session_uid) if scene is not None else 0
     except FBP_DATA_ERRORS:
         return 0
 
@@ -377,11 +384,19 @@ def _dim_solid_color(rig, faded):
             current = tuple(mat.diffuse_color)
             if faded:
                 original = _SOLID_COLORS.setdefault(mat.name, current[:3])
+                _SOLID_HISTORY[mat.name] = original
                 target = (*(value * ISOLATION_SOLID_DIM for value in original), current[3])
             else:
                 original = _SOLID_COLORS.pop(mat.name, None)
                 if original is None:
-                    continue
+                    # A fade brought back by Undo/Redo: restore it only when
+                    # the colour is still the darkened one.
+                    original = _SOLID_HISTORY.get(mat.name)
+                    if original is None or any(
+                        abs(value * ISOLATION_SOLID_DIM - shown) > 1.0e-5
+                        for value, shown in zip(original, current[:3])
+                    ):
+                        continue
                 target = (*original, current[3])
             if any(abs(a - b) > 1.0e-6 for a, b in zip(current, target)):
                 mat.diffuse_color = target
@@ -437,6 +452,7 @@ def apply_isolation(scene):
         if rig is not None:
             _fade_rig(rig, True)
     if wanted:
+        _EVER_FADED.setdefault(key, set()).update(wanted)
         _FADED[key] = wanted
     else:
         _FADED.pop(key, None)
@@ -486,7 +502,8 @@ def _restore_everything():
 
 def _reapply_everything():
     for scene in _all_scenes():
-        if _ENTERED.get(_scene_key(scene)):
+        key = _scene_key(scene)
+        if _ENTERED.get(key) or _FADED.get(key):
             apply_isolation(scene)
     return None
 
@@ -520,20 +537,24 @@ def fbp_plane_group_resume(*_args):
 def fbp_plane_group_load_pre(*_args):
     _ENTERED.clear()
     _FADED.clear()
+    _EVER_FADED.clear()
     _SOLID_COLORS.clear()
+    _SOLID_HISTORY.clear()
     _SUSPENDED["active"] = False
 
 
 @bpy.app.handlers.persistent
 def fbp_plane_group_undo_redo(*_args):
-    """Undo restores the saved materials: fade them again while inside."""
-    if not _ENTERED:
+    """Undo/Redo restores the materials of its step, faded or not: fade the
+    planes outside the entered group again, and restore the others (a step
+    pushed while a group was entered keeps its fade after the group is left)."""
+    if not _ENTERED and not _EVER_FADED:
         return
     for scene in _all_scenes():
         key = _scene_key(scene)
-        if key in _FADED:
-            # The restored data no longer carries the fade.
-            _FADED[key] = set()
+        if key in _EVER_FADED:
+            # Any rig faded in this session may be faded in the restored data.
+            _FADED[key] = set(_EVER_FADED[key])
     _schedule_reapply()
 
 
@@ -1124,7 +1145,9 @@ def unregister():
         pass
     _ENTERED.clear()
     _FADED.clear()
+    _EVER_FADED.clear()
     _SOLID_COLORS.clear()
+    _SOLID_HISTORY.clear()
     for handle in (_DRAW_HANDLE, _BADGE_HANDLE):
         if handle is not None:
             try:
