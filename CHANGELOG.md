@@ -25,6 +25,12 @@ All notable public changes to Frame By Plane are documented here.
 - **Pen** tool (its own toolbar group): Blender's Pen in Draw mode, with the brush's material, size, strength, color and Stroke Mode; the line's first and last points show with their handles; Enter or Esc ends the line.
 - Changing a setting of the last shape drawn keeps it where it was moved, turned or scaled since.
 
+### Masks
+
+- **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
+- Choosing the operation a mask already uses in the Mask Stack no longer reports a change or adds an Undo step.
+- The hidden Grease Pencil mask Threshold setting had the tooltip of an unrelated option.
+
 ## [9.0.0] - Unreleased
 
 ### Release

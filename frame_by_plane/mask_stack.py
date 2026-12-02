@@ -334,9 +334,13 @@ class FBP_OT_SetMaskStackOperation(Operator):
                 changed += 1
         if not rigs:
             return {"CANCELLED"}
+        if not changed:
+            # Already set everywhere, or the mask is not on these layers:
+            # nothing changed, so no Undo step is pushed either.
+            return {"CANCELLED"}
         self.report(
             {"INFO"},
-            f"{self.operation.title()} set on {changed or len(rigs)} layer(s)",
+            f"{self.operation.title()} set on {changed} layer(s)",
         )
         return {"FINISHED"}
 

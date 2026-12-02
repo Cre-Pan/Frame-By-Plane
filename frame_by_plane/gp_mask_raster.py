@@ -242,6 +242,34 @@ def _distance_to_points_numpy(points, grid_x, grid_y, resolution, np):
     return np.sqrt(distance_sq)
 
 
+def _point_band_numpy(points, width, grid_x, grid_y, resolution, np, bounds, local_band, out=None):
+    """Signed ``width - distance`` of a dot stroke, only near its points.
+
+    Pixels farther than ``local_band`` keep the background value: their alpha
+    is zero after Expand and Blur either way, as for the segment windows.
+    """
+    signed = out if out is not None else np.full((resolution, resolution), -1.0e6, dtype=np.float32)
+    try:
+        coords = np.asarray(points, dtype=np.float32)
+    except (TypeError, ValueError):
+        return signed
+    if coords.ndim != 2 or coords.shape[0] < 1 or coords.shape[1] < 2:
+        return signed
+    min_x, max_x, min_y, max_y = bounds
+    margin = max(float(local_band or 0.0), _axis_step(bounds, resolution) * 2.0)
+    for px, py in np.unique(coords[:, :2], axis=0).tolist():
+        x0, x2 = _coord_window(px, px, min_x, max_x, resolution, margin)
+        y0, y2 = _coord_window(py, py, min_y, max_y, resolution, margin)
+        if x2 <= x0 or y2 <= y0:
+            continue
+        gx = grid_x[:, x0:x2]
+        gy = grid_y[y0:y2, :]
+        dist = np.sqrt((gx - np.float32(px)) ** 2 + (gy - np.float32(py)) ** 2)
+        window = signed[y0:y2, x0:x2]
+        np.maximum(window, np.float32(width) - dist, out=window)
+    return signed
+
+
 def _segment_arrays(points, cyclic, np):
     try:
         coords = np.asarray(points, dtype=np.float32)
@@ -262,14 +290,17 @@ def _segment_arrays(points, cyclic, np):
 
 def _segment_distance_numpy(points, cyclic, grid_x, grid_y, resolution, np, widths=None, fallback_width=0.0, *, bounds=None, local_band=None, out=None):
     arrays = _segment_arrays(points, cyclic, np)
+    use_local = bool(bounds is not None and local_band is not None and float(local_band or 0.0) > 0.0)
     if arrays is None:
+        if widths is not None and use_local:
+            width = max(1.0e-6, _safe_float(max(widths) if widths else fallback_width, fallback_width))
+            return _point_band_numpy(points, width, grid_x, grid_y, resolution, np, bounds, local_band, out)
         distance = _distance_to_points_numpy(points, grid_x, grid_y, resolution, np)
         if widths is None:
             return distance
         width = max(1.0e-6, _safe_float(max(widths) if widths else fallback_width, fallback_width))
         return np.float32(width) - distance
     x1, y1, dx, dy, length_sq, valid_mask = arrays
-    use_local = bool(bounds is not None and local_band is not None and float(local_band or 0.0) > 0.0)
     if widths is None:
         distance_sq = np.full((resolution, resolution), np.inf, dtype=np.float32)
     else:
@@ -338,11 +369,19 @@ def _segment_distance_numpy(points, cyclic, grid_x, grid_y, resolution, np, widt
     return np.sqrt(distance_sq) if widths is None else signed
 
 
+_PARITY_CHUNK_ELEMENTS = 1 << 21
+
+
 def _contour_parity_window(contour_closed, grid_x, grid_y, resolution, np):
     """Even/odd parity of one closed contour, only inside its bounding box.
 
     Outside the box a ray to +X crosses the contour an even number of times,
     so the parity there is always False.
+
+    Scanline form: every edge crosses each row at most once, and toggles the
+    pixels left of that crossing. Counting crossings per (row, column) and
+    taking a suffix sum gives the same parity as testing every edge against
+    every pixel, at a cost of edges x rows instead of edges x pixels.
     """
     bounds = (float(grid_x[0, 0]), float(grid_x[0, -1]), float(grid_y[0, 0]), float(grid_y[-1, 0]))
     xs = [float(point[0]) for point in contour_closed]
@@ -351,6 +390,49 @@ def _contour_parity_window(contour_closed, grid_x, grid_y, resolution, np):
     y0, y2 = _coord_window(min(ys), max(ys), bounds[2], bounds[3], resolution, 0.0)
     if x2 <= x0 or y2 <= y0:
         return None
+    gx_row = grid_x[0, x0:x2]
+    if gx_row.shape[0] > 1 and not bool((gx_row[1:] >= gx_row[:-1]).all()):
+        return _contour_parity_window_dense(contour_closed, grid_x, grid_y, x0, x2, y0, y2, np)
+    gy = grid_y[y0:y2, 0][None, :]
+    rows = y2 - y0
+    cols = x2 - x0
+    # Same float32 arithmetic as the per-pixel test, one value per row.
+    x_prev = np.asarray(xs[-1:] + xs[:-1], dtype=np.float64)
+    y_prev = np.asarray(ys[-1:] + ys[:-1], dtype=np.float64)
+    x_cur = np.asarray(xs, dtype=np.float64)
+    y_cur = np.asarray(ys, dtype=np.float64)
+    denom = (y_cur - y_prev).astype(np.float32)
+    denom[np.abs(denom.astype(np.float64)) <= 1.0e-12] = np.float32(1.0e-12)
+    span_x = (x_cur - x_prev).astype(np.float32)[:, None]
+    y1 = y_prev.astype(np.float32)[:, None]
+    y2v = y_cur.astype(np.float32)[:, None]
+    x1 = x_prev.astype(np.float32)[:, None]
+    denom = denom[:, None]
+    counts = np.zeros(rows * (cols + 1), dtype=np.int64)
+    row_offsets = (np.arange(rows, dtype=np.int64) * (cols + 1))[None, :]
+    edge_chunk = max(1, _PARITY_CHUNK_ELEMENTS // max(1, rows))
+    for start in range(0, len(xs), edge_chunk):
+        stop = start + edge_chunk
+        crossing = (y1[start:stop] > gy) != (y2v[start:stop] > gy)
+        if not bool(crossing.any()):
+            continue
+        intersection = span_x[start:stop] * (gy - y1[start:stop]) / denom[start:stop] + x1[start:stop]
+        hits = intersection[crossing]
+        # Number of window columns strictly left of the crossing.
+        left = np.searchsorted(gx_row, hits, side="left")
+        left[np.isnan(hits)] = 0  # ``gx < nan`` toggles nothing
+        flat = np.broadcast_to(row_offsets, crossing.shape)[crossing] + left
+        counts += np.bincount(flat, minlength=counts.shape[0])
+    counts = counts.reshape(rows, cols + 1)
+    # A crossing with ``left`` columns toggles columns 0..left-1: the parity of
+    # column j is the number of crossings with left > j.
+    suffix = np.cumsum(counts[:, ::-1], axis=1)[:, ::-1]
+    inside = (suffix[:, 1:] & 1).astype(bool)
+    return y0, y2, x0, x2, inside
+
+
+def _contour_parity_window_dense(contour_closed, grid_x, grid_y, x0, x2, y0, y2, np):
+    """Per-pixel parity test, kept for grids that are not sorted along X."""
     gx = grid_x[:, x0:x2]
     gy = grid_y[y0:y2, :]
     inside = np.zeros((y2 - y0, x2 - x0), dtype=bool)
