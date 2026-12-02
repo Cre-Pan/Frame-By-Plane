@@ -467,6 +467,64 @@ def _fill_mask_numpy(polygons, grid_x, grid_y, resolution, np):
     return combined_inside
 
 
+# Points closer than this (in pixels of the mask) to the simplified line are
+# dropped before rasterizing. Dense hand-drawn strokes keep their shape and
+# pressure, but cost a fraction of the segments.
+_SIMPLIFY_PIXELS = 0.2
+_SIMPLIFY_MIN_POINTS = 8
+
+
+def _simplify_polyline(points, widths, tolerance, np):
+    """Douglas-Peucker on position and radius, for the raster only.
+
+    A point is kept when it lies farther than ``tolerance`` from the chord of
+    its neighbours that survive, or when its radius differs from the radius
+    interpolated along that chord by more than ``tolerance``. The drawn
+    stroke itself is never changed.
+    """
+    count = len(points)
+    if count < _SIMPLIFY_MIN_POINTS or not tolerance > 0.0:
+        return points, widths
+    try:
+        coords = np.asarray(points, dtype=np.float64)[:, :2]
+        radii = np.asarray(widths, dtype=np.float64)
+    except (TypeError, ValueError, IndexError):
+        return points, widths
+    if coords.shape != (count, 2) or radii.shape != (count,) or not bool(np.isfinite(coords).all()):
+        return points, widths
+    keep = np.zeros(count, dtype=bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, count - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        inner = coords[first + 1:last]
+        start = coords[first]
+        chord = coords[last] - start
+        length_sq = float(chord @ chord)
+        offset = inner - start
+        if length_sq <= 1.0e-24:
+            t = np.zeros(inner.shape[0])
+            distance = np.sqrt((offset * offset).sum(axis=1))
+        else:
+            t = np.clip((offset @ chord) / length_sq, 0.0, 1.0)
+            delta = offset - t[:, None] * chord
+            distance = np.sqrt((delta * delta).sum(axis=1))
+        radius_error = np.abs(radii[first + 1:last] - (radii[first] + (radii[last] - radii[first]) * t))
+        error = np.maximum(distance, radius_error)
+        worst = int(np.argmax(error))
+        if float(error[worst]) > tolerance:
+            split = first + 1 + worst
+            keep[split] = True
+            stack.append((first, split))
+            stack.append((split, last))
+    if bool(keep.all()):
+        return points, widths
+    indices = np.flatnonzero(keep).tolist()
+    return tuple(points[i] for i in indices), tuple(widths[i] for i in indices)
+
+
 def _line_signed_distance_numpy(polylines, bounds, resolution, stroke_width, np, band_margin, grid_x, grid_y):
     combined = np.full((resolution, resolution), -1.0e6, dtype=np.float32)
     for points, cyclic, line_width in tuple(polylines or ()):
@@ -474,6 +532,9 @@ def _line_signed_distance_numpy(polylines, bounds, resolution, stroke_width, np,
             continue
         widths = _width_samples(line_width, len(points), stroke_width)
         half_width = max(widths)
+        points, widths = _simplify_polyline(
+            points, widths, _axis_step(bounds, resolution) * _SIMPLIFY_PIXELS, np
+        )
         local_band = max(
             float(half_width) + float(band_margin or 0.0),
             _axis_step(bounds, resolution) * 3.0,
@@ -624,6 +685,20 @@ def _rgba_numpy(alpha, np):
     return rgba.reshape(-1)
 
 
+def _threshold_ramp(threshold):
+    """Return ``(low, span)`` of the alpha ramp for one Threshold value.
+
+    0.5 leaves the mask unchanged; lower values grow the soft edge (at 0 any
+    coverage is opaque), higher values trim it (at 1 only full coverage
+    stays). The ramp moves continuously: the former remap jumped from no
+    change at 0.5 to a strong trim at 0.49.
+    """
+    threshold = max(0.0, min(1.0, float(threshold)))
+    if threshold < 0.5:
+        return 0.0, max(1.0e-6, 2.0 * threshold)
+    return 2.0 * threshold - 1.0, max(1.0e-6, 2.0 - 2.0 * threshold)
+
+
 def generate_base_alpha(mask_geometry, canvas, resolution):
     """Return the reusable pre-Reveal NumPy alpha field when available.
 
@@ -684,7 +759,8 @@ def generate_base_alpha(mask_geometry, canvas, resolution):
         else:
             alpha = np.where(shifted >= 0.0, 1.0, 0.0).astype(np.float32, copy=False)
     if abs(threshold - 0.5) > 1.0e-6:
-        alpha = np.clip((alpha - threshold) / max(1.0e-6, 1.0 - threshold), 0.0, 1.0)
+        low, span = _threshold_ramp(threshold)
+        alpha = np.clip((alpha - low) / span, 0.0, 1.0)
     return alpha.astype(np.float32, copy=False)
 
 
@@ -739,6 +815,7 @@ def generate_pixels(
         else:
             alpha = 1.0 if shifted >= 0.0 else 0.0
         if abs(threshold - 0.5) > 1.0e-6:
-            alpha = max(0.0, min(1.0, (alpha - threshold) / max(1.0e-6, 1.0 - threshold)))
+            low, span = _threshold_ramp(threshold)
+            alpha = max(0.0, min(1.0, (alpha - low) / span))
         pixels.extend((alpha, alpha, alpha, alpha))
     return pixels

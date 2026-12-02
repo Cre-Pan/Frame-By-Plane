@@ -3,7 +3,8 @@
 The fill parity runs as a scanline and dot strokes rasterize only near their
 points. Both must give exactly the alpha of the per-pixel reference, at every
 resolution, with Blur, Expand and Threshold, including contours that pass
-through pixel centres.
+through pixel centres. Dense lines are simplified below a fraction of a pixel
+before rasterizing: their distance field must stay within that tolerance.
 
 Run inside Blender (NumPy is bundled) or any Python with NumPy:
 
@@ -175,12 +176,74 @@ def check_large_fill():
     assert np.array_equal(actual, expected)
 
 
+def check_simplify():
+    """Simplified dense strokes stay within the tolerance of the full stroke."""
+    rng = random.Random(11)
+    bounds = (-1.0, 1.0, -1.0, 1.0)
+    resolution = 512
+    grid_x, grid_y = raster._grid_numpy(bounds, resolution, np)
+    step = raster._axis_step(bounds, resolution)
+    polylines = []
+    for _ in range(12):
+        count = rng.choice((9, 40, 300))
+        cx, cy, radius = rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(0.05, 0.3)
+        points = tuple(
+            (
+                cx + radius * math.cos(math.tau * i / count) + rng.uniform(-0.3, 0.3) * step,
+                cy + radius * math.sin(math.tau * i / count) + rng.uniform(-0.3, 0.3) * step,
+            )
+            for i in range(count)
+        )
+        widths = tuple(0.01 + 0.005 * math.sin(i * 0.1) for i in range(count))
+        polylines.append((points, rng.random() < 0.5, widths))
+    original = raster._SIMPLIFY_PIXELS
+    try:
+        raster._SIMPLIFY_PIXELS = 0.0
+        full = raster._line_signed_distance_numpy(polylines, bounds, resolution, 0.002, np, 0.05, grid_x, grid_y)
+        raster._SIMPLIFY_PIXELS = original
+        simple = raster._line_signed_distance_numpy(polylines, bounds, resolution, 0.002, np, 0.05, grid_x, grid_y)
+    finally:
+        raster._SIMPLIFY_PIXELS = original
+    near = (full > -0.05) | (simple > -0.05)
+    error = float(np.abs(full[near] - simple[near]).max())
+    assert error <= 2.0 * original * step + 1.0e-6, (error, original * step)
+    reduced = sum(
+        len(raster._simplify_polyline(points, widths, original * step, np)[0])
+        for points, _cyclic, widths in polylines
+    )
+    assert reduced < sum(len(points) for points, _cyclic, _widths in polylines)
+
+
+def check_threshold_continuous():
+    """Threshold moves the soft edge smoothly; 0.5 is the identity."""
+    contour = ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))
+    geometry = Geometry(((contour,),), (), (-1.0, 1.0, -1.0, 1.0))
+    canvas = Canvas()
+    canvas.fbp_gp_mask_feather = 0.2
+    canvas.explicit.add("fbp_gp_mask_feather")
+    previous = None
+    for value in (0.0, 0.25, 0.49, 0.5, 0.51, 0.75, 1.0):
+        canvas.fbp_gp_mask_threshold = value
+        coverage = float(raster.generate_base_alpha(geometry, canvas, 128).mean())
+        if previous is not None:
+            assert coverage <= previous + 1.0e-6, (value, coverage, previous)
+            if value in (0.5, 0.51):
+                assert previous - coverage < 0.01, (value, coverage, previous)
+        previous = coverage
+    canvas.fbp_gp_mask_threshold = 0.5
+    identity = raster.generate_base_alpha(geometry, canvas, 128)
+    assert raster._threshold_ramp(0.5) == (0.0, 1.0)
+    assert float(identity.max()) == 1.0
+
+
 try:
     if np is None:
         raise RuntimeError("NumPy is required for the Grease Pencil mask raster test")
     check_parity()
     check_alpha()
     check_large_fill()
+    check_simplify()
+    check_threshold_continuous()
     print("FBPTEST gp_mask_raster: PASS")
 except Exception:
     traceback.print_exc()
