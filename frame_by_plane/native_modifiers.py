@@ -913,7 +913,7 @@ class FBP_OT_ShowLayerEffects(bpy.types.Operator):
     bl_idname = "fbp.show_layer_effects"
     bl_label = "Show Layer Effects"
     bl_description = "Make the layer's image plane the active object, so Modifiers shows its effects"
-    bl_options = {"INTERNAL"}
+    bl_options = {"INTERNAL", "UNDO"}
 
     def execute(self, context):
         active = getattr(context, "active_object", None)

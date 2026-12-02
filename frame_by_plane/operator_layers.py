@@ -1631,7 +1631,9 @@ class FBP_OT_GroupOrPass(Operator):
     bl_idname = "fbp.group_or_pass"
     bl_label = "Move Layers to Collection"
     bl_description = "Create one Blender Collection for the selected Frame By Plane layers, or an empty collection at the active Layer List location"
-    bl_options = {'INTERNAL'}
+    # The layer operators run nested and record no Undo step of their own:
+    # this shortcut records it (none when the key passes through).
+    bl_options = {'INTERNAL', 'UNDO'}
 
     def invoke(self, context, event):
         return bpy.ops.fbp.create_layer_collection('EXEC_DEFAULT')
@@ -1644,7 +1646,9 @@ class FBP_OT_UngroupOrPass(Operator):
     bl_idname = "fbp.ungroup_or_pass"
     bl_label = "Move Layers Out of Collection"
     bl_description = "Move selected Frame By Plane layers to the parent Collection; pass through when no nested layer is selected"
-    bl_options = {'INTERNAL'}
+    # The layer operators run nested and record no Undo step of their own:
+    # this shortcut records it (none when the key passes through).
+    bl_options = {'INTERNAL', 'UNDO'}
 
     def invoke(self, context, event):
         # A plane group selected as a whole is dissolved (Ungroup).
@@ -1667,6 +1671,7 @@ class FBP_OT_SelectAllLayers(Operator):
     bl_idname      = "fbp.select_all_layers"
     bl_label       = "Select All Layers"
     bl_description = "Select all Frame By Plane rigs in the scene"
+    bl_options     = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
         _fbp_deselect_layer_objects(context)

@@ -33,6 +33,15 @@ All notable public changes to Frame By Plane are documented here.
 - Choosing the operation a mask already uses in the Mask Stack no longer reports a change or adds an Undo step.
 - **Grease Pencil mask Threshold** (not shown in the panel yet) now moves the soft edge smoothly: below 0.5 the edge grows, above 0.5 it is trimmed. It used to jump from no change at 0.5 to a strong trim at 0.49, and its tooltip belonged to another option.
 
+### Undo (Ctrl+Z)
+
+- **Pen:** each new line is one Undo step. The first Ctrl+Z after a new line used to only take away the brush's style and show the line in Blender's default style.
+- **Ctrl+G / Ctrl+Shift+G** on layers are an Undo step again. They recorded none, so the next Ctrl+Z also undid the edit made before them and Redo could not group again.
+- **Tab** on a layer enters Edit Mode as an Undo step, as Blender's Tab. Ctrl+Z in Edit Mode used to jump past the start of Edit Mode and undo the edit made before Tab.
+- **Plane groups:** Undo or Redo after leaving a group no longer fades the planes outside it again (an Undo step saved while inside the group kept the fade).
+- Selecting with **Select All Layers**, a **Project Doctor** problem or a **Performance** row, **Show Layer Effects** and **Choose Images** in the setup list are Undo steps, as selections in Blender.
+- New interactive regression test with real mouse and keyboard input for the Pen, shape tools and Shape Gizmo, Quick Shape, plane groups, Tab, the layer transform box and the layer operators (Undo and Redo).
+
 ## [9.0.0] - Unreleased
 
 ### Release

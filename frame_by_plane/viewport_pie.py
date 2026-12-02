@@ -2779,7 +2779,9 @@ class FBP_OT_ToggleLayerEditMode(Operator):
     bl_idname = "fbp.toggle_layer_edit_mode"
     bl_label = "Edit Frame By Plane"
     bl_description = "Edit the mesh of the selected layer"
-    bl_options = {"INTERNAL"}
+    # As Blender's Tab: entering Edit Mode is an Undo step, so Ctrl+Z in
+    # Edit Mode stops there instead of undoing the edit made before Tab.
+    bl_options = {"INTERNAL", "UNDO"}
 
     @classmethod
     def poll(cls, context):

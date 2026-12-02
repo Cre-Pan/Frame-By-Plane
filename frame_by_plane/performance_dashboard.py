@@ -1388,7 +1388,7 @@ class FBP_OT_SelectPerformanceItem(Operator):
     bl_idname = "fbp.select_performance_item"
     bl_label = "Select Profiled Layer"
     bl_description = "Select the layer associated with this dashboard row"
-    bl_options = {"REGISTER"}
+    bl_options = {"REGISTER", "UNDO"}
 
     object_name: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
 
