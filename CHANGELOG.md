@@ -42,6 +42,15 @@ All notable public changes to Frame By Plane are documented here.
 - Selecting with **Select All Layers**, a **Project Doctor** problem or a **Performance** row, **Show Layer Effects** and **Choose Images** in the setup list are Undo steps, as selections in Blender.
 - New interactive regression test with real mouse and keyboard input for the Pen, shape tools and Shape Gizmo, Quick Shape, plane groups, Tab, the layer transform box and the layer operators (Undo and Redo).
 
+### Plane effects fixes
+
+- **Seed works again** in Felt Fuzz, Fiber Tufts, Paper Shards, Broken Glass, Knit & Crochet and Text Matrix, and **Stepped** in Wind. The Animate section of their modifier had an input with the same name, so the effect's own one stopped receiving the value. The Animate inputs are now called **Animate Seed** and **Animate Stepped**.
+- Removing an image effect also removes the setting readers it added to the layer material, instead of leaving unlinked nodes behind after each add and remove.
+- **Emission** no longer rebuilds the layer material when the layer already emits, and a real switch keeps the material name instead of adding ".001" every time.
+- The effect inputs in the Modifiers panel follow settings that only live on the layer (Pixelate grid size, the Animate section) right away.
+- **Gaussian, Directional and Depth Blur stay clean at large radii.** Their samples lie on a spiral (a row for Directional Blur) that turns at every pixel, so a wide blur no longer shows ghost copies, stripes or rings of the image; render samples smooth the remaining fine grain. Lower **Samples** now thin the blur instead of shrinking it, and Depth Blur reads 16 samples instead of 9. Saved files switch to the new blurs when opened.
+- **Frame Stack works in Blender builds without OpenImageIO**: drawings are then read through Blender's own image loader, a few per viewport update.
+
 ## [9.0.0] - Unreleased
 
 ### Release
