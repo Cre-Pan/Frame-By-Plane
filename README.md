@@ -100,7 +100,15 @@ Built on Blender's own image, sequence and movie datablocks, so scenes render wi
 
 ---
 
-## Prepared update: 9.0.1
+## Prepared update: 9.1.0
+
+- **Faster masks:** Grease Pencil masks rebuild in a fraction of the time; Mask Stack operations switch instantly.
+- **Undo (Ctrl+Z)** steps for the Pen, Ctrl+G / Ctrl+Shift+G, Tab and plane groups.
+- **Clean blurs at large radii** and plane effect fixes (Seed, Stepped, Emission); Frame Stack without OpenImageIO.
+
+See the [9.1.0 release notes](release-notes/9.1.0.md). It also includes everything from 9.0.1:
+
+### 9.0.1
 
 - **Shape Gizmo** reworked: movable pivot with snapping, rotate, slant and perspective, Location / Rotation / Scale fields.
 - **Shape handles** that follow each shape: roundness, sides and star points, inner radius, bend of lines and arrows.
@@ -183,11 +191,11 @@ See the complete [7.2.0 release notes](release-notes/7.2.0.md).
 
 | Computer | Release asset |
 |---|---|
-| Most Windows PCs | `frame_by_plane-9.0.1-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-9.0.1-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-9.0.1-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-9.0.1-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-9.0.1-linux_x64.zip` |
+| Most Windows PCs | `frame_by_plane-9.1.0-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-9.1.0-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-9.1.0-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-9.1.0-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-9.1.0-linux_x64.zip` |
 
 > [!IMPORTANT]
 > Do not install GitHub's automatically generated **Source code (zip)** archive. Install one of the Frame By Plane release assets listed above.
