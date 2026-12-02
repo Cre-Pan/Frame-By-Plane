@@ -1423,6 +1423,8 @@ class FBP_OT_SelectProjectHealthIssue(Operator):
         "Select the next Blender object associated with a Project Doctor issue; "
         "repeat to cycle through selectable problems"
     )
+    # Selecting objects is an Undo step, as in Blender.
+    bl_options = {'REGISTER', 'UNDO'}
 
     index: IntProperty(description='Zero-based item index used internally to target the selected row, frame, effect, preset or setup entry.', name="Issue Index", default=-1, options={"SKIP_SAVE"})
     cycle: BoolProperty(

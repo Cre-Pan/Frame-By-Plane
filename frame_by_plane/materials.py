@@ -328,7 +328,50 @@ def _fbp_reapply_registered_effects(rig, custom_states=None):
         fbp_warn("Could not reapply Frame by Plane effects", exc)
 
 
-def do_update_emission(rig):
+def _fbp_material_emission_matches(mat, use_emission):
+    """Return whether a rebuildable image material already uses this mode.
+
+    Native and Cutout image materials record the mode they were built with.
+    Rebuilding them again creates a new datablock (and a growing ``.001``
+    name) without changing a single node, so callers skip that case.
+    """
+    try:
+        if not (
+            bool(mat.get("fbp_native_sequence", False))
+            or bool(mat.get("fbp_drawing_material", False))
+        ):
+            return False
+        if "fbp_use_emission" not in mat:
+            return False
+        return bool(mat.get("fbp_use_emission")) == bool(use_emission)
+    except FBP_DATA_ERRORS:
+        return False
+
+
+def _fbp_keep_rebuilt_material_name(old_mat, new_mat):
+    """Give a rebuilt material the name of the one it replaces.
+
+    The rebuild creates the new datablock under the old name while the old one
+    still holds it, so Blender appends ``.001``; every Emission toggle added
+    another suffix. The retired material stays for Orphan Purge, renamed.
+    """
+    try:
+        base = str(old_mat.name)
+        if new_mat.name == base or int(getattr(old_mat, "users", 0) or 0) != 0:
+            return
+        old_mat.name = f"{base[:50]} • Retired"
+        new_mat.name = base
+    except FBP_DATA_ERRORS:
+        pass
+
+
+def do_update_emission(rig, *, force=False):
+    """Apply the layer's Emission mode to its owned materials.
+
+    ``force`` rebuilds image materials even when they already use the mode
+    (the explicit Update Emission operator); otherwise unchanged image
+    materials are kept as they are.
+    """
     plane = rig.fbp_plane_target
     if not plane:
         return
@@ -345,6 +388,8 @@ def do_update_emission(rig):
         custom_states = fbp_capture_custom_shader_effect_states(rig)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
         fbp_warn("Could not capture custom shader values before material rebuild", exc)
+    is_color_plane = bool(getattr(rig, 'fbp_is_color_plane', False))
+    rebuilt = False
     for i, mat in enumerate(list(plane.data.materials)):
         if (
             not mat
@@ -352,15 +397,20 @@ def do_update_emission(rig):
             or not getattr(mat, 'node_tree', None)
         ):
             continue
-        if getattr(rig, 'fbp_is_color_plane', False):
+        if is_color_plane:
             new_mat = fbp_rebuild_procedural_material_for_emission(mat, rig, use_emission)
+        elif not force and _fbp_material_emission_matches(mat, use_emission):
+            continue
         else:
             new_mat = rebuild_fbp_image_material(mat, use_emission=use_emission, opacity=opacity)
         if new_mat:
+            rebuilt = True
             plane.data.materials[i] = new_mat
             if new_mat != mat:
                 fbp_remove_unused_materials_and_images([mat])
-    _fbp_reapply_registered_effects(rig, custom_states=custom_states)
+                _fbp_keep_rebuilt_material_name(mat, new_mat)
+    if rebuilt:
+        _fbp_reapply_registered_effects(rig, custom_states=custom_states)
     if emission_effect_active:
         try:
             from .geometry_nodes import fbp_sync_emission_effect_surface

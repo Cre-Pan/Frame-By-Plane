@@ -752,7 +752,7 @@ class FBP_OT_UpdateEmission(Operator):
 
     def execute(self, context):
         for rig in get_selected_rigs(context):
-            do_update_emission(rig)
+            do_update_emission(rig, force=True)
         return {'FINISHED'}
 
 class FBP_OT_UpdateOpacity(Operator):

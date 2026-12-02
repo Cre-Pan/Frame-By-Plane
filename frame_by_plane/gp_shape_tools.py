@@ -1306,6 +1306,7 @@ class FBP_OT_GPPen(Operator):
             self._finish(context)
             return {"FINISHED"}
         self._done = False
+        self._styled = None
         self._timer = context.window_manager.event_timer_add(0.05, window=context.window)
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
@@ -1319,8 +1320,28 @@ class FBP_OT_GPPen(Operator):
                 return {"FINISHED"}
             return {"PASS_THROUGH"}
         if event.value == "RELEASE" and event.type in {"LEFTMOUSE", "RIGHTMOUSE"} or event.type in {"ESC", "RIGHTMOUSE"}:
+            if not self._done and event.value == "RELEASE":
+                # Style the new line now: this handler sees the release before
+                # the Pen, which finishes on it and records its Undo step.
+                # Styled later, the line would take a second step and the
+                # first Ctrl+Z would show it with Blender's default style.
+                self._styled = self._style_new(context)
             self._done = True
         return {"PASS_THROUGH"}
+
+    def _style_new(self, context):
+        """Style the strokes the Pen added; returns how many strokes there are."""
+        drawing = _pen_drawing(context)
+        if drawing is None or self._before is None:
+            return None
+        try:
+            count = len(drawing.strokes)
+            for index in range(self._before, count):
+                _pen_style_stroke(drawing, index, self._style)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn_once("gp_shape_tools.pen_style", "Could not style the Pen stroke", exc)
+            return None
+        return count
 
     def _finish(self, context):
         drawing = _pen_drawing(context)
@@ -1340,7 +1361,11 @@ class FBP_OT_GPPen(Operator):
         except FBP_DATA_ERRORS as exc:
             fbp_warn_once("gp_shape_tools.pen_style", "Could not style the Pen stroke", exc)
             return
-        if styled:
+        # Strokes styled before the Pen's own Undo step need no step of their
+        # own; one is pushed only for strokes styled after it (the Pen ended
+        # at once, or added a line after the release).
+        already = getattr(self, "_styled", None)
+        if styled and (already is None or len(drawing.strokes) > already):
             try:
                 bpy.ops.ed.undo_push(message="Pen")
             except RuntimeError:
