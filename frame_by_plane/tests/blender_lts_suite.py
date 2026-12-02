@@ -5310,6 +5310,107 @@ def test_effect_audit_followup_contract(_module):
     return results
 
 
+def test_blur_spiral_and_frame_stack_fallback(_module):
+    """Blurs sample a per-pixel turned spiral; Frame Stack reads without OIIO."""
+    import numpy as np
+    geo = importlib.import_module(f"{PACKAGE}.geometry_nodes")
+    builtin = importlib.import_module(f"{PACKAGE}.builtin_effects")
+    registry = importlib.import_module(f"{PACKAGE}.effects_registry")
+    frame_stack = importlib.import_module(f"{PACKAGE}.frame_stack")
+    owned = []
+    results = {}
+    try:
+        rig = _effect_stack_fixture_rig("FBP Blur Spiral")
+        owned.extend((rig, *rig.children_recursive))
+        for effect_id, taps in (("GAUSSIAN_BLUR", 25), ("DIRECTIONAL_BLUR", 25), ("DEPTH_BLUR", 16)):
+            assert geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False, inherit_active_group=False), effect_id
+            _flush_fbp_safe_tasks()
+            tree = geo._fbp_find_shader_effect_nodes_for_rig(rig, effect_id)[0].node_tree
+            definition = registry.FBP_EFFECT_REGISTRY[effect_id]
+            assert int(tree.get("fbp_effect_contract_version", 0)) >= 3, (effect_id, tree.name)
+            assert builtin._builtin_group_is_complete(tree, definition), effect_id
+            noise = [node for node in tree.nodes if node.bl_idname == "ShaderNodeTexWhiteNoise"]
+            assert len(noise) == 1 and noise[0].inputs["Vector"].is_linked, (effect_id, len(noise))
+            images = [node for node in tree.nodes if node.type == "TEX_IMAGE"]
+            assert len(images) == taps, (effect_id, len(images))
+            if effect_id != "DEPTH_BLUR":
+                # Every tap stays gated by Samples, so unused taps can be muted.
+                assert int(tree.get("fbp_sample_tap_count", 0) or 0) == taps, (effect_id, tree.get("fbp_sample_tap_count"))
+            # A group saved before the spiral is swapped on load.
+            tree["fbp_effect_contract_version"] = 2
+            assert not builtin._builtin_group_is_complete(tree, definition)
+            assert builtin.fbp_upgrade_stale_effect_groups(registry.FBP_EFFECT_REGISTRY, SOURCE / "assets") >= 1
+            upgraded = geo._fbp_find_shader_effect_nodes_for_rig(rig, effect_id)[0].node_tree
+            assert int(upgraded.get("fbp_effect_contract_version", 0)) >= 3, effect_id
+            results[effect_id] = len(images)
+            assert geo.fbp_remove_effect(rig, effect_id), effect_id
+
+        # Frame Stack without OpenImageIO: Blender's loader on the main thread.
+        folder = WORKDIR / "fbp_frame_stack_fallback"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "drawing.png"
+        image = bpy.data.images.new("FBP Stack Fallback", 8, 4, alpha=True)
+        try:
+            pixels = []
+            for y in range(4):
+                for x in range(8):
+                    # Left half opaque red, right half transparent; top rows green.
+                    if x >= 4:
+                        pixels.extend((0.0, 0.0, 0.0, 0.0))
+                    elif y >= 2:
+                        pixels.extend((0.0, 1.0, 0.0, 1.0))
+                    else:
+                        pixels.extend((1.0, 0.0, 0.0, 1.0))
+            image.pixels[:] = pixels
+            image.filepath_raw = str(path)
+            image.file_format = "PNG"
+            image.save()
+        finally:
+            bpy.data.images.remove(image)
+        previous = frame_stack._OIIO[0]
+        frame_stack._OIIO[0] = False
+        images_before = len(bpy.data.images)
+        try:
+            frame_stack._SIZES.clear()
+            frame_stack._RAW.clear()
+            assert frame_stack._source_size(str(path)) == (8, 4, False)
+            full = frame_stack._decode(str(path), 1, 8, 4, False)
+            assert full.dtype == np.uint8 and full.shape == (4, 8, 4)
+            # Bottom-up like the atlas: row 0 is the bottom (red) row.
+            assert tuple(full[0, 0]) == (255, 0, 0, 255), tuple(full[0, 0])
+            assert tuple(full[3, 0]) == (0, 255, 0, 255), tuple(full[3, 0])
+            assert int(full[0, 7, 3]) == 0
+            # Half size: transparent pixels never darken the box filter.
+            half = frame_stack._decode(str(path), 2, 4, 2, False)
+            assert tuple(half[0, 0]) == (255, 0, 0, 255), tuple(half[0, 0])
+            assert tuple(half[1, 1]) == (0, 255, 0, 255), tuple(half[1, 1])
+            assert int(half[0, 3, 3]) == 0
+            # Larger cell than the drawing: the drawing sits at the cell's top-left.
+            padded = frame_stack._decode(str(path), 2, 6, 3, False)
+            assert tuple(padded[2, 0]) == (0, 255, 0, 255) and int(padded[0, 0, 3]) == 0, padded[:, 0].tolist()
+            # Deferred requests finish on the main-thread timer, not on workers.
+            key = frame_stack._thumb_key(str(path), 1)
+            frame_stack._THUMBS.pop(key, None)
+            assert frame_stack._request(str(path), 1, 8, 4, False, False) is None
+            assert isinstance(frame_stack._PENDING.get(key), frame_stack._MainThreadJob)
+            frame_stack._poll()
+            assert key not in frame_stack._PENDING
+            assert frame_stack._cached_thumb(key) is not None
+            assert len(bpy.data.images) == images_before, "fallback leaked image datablocks"
+            results["fallback"] = "ok"
+        finally:
+            frame_stack._OIIO[0] = previous
+            frame_stack._SIZES.clear()
+            frame_stack._RAW.clear()
+    finally:
+        for obj in reversed(owned):
+            try:
+                bpy.data.objects.remove(obj, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
+    return results
+
+
 def test_effect_review_fixes_contract(_module):
     """Effect review: own Seed/Stepped inputs, clean removal, Emission material."""
     geo = importlib.import_module(f"{PACKAGE}.geometry_nodes")
@@ -7490,6 +7591,7 @@ def run_background():
             ("effect_audit_fixes_contract", test_effect_audit_fixes_contract),
             ("effect_audit_followup_contract", test_effect_audit_followup_contract),
             ("effect_review_fixes_contract", test_effect_review_fixes_contract),
+            ("blur_spiral_and_frame_stack_fallback", test_blur_spiral_and_frame_stack_fallback),
             ("composite_materials_skip_static_frames", test_composite_materials_skip_static_frames),
             ("rigless_gesture_select_dense_mesh", test_rigless_gesture_select_dense_mesh),
             ("rig_styles_and_perfect_shape", test_rig_styles_and_perfect_shape),

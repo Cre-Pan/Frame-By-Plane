@@ -1243,7 +1243,7 @@ FBP_EFFECT_REGISTRY = {
         "asset_id": "frame_by_plane.shader.gaussian_blur.611", "enabled_key": "fbp_effect_gaussian_blur",
         "input_socket": "Color In", "output_socket": "Color Out", "uv_input_socket": "UV Vector",
         "alpha_input_socket": "Alpha In", "alpha_output_socket": "Alpha Out",
-        "private_group": True, "image_aware": True, "uses_source_texel": True, "builtin": True, "prebundled": True,
+        "private_group": True, "image_aware": True, "uses_source_texel": True, "builtin": True,
         
         "supports": ("IMAGE", "SEQUENCE"),
         "required_input_sockets": ("Use Image Sample", "Radius X", "Radius Y", "Samples", "Factor", "Texel X", "Texel Y"),
@@ -1260,7 +1260,7 @@ FBP_EFFECT_REGISTRY = {
         "asset_id": "frame_by_plane.shader.directional_blur.611", "enabled_key": "fbp_effect_directional_blur",
         "input_socket": "Color In", "output_socket": "Color Out", "uv_input_socket": "UV Vector",
         "alpha_input_socket": "Alpha In", "alpha_output_socket": "Alpha Out",
-        "private_group": True, "image_aware": True, "uses_source_texel": True, "builtin": True, "prebundled": True,
+        "private_group": True, "image_aware": True, "uses_source_texel": True, "builtin": True,
         "supports": ("IMAGE", "SEQUENCE"),
         "required_input_sockets": ("Use Image Sample", "Angle", "Distance", "Samples", "Factor", "Texel X", "Texel Y"),
         "property_map": {

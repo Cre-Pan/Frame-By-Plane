@@ -13,7 +13,9 @@ small things from Python:
 Cells belong to drawings (files), not to slices: when the playhead moves, the
 slices just read other cells and nothing is written, unless a drawing that
 was never seen comes into view. Drawings are read with OpenImageIO on worker
-threads while the viewport keeps running; a slice appears as soon as its
+threads while the viewport keeps running (a Blender build without
+OpenImageIO reads them through Blender's own image loader on the main thread,
+a few per viewport tick); a slice appears as soon as its
 drawing has arrived. When every drawing of the layer fits, all of them are
 read once in the background and later playback writes nothing at all.
 Renders and background processes read what they need before returning.
@@ -26,6 +28,7 @@ from __future__ import annotations
 import math
 import os
 import threading
+import time
 from collections import OrderedDict
 
 import bpy
@@ -55,6 +58,12 @@ _EXECUTOR = [None]
 _POLL_REGISTERED = [False]
 _WAITING = {}                    # (rig name, modifier name) -> True
 _SIGNATURES = {}                 # modifier pointer -> input signature
+_OIIO = [None]                   # True when OpenImageIO can be imported
+_RAW = OrderedDict()             # file key -> (bottom-up float array, is_float)
+_RAW_BYTES = [0]
+_RAW_BUDGET = 192 * 1024 * 1024
+# Main-thread decoding time per viewport tick without OpenImageIO.
+_MAIN_THREAD_SLICE = 0.03
 
 
 def _geo():
@@ -79,6 +88,66 @@ def _file_key(path):
     return (path, int(stat.st_mtime_ns), int(stat.st_size))
 
 
+def _oiio_available():
+    """True when the OpenImageIO Python module ships with this Blender."""
+    if _OIIO[0] is None:
+        try:
+            import OpenImageIO  # noqa: F401
+            _OIIO[0] = True
+        except Exception:  # A missing or broken binding is not fatal.
+            _OIIO[0] = False
+    return bool(_OIIO[0])
+
+
+def _bpy_read(path, key):
+    """Full-size bottom-up RGBA float pixels of a file read through Blender.
+
+    Main thread only. Used when OpenImageIO is missing. ``Image.pixels``
+    holds the file values without colour management: straight alpha for
+    8/16-bit files, premultiplied linear for float files, the same values
+    the OpenImageIO path reads. The last few reads are kept so reading the
+    size and then the pixels of a drawing loads the file once.
+    """
+    import numpy as np
+    cached = _RAW.get(key)
+    if cached is not None:
+        _RAW.move_to_end(key)
+        return cached
+    image = bpy.data.images.load(path, check_existing=False)
+    try:
+        width, height = (int(value) for value in image.size)
+        if width <= 0 or height <= 0:
+            raise ValueError("unreadable image")
+        is_float = bool(image.is_float)
+        pixels = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+    finally:
+        try:
+            bpy.data.images.remove(image)
+        except FBP_DATA_ERRORS:
+            pass
+    result = (pixels.reshape(height, width, 4), is_float)
+    _RAW[key] = result
+    _RAW_BYTES[0] += int(pixels.nbytes)
+    while _RAW_BYTES[0] > _RAW_BUDGET and len(_RAW) > 1:
+        _old, (old, _flag) = _RAW.popitem(last=False)
+        _RAW_BYTES[0] -= int(old.nbytes)
+    return result
+
+
+def _scene_linear_colorspace():
+    """Name of the scene linear colour space in this Blender's OCIO config."""
+    try:
+        items = bpy.types.ColorManagedInputColorspaceSettings.bl_rna.properties["name"].enum_items
+        names = {item.identifier for item in items}
+    except (AttributeError, KeyError, TypeError):
+        return ""
+    for name in ("Linear Rec.709", "Linear", "Linear BT.709"):
+        if name in names:
+            return name
+    return ""
+
+
 def _source_size(path):
     """``(width, height, is_float)`` of a file from its header, cached."""
     key = _file_key(path)
@@ -87,23 +156,62 @@ def _source_size(path):
     if key in _SIZES:
         return _SIZES[key]
     size = None
-    try:
-        import OpenImageIO as oiio
-        source = oiio.ImageInput.open(path)
-        if source:
-            try:
-                spec = source.spec()
-                if spec.width > 0 and spec.height > 0:
-                    is_float = str(spec.format).lower() in {"float", "half", "double"}
-                    size = (int(spec.width), int(spec.height), bool(is_float))
-            finally:
-                source.close()
-    except Exception:  # OIIO raises its own error types.
-        size = None
+    if _oiio_available():
+        try:
+            import OpenImageIO as oiio
+            source = oiio.ImageInput.open(path)
+            if source:
+                try:
+                    spec = source.spec()
+                    if spec.width > 0 and spec.height > 0:
+                        is_float = str(spec.format).lower() in {"float", "half", "double"}
+                        size = (int(spec.width), int(spec.height), bool(is_float))
+                finally:
+                    source.close()
+        except Exception:  # OIIO raises its own error types.
+            size = None
+    else:
+        try:
+            pixels, is_float = _bpy_read(path, key)
+            size = (int(pixels.shape[1]), int(pixels.shape[0]), bool(is_float))
+        except (ImportError, MemoryError, OSError) + FBP_DATA_ERRORS:
+            size = None
     if len(_SIZES) >= 4096:
         _SIZES.clear()
     _SIZES[key] = size
     return size
+
+
+def _decode_bpy(path, factor, cell_w, cell_h, is_float):
+    """Main-thread twin of :func:`_decode` for Blender without OpenImageIO."""
+    import numpy as np
+    key = _file_key(path)
+    if key is None:
+        raise ValueError("missing image")
+    pixels, file_float = _bpy_read(path, key)
+    source_h, source_w = pixels.shape[:2]
+    width = max(1, min(cell_w, source_w // factor))
+    height = max(1, min(cell_h, source_h // factor))
+    # Top-down like OpenImageIO, so the cell layout below matches _decode.
+    top_down = pixels[::-1]
+    if factor > 1 and (width, height) != (source_w, source_h):
+        block = top_down[:height * factor, :width * factor].astype(np.float32)
+        if not file_float:
+            # Box filter on associated alpha keeps drawing edges from darkening.
+            block = block.copy()
+            block[..., :3] *= block[..., 3:4]
+        block = block.reshape(height, factor, width, factor, 4).mean(axis=(1, 3))
+        if not file_float:
+            alpha = block[..., 3:4]
+            block[..., :3] = np.where(alpha > 1e-6, block[..., :3] / np.maximum(alpha, 1e-6), 0.0)
+    else:
+        block = top_down[:height, :width]
+    out = np.zeros((cell_h, cell_w, 4), dtype=np.float32 if is_float else np.uint8)
+    if is_float:
+        out[:height, :width] = block
+    else:
+        out[:height, :width] = np.clip(np.rint(block * 255.0), 0, 255).astype(np.uint8)
+    return np.ascontiguousarray(out[::-1])
 
 
 def _decode(path, factor, cell_w, cell_h, is_float):
@@ -115,6 +223,8 @@ def _decode(path, factor, cell_w, cell_h, is_float):
     reads with associated alpha, so the box filter never darkens the edges
     of a drawing, and does the filtering on its own threads.
     """
+    if not _oiio_available():
+        return _decode_bpy(path, factor, cell_w, cell_h, is_float)
     import numpy as np
     import OpenImageIO as oiio
     pixel_type = oiio.FLOAT if is_float else oiio.UINT8
@@ -180,6 +290,38 @@ def _decode_job(path, key, factor, cell_w, cell_h, is_float):
     return ("ok", path, key, None)
 
 
+class _MainThreadJob:
+    """Future stand-in for a drawing decoded on the main thread.
+
+    Without OpenImageIO drawings are read through ``bpy``, which must not run
+    on worker threads. ``_poll`` runs queued jobs a few at a time; a blocking
+    caller runs its job at once through ``result()``.
+    """
+
+    __slots__ = ("args", "status")
+
+    def __init__(self, *args):
+        self.args = args
+        self.status = None
+
+    def done(self):
+        return self.status is not None
+
+    def cancel(self):
+        return self.status is None
+
+    def result(self):
+        if self.status is None:
+            self.status = _decode_job(*self.args)
+        return self.status
+
+
+def _submit(path, key, factor, cell_w, cell_h, is_float):
+    if _oiio_available():
+        return _executor().submit(_decode_job, path, key, factor, cell_w, cell_h, is_float)
+    return _MainThreadJob(path, key, factor, cell_w, cell_h, is_float)
+
+
 def _executor():
     if _EXECUTOR[0] is None:
         from concurrent.futures import ThreadPoolExecutor
@@ -217,7 +359,7 @@ def _request(path, factor, cell_w, cell_h, is_float, blocking):
             return None
         return _cached_thumb(key)
     if future is None:
-        _PENDING[key] = _executor().submit(_decode_job, path, key, factor, cell_w, cell_h, is_float)
+        _PENDING[key] = _submit(path, key, factor, cell_w, cell_h, is_float)
     return None
 
 
@@ -230,7 +372,7 @@ def _prefetch_many(jobs, blocking):
             continue
         future = _PENDING.get(key)
         if future is None:
-            future = _executor().submit(_decode_job, path, key, factor, cell_w, cell_h, is_float)
+            future = _submit(path, key, factor, cell_w, cell_h, is_float)
             _PENDING[key] = future
         futures.append((key, future))
     if blocking:
@@ -243,6 +385,12 @@ def _prefetch_many(jobs, blocking):
 
 def _poll():
     """Main-thread timer: finish decoded drawings and refresh their stacks."""
+    started = time.perf_counter()
+    for future in tuple(_PENDING.values()):
+        if isinstance(future, _MainThreadJob) and not future.done():
+            future.result()
+            if time.perf_counter() - started > _MAIN_THREAD_SLICE:
+                break
     finished = [key for key, future in _PENDING.items() if future.done()]
     for key in finished:
         future = _PENDING.pop(key)
@@ -964,6 +1112,9 @@ def _sync_atlas(rig, modifier, plane, material, source_node, source_image, timin
         colorspace, alpha_mode = "sRGB", "STRAIGHT"
     if is_float:
         alpha_mode = "PREMUL"
+        if not _oiio_available():
+            # Blender's loader already turned float pixels to scene linear.
+            colorspace = _scene_linear_colorspace() or colorspace
     elif alpha_mode not in {"STRAIGHT", "NONE", "CHANNEL_PACKED"}:
         alpha_mode = "STRAIGHT"
 
@@ -1085,6 +1236,8 @@ def fbp_frame_stack_shutdown():
     with _LOCK:
         _THUMBS.clear()
         _THUMB_BYTES[0] = 0
+    _RAW.clear()
+    _RAW_BYTES[0] = 0
 
 
 def fbp_frame_stack_inputs_changed(modifier):

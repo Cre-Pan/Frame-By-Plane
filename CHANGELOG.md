@@ -31,6 +31,8 @@ All notable public changes to Frame By Plane are documented here.
 - Removing an image effect also removes the setting readers it added to the layer material, instead of leaving unlinked nodes behind after each add and remove.
 - **Emission** no longer rebuilds the layer material when the layer already emits, and a real switch keeps the material name instead of adding ".001" every time.
 - The effect inputs in the Modifiers panel follow settings that only live on the layer (Pixelate grid size, the Animate section) right away.
+- **Gaussian, Directional and Depth Blur stay clean at large radii.** Their samples lie on a spiral (a row for Directional Blur) that turns at every pixel, so a wide blur no longer shows ghost copies, stripes or rings of the image; render samples smooth the remaining fine grain. Lower **Samples** now thin the blur instead of shrinking it, and Depth Blur reads 16 samples instead of 9. Saved files switch to the new blurs when opened.
+- **Frame Stack works in Blender builds without OpenImageIO**: drawings are then read through Blender's own image loader, a few per viewport update.
 
 ## [9.0.0] - Unreleased
 
