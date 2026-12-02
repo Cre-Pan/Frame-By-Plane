@@ -5310,6 +5310,92 @@ def test_effect_audit_followup_contract(_module):
     return results
 
 
+def test_effect_review_fixes_contract(_module):
+    """Effect review: own Seed/Stepped inputs, clean removal, Emission material."""
+    geo = importlib.import_module(f"{PACKAGE}.geometry_nodes")
+    registry = importlib.import_module(f"{PACKAGE}.effects_registry")
+    owned = []
+    results = {}
+
+    def fixture(name):
+        rig = _effect_stack_fixture_rig(name)
+        owned.extend((rig, *rig.children_recursive))
+        return rig
+
+    def input_names(modifier):
+        return [
+            item.name for item in modifier.node_group.interface.items_tree
+            if getattr(item, "item_type", "") == "SOCKET" and getattr(item, "in_out", "") == "INPUT"
+        ]
+
+    try:
+        # The Animate section must not reuse the name of an effect's own input:
+        # a repeated name made Seed (or Wind's Stepped) unreachable.
+        checked = {
+            "FELT_FUZZ": ("fbp_felt_seed", "Seed", 7),
+            "FIBER_TUFTS": ("fbp_fiber_seed", "Seed", 7),
+            "PAPER_SHARDS": ("fbp_shards_seed", "Seed", 7),
+            "KNIT_CROCHET": ("fbp_yarn_seed", "Seed", 7),
+            "TEXT_MATRIX": ("fbp_text_matrix_seed", "Seed", 7),
+            "WIND_BENDER": ("fbp_wind_stepped", "Stepped", 3),
+        }
+        rig = fixture("FBP Effect Review Inputs")
+        for effect_id, (prop_name, socket_name, value) in checked.items():
+            assert geo.fbp_add_effect(
+                rig, effect_id, select_object_mask_helper=False, inherit_active_group=False,
+            ), effect_id
+            _flush_fbp_safe_tasks()
+            modifier = geo.fbp_find_effect_modifier(rig, effect_id)
+            names = input_names(modifier)
+            repeated = sorted({name for name in names if names.count(name) > 1})
+            assert not repeated, (effect_id, repeated)
+            setattr(rig, prop_name, value)
+            _flush_fbp_safe_tasks()
+            identifier = geo._fbp_interface_input_identifier(modifier.node_group, socket_name)
+            assert identifier, (effect_id, socket_name)
+            assert geo._fbp_modifier_input_get(modifier, identifier) == value, effect_id
+            assert geo.fbp_remove_effect(rig, effect_id), effect_id
+        results["inputs"] = len(checked)
+
+        # Removing an image effect also removes the Modifiers-panel readers it
+        # added to the material.
+        rig = fixture("FBP Effect Review Removal")
+        assert geo.fbp_add_effect(rig, "INVERT", select_object_mask_helper=False, inherit_active_group=False)
+        _flush_fbp_safe_tasks()
+        assert geo.fbp_remove_effect(rig, "INVERT")
+        _flush_fbp_safe_tasks()
+        leftovers = [
+            node.name for material in geo._fbp_plane_materials(rig)
+            for node in material.node_tree.nodes if node.get("fbp_shell_attribute")
+        ]
+        assert not leftovers, leftovers
+
+        # Emission on a layer that already emits keeps its material; a real
+        # switch keeps the material name instead of adding ".001" each time.
+        rig = fixture("FBP Effect Review Emission")
+        assert rig.fbp_use_emission
+        material = geo._fbp_plane_materials(rig)[0]
+        name = material.name
+        for _index in range(2):
+            assert geo.fbp_add_effect(rig, "EMISSION", select_object_mask_helper=False, inherit_active_group=False)
+            assert geo.fbp_remove_effect(rig, "EMISSION")
+        assert geo._fbp_plane_materials(rig)[0] == material
+        rig.fbp_use_emission = False
+        _flush_fbp_safe_tasks()
+        assert geo.fbp_add_effect(rig, "EMISSION", select_object_mask_helper=False, inherit_active_group=False)
+        assert geo.fbp_remove_effect(rig, "EMISSION")
+        assert geo._fbp_plane_materials(rig)[0].name == name, geo._fbp_plane_materials(rig)[0].name
+        results["emission_material"] = name
+        assert registry.fbp_effect_definition("EMISSION")
+    finally:
+        for obj in reversed(owned):
+            try:
+                bpy.data.objects.remove(obj, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
+    return results
+
+
 def test_composite_materials_skip_static_frames(_module):
     """Scrubbing a plain mixed stack leaves composites alone; timing stays native.
 
@@ -7403,6 +7489,7 @@ def run_background():
             ("knit_crochet_stitches", test_knit_crochet_stitches),
             ("effect_audit_fixes_contract", test_effect_audit_fixes_contract),
             ("effect_audit_followup_contract", test_effect_audit_followup_contract),
+            ("effect_review_fixes_contract", test_effect_review_fixes_contract),
             ("composite_materials_skip_static_frames", test_composite_materials_skip_static_frames),
             ("rigless_gesture_select_dense_mesh", test_rigless_gesture_select_dense_mesh),
             ("rig_styles_and_perfect_shape", test_rig_styles_and_perfect_shape),

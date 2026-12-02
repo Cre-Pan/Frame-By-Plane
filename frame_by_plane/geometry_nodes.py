@@ -7078,6 +7078,11 @@ def fbp_update_shader_effect(
             pass
         _fbp_refresh_geometry_source_materials(rig)
         _fbp_sync_effect_shell_values(rig)
+    elif property_names and not explicit_nodes:
+        # A setting that only lives on the layer (Pixelate's grid size, a
+        # choice) leaves the material untouched, but its input in the
+        # Modifiers panel still has to follow the new value.
+        _fbp_sync_effect_shell_values(rig)
     return changed
 
 
@@ -11618,6 +11623,8 @@ def update_effect_setting_cb(self, context, effect_id, prop_name, instance_id=""
                     sync_alpha=False,
                     property_names=requested,
                 )
+            if prop_name not in (definition.get("property_map", {}) or {}):
+                _fbp_sync_effect_panel_mirror(rig, effect_id)
         else:
             fbp_update_shader_effect(
                 rig,
@@ -11647,6 +11654,29 @@ def update_effect_setting_cb(self, context, effect_id, prop_name, instance_id=""
         "fbp_luma_matte_source_display",
     }:
         fbp_sync_matte_source_visibility(scene)
+
+
+def _fbp_sync_effect_panel_mirror(rig, effect_id):
+    """Show a layer-only setting in the effect's Modifiers-panel input.
+
+    Those inputs follow the layer when the plane is re-evaluated; a setting
+    that changes nothing in the geometry or material (the Animate section
+    while Animate is off, a playback/render quality) left them stale.
+    """
+    definition = fbp_effect_definition(effect_id)
+    try:
+        if definition.get("kind") == "GEOMETRY":
+            if bool(definition.get("custom", False)):
+                return 0
+            modifier = fbp_find_effect_modifier(rig, effect_id)
+            if modifier is None:
+                return 0
+            from .effect_shells import fbp_sync_geometry_panel_inputs
+            return fbp_sync_geometry_panel_inputs(rig, effect_id, modifier)
+        return _fbp_sync_effect_shell_values(rig) or 0
+    except (ImportError, *FBP_DATA_ERRORS) as exc:
+        fbp_warn("Could not refresh the effect's modifier inputs", exc)
+        return 0
 
 
 def update_effect_animation_setting_cb(self, context, effect_id, suffix):
@@ -11683,6 +11713,7 @@ def update_effect_animation_setting_cb(self, context, effect_id, suffix):
                     effect_id,
                     property_names=property_names,
                 )
+        _fbp_sync_effect_panel_mirror(rig, effect_id)
 
 
 def update_mesh_wiggle_enabled_cb(self, context):

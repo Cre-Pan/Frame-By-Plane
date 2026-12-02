@@ -25,6 +25,13 @@ All notable public changes to Frame By Plane are documented here.
 - **Pen** tool (its own toolbar group): Blender's Pen in Draw mode, with the brush's material, size, strength, color and Stroke Mode; the line's first and last points show with their handles; Enter or Esc ends the line.
 - Changing a setting of the last shape drawn keeps it where it was moved, turned or scaled since.
 
+### Plane effects fixes
+
+- **Seed works again** in Felt Fuzz, Fiber Tufts, Paper Shards, Broken Glass, Knit & Crochet and Text Matrix, and **Stepped** in Wind. The Animate section of their modifier had an input with the same name, so the effect's own one stopped receiving the value. The Animate inputs are now called **Animate Seed** and **Animate Stepped**.
+- Removing an image effect also removes the setting readers it added to the layer material, instead of leaving unlinked nodes behind after each add and remove.
+- **Emission** no longer rebuilds the layer material when the layer already emits, and a real switch keeps the material name instead of adding ".001" every time.
+- The effect inputs in the Modifiers panel follow settings that only live on the layer (Pixelate grid size, the Animate section) right away.
+
 ## [9.0.0] - Unreleased
 
 ### Release

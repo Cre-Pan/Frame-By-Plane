@@ -1065,6 +1065,41 @@ def _section_native_inputs(interface, effect_id, definition, entries):
     return panels
 
 
+# Revision 2: added inputs never reuse the name of one of the effect's own
+# inputs (see ``_unique_native_labels``).
+_GEOMETRY_INPUTS_REVISION = 2
+
+
+def _unique_native_labels(interface, entries):
+    """Rename added inputs whose label an input of the effect already uses.
+
+    A mesh effect's own settings are found by socket name. The Animate
+    section adds "Seed" and "Stepped", which several bundled groups already
+    have (Felt Fuzz, Fiber Tufts, Paper Shards, Broken Glass, Knit & Crochet,
+    Text Matrix, Wind). Two inputs with one name make that name ambiguous, so
+    the effect's own Seed or Stepped stopped reaching the modifier.
+    """
+    taken = {
+        str(item.name) for item in interface.items_tree
+        if getattr(item, "item_type", "") == "SOCKET"
+        and getattr(item, "in_out", "") == "INPUT"
+    }
+    result = []
+    for entry in entries:
+        label, section = str(entry[4]), str(entry[6] or "")
+        if label in taken:
+            candidate = f"{section} {label}" if section and section != label else f"{label} 2"
+            index = 2
+            while candidate in taken:
+                index += 1
+                candidate = f"{label} {index}"
+            label = candidate
+            entry = entry[:4] + (label,) + entry[5:]
+        taken.add(label)
+        result.append(entry)
+    return result
+
+
 def fbp_extend_geometry_group(group, effect_id):
     """Give a mesh effect's node group the panel controls it lacks.
 
@@ -1076,7 +1111,7 @@ def fbp_extend_geometry_group(group, effect_id):
     """
     if group is None:
         return False
-    marker = f"{_SHELL_UI_VERSION}:{effect_id}"
+    marker = f"{_SHELL_UI_VERSION}.{_GEOMETRY_INPUTS_REVISION}:{effect_id}"
     try:
         if str(group.get(_GEOMETRY_INPUTS_KEY, "") or "") == marker:
             return False
@@ -1121,6 +1156,7 @@ def fbp_extend_geometry_group(group, effect_id):
         mapped_sockets = set((definition.get("property_map", {}) or {}).keys())
         entries = _shell_layout_entries(effect_id, skip=mapped_sockets)
         entries = [entry[:3] + ("RIG" if entry[3] == "MATERIAL" else entry[3],) + entry[4:] for entry in entries]
+        entries = _unique_native_labels(interface, entries)
         before = {item.identifier for item in interface.items_tree if getattr(item, "item_type", "") == "SOCKET"}
         panels_before = {
             int(item.as_pointer()) for item in interface.items_tree if getattr(item, "item_type", "") == "PANEL"
@@ -1640,6 +1676,39 @@ def fbp_shell_reposition(rig):
     return geo._fbp_apply_modifier_order_exact(plane, ordered)
 
 
+def _remove_orphan_attribute_nodes(rig, tokens):
+    """Remove the setting readers of shells whose effect was removed.
+
+    The effect node is already gone when its shell is dropped, so the
+    readers can no longer be found through it: without this every add and
+    remove of an image effect left unlinked Attribute nodes in the material.
+    """
+    geo = _geo()
+    materials = list(geo._fbp_plane_materials(rig))
+    try:
+        owner = geo._fbp_effect_stack_owner_id(rig)
+        if owner:
+            materials.extend(
+                material for material in bpy.data.materials
+                if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner
+            )
+    except FBP_DATA_ERRORS:
+        pass
+    removed = 0
+    for material in materials:
+        tree = getattr(material, "node_tree", None)
+        if tree is None:
+            continue
+        for node in tuple(tree.nodes):
+            try:
+                if str(node.get(_SHELL_ATTR_NODE_KEY, "") or "") in tokens:
+                    tree.nodes.remove(node)
+                    removed += 1
+            except FBP_DATA_ERRORS:
+                continue
+    return removed
+
+
 def fbp_shell_maintain(rig):
     """Drop shells of removed effects, then re-link and re-place the others."""
     shells = fbp_shell_modifiers(rig)
@@ -1648,6 +1717,7 @@ def fbp_shell_maintain(rig):
     geo = _geo()
     active = set(geo._fbp_mixed_effect_tokens(rig))
     changed = False
+    dropped = set()
     for token, modifier in shells:
         if token in active:
             continue
@@ -1657,8 +1727,11 @@ def fbp_shell_maintain(rig):
             if group is not None and group.users == 0:
                 bpy.data.node_groups.remove(group)
             changed = True
+            dropped.add(token)
         except FBP_DATA_ERRORS:
             continue
+    if dropped:
+        _remove_orphan_attribute_nodes(rig, dropped)
     for token, modifier in fbp_shell_modifiers(rig):
         # Files saved before every panel control became an input.
         if _shell_needs_rebuild(modifier.node_group):
