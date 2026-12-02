@@ -242,6 +242,34 @@ def _distance_to_points_numpy(points, grid_x, grid_y, resolution, np):
     return np.sqrt(distance_sq)
 
 
+def _point_band_numpy(points, width, grid_x, grid_y, resolution, np, bounds, local_band, out=None):
+    """Signed ``width - distance`` of a dot stroke, only near its points.
+
+    Pixels farther than ``local_band`` keep the background value: their alpha
+    is zero after Expand and Blur either way, as for the segment windows.
+    """
+    signed = out if out is not None else np.full((resolution, resolution), -1.0e6, dtype=np.float32)
+    try:
+        coords = np.asarray(points, dtype=np.float32)
+    except (TypeError, ValueError):
+        return signed
+    if coords.ndim != 2 or coords.shape[0] < 1 or coords.shape[1] < 2:
+        return signed
+    min_x, max_x, min_y, max_y = bounds
+    margin = max(float(local_band or 0.0), _axis_step(bounds, resolution) * 2.0)
+    for px, py in np.unique(coords[:, :2], axis=0).tolist():
+        x0, x2 = _coord_window(px, px, min_x, max_x, resolution, margin)
+        y0, y2 = _coord_window(py, py, min_y, max_y, resolution, margin)
+        if x2 <= x0 or y2 <= y0:
+            continue
+        gx = grid_x[:, x0:x2]
+        gy = grid_y[y0:y2, :]
+        dist = np.sqrt((gx - np.float32(px)) ** 2 + (gy - np.float32(py)) ** 2)
+        window = signed[y0:y2, x0:x2]
+        np.maximum(window, np.float32(width) - dist, out=window)
+    return signed
+
+
 def _segment_arrays(points, cyclic, np):
     try:
         coords = np.asarray(points, dtype=np.float32)
@@ -262,14 +290,17 @@ def _segment_arrays(points, cyclic, np):
 
 def _segment_distance_numpy(points, cyclic, grid_x, grid_y, resolution, np, widths=None, fallback_width=0.0, *, bounds=None, local_band=None, out=None):
     arrays = _segment_arrays(points, cyclic, np)
+    use_local = bool(bounds is not None and local_band is not None and float(local_band or 0.0) > 0.0)
     if arrays is None:
+        if widths is not None and use_local:
+            width = max(1.0e-6, _safe_float(max(widths) if widths else fallback_width, fallback_width))
+            return _point_band_numpy(points, width, grid_x, grid_y, resolution, np, bounds, local_band, out)
         distance = _distance_to_points_numpy(points, grid_x, grid_y, resolution, np)
         if widths is None:
             return distance
         width = max(1.0e-6, _safe_float(max(widths) if widths else fallback_width, fallback_width))
         return np.float32(width) - distance
     x1, y1, dx, dy, length_sq, valid_mask = arrays
-    use_local = bool(bounds is not None and local_band is not None and float(local_band or 0.0) > 0.0)
     if widths is None:
         distance_sq = np.full((resolution, resolution), np.inf, dtype=np.float32)
     else:
@@ -338,11 +369,19 @@ def _segment_distance_numpy(points, cyclic, grid_x, grid_y, resolution, np, widt
     return np.sqrt(distance_sq) if widths is None else signed
 
 
+_PARITY_CHUNK_ELEMENTS = 1 << 21
+
+
 def _contour_parity_window(contour_closed, grid_x, grid_y, resolution, np):
     """Even/odd parity of one closed contour, only inside its bounding box.
 
     Outside the box a ray to +X crosses the contour an even number of times,
     so the parity there is always False.
+
+    Scanline form: every edge crosses each row at most once, and toggles the
+    pixels left of that crossing. Counting crossings per (row, column) and
+    taking a suffix sum gives the same parity as testing every edge against
+    every pixel, at a cost of edges x rows instead of edges x pixels.
     """
     bounds = (float(grid_x[0, 0]), float(grid_x[0, -1]), float(grid_y[0, 0]), float(grid_y[-1, 0]))
     xs = [float(point[0]) for point in contour_closed]
@@ -351,6 +390,49 @@ def _contour_parity_window(contour_closed, grid_x, grid_y, resolution, np):
     y0, y2 = _coord_window(min(ys), max(ys), bounds[2], bounds[3], resolution, 0.0)
     if x2 <= x0 or y2 <= y0:
         return None
+    gx_row = grid_x[0, x0:x2]
+    if gx_row.shape[0] > 1 and not bool((gx_row[1:] >= gx_row[:-1]).all()):
+        return _contour_parity_window_dense(contour_closed, grid_x, grid_y, x0, x2, y0, y2, np)
+    gy = grid_y[y0:y2, 0][None, :]
+    rows = y2 - y0
+    cols = x2 - x0
+    # Same float32 arithmetic as the per-pixel test, one value per row.
+    x_prev = np.asarray(xs[-1:] + xs[:-1], dtype=np.float64)
+    y_prev = np.asarray(ys[-1:] + ys[:-1], dtype=np.float64)
+    x_cur = np.asarray(xs, dtype=np.float64)
+    y_cur = np.asarray(ys, dtype=np.float64)
+    denom = (y_cur - y_prev).astype(np.float32)
+    denom[np.abs(denom.astype(np.float64)) <= 1.0e-12] = np.float32(1.0e-12)
+    span_x = (x_cur - x_prev).astype(np.float32)[:, None]
+    y1 = y_prev.astype(np.float32)[:, None]
+    y2v = y_cur.astype(np.float32)[:, None]
+    x1 = x_prev.astype(np.float32)[:, None]
+    denom = denom[:, None]
+    counts = np.zeros(rows * (cols + 1), dtype=np.int64)
+    row_offsets = (np.arange(rows, dtype=np.int64) * (cols + 1))[None, :]
+    edge_chunk = max(1, _PARITY_CHUNK_ELEMENTS // max(1, rows))
+    for start in range(0, len(xs), edge_chunk):
+        stop = start + edge_chunk
+        crossing = (y1[start:stop] > gy) != (y2v[start:stop] > gy)
+        if not bool(crossing.any()):
+            continue
+        intersection = span_x[start:stop] * (gy - y1[start:stop]) / denom[start:stop] + x1[start:stop]
+        hits = intersection[crossing]
+        # Number of window columns strictly left of the crossing.
+        left = np.searchsorted(gx_row, hits, side="left")
+        left[np.isnan(hits)] = 0  # ``gx < nan`` toggles nothing
+        flat = np.broadcast_to(row_offsets, crossing.shape)[crossing] + left
+        counts += np.bincount(flat, minlength=counts.shape[0])
+    counts = counts.reshape(rows, cols + 1)
+    # A crossing with ``left`` columns toggles columns 0..left-1: the parity of
+    # column j is the number of crossings with left > j.
+    suffix = np.cumsum(counts[:, ::-1], axis=1)[:, ::-1]
+    inside = (suffix[:, 1:] & 1).astype(bool)
+    return y0, y2, x0, x2, inside
+
+
+def _contour_parity_window_dense(contour_closed, grid_x, grid_y, x0, x2, y0, y2, np):
+    """Per-pixel parity test, kept for grids that are not sorted along X."""
     gx = grid_x[:, x0:x2]
     gy = grid_y[y0:y2, :]
     inside = np.zeros((y2 - y0, x2 - x0), dtype=bool)
@@ -385,6 +467,64 @@ def _fill_mask_numpy(polygons, grid_x, grid_y, resolution, np):
     return combined_inside
 
 
+# Points closer than this (in pixels of the mask) to the simplified line are
+# dropped before rasterizing. Dense hand-drawn strokes keep their shape and
+# pressure, but cost a fraction of the segments.
+_SIMPLIFY_PIXELS = 0.2
+_SIMPLIFY_MIN_POINTS = 8
+
+
+def _simplify_polyline(points, widths, tolerance, np):
+    """Douglas-Peucker on position and radius, for the raster only.
+
+    A point is kept when it lies farther than ``tolerance`` from the chord of
+    its neighbours that survive, or when its radius differs from the radius
+    interpolated along that chord by more than ``tolerance``. The drawn
+    stroke itself is never changed.
+    """
+    count = len(points)
+    if count < _SIMPLIFY_MIN_POINTS or not tolerance > 0.0:
+        return points, widths
+    try:
+        coords = np.asarray(points, dtype=np.float64)[:, :2]
+        radii = np.asarray(widths, dtype=np.float64)
+    except (TypeError, ValueError, IndexError):
+        return points, widths
+    if coords.shape != (count, 2) or radii.shape != (count,) or not bool(np.isfinite(coords).all()):
+        return points, widths
+    keep = np.zeros(count, dtype=bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, count - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        inner = coords[first + 1:last]
+        start = coords[first]
+        chord = coords[last] - start
+        length_sq = float(chord @ chord)
+        offset = inner - start
+        if length_sq <= 1.0e-24:
+            t = np.zeros(inner.shape[0])
+            distance = np.sqrt((offset * offset).sum(axis=1))
+        else:
+            t = np.clip((offset @ chord) / length_sq, 0.0, 1.0)
+            delta = offset - t[:, None] * chord
+            distance = np.sqrt((delta * delta).sum(axis=1))
+        radius_error = np.abs(radii[first + 1:last] - (radii[first] + (radii[last] - radii[first]) * t))
+        error = np.maximum(distance, radius_error)
+        worst = int(np.argmax(error))
+        if float(error[worst]) > tolerance:
+            split = first + 1 + worst
+            keep[split] = True
+            stack.append((first, split))
+            stack.append((split, last))
+    if bool(keep.all()):
+        return points, widths
+    indices = np.flatnonzero(keep).tolist()
+    return tuple(points[i] for i in indices), tuple(widths[i] for i in indices)
+
+
 def _line_signed_distance_numpy(polylines, bounds, resolution, stroke_width, np, band_margin, grid_x, grid_y):
     combined = np.full((resolution, resolution), -1.0e6, dtype=np.float32)
     for points, cyclic, line_width in tuple(polylines or ()):
@@ -392,6 +532,9 @@ def _line_signed_distance_numpy(polylines, bounds, resolution, stroke_width, np,
             continue
         widths = _width_samples(line_width, len(points), stroke_width)
         half_width = max(widths)
+        points, widths = _simplify_polyline(
+            points, widths, _axis_step(bounds, resolution) * _SIMPLIFY_PIXELS, np
+        )
         local_band = max(
             float(half_width) + float(band_margin or 0.0),
             _axis_step(bounds, resolution) * 3.0,
@@ -542,6 +685,20 @@ def _rgba_numpy(alpha, np):
     return rgba.reshape(-1)
 
 
+def _threshold_ramp(threshold):
+    """Return ``(low, span)`` of the alpha ramp for one Threshold value.
+
+    0.5 leaves the mask unchanged; lower values grow the soft edge (at 0 any
+    coverage is opaque), higher values trim it (at 1 only full coverage
+    stays). The ramp moves continuously: the former remap jumped from no
+    change at 0.5 to a strong trim at 0.49.
+    """
+    threshold = max(0.0, min(1.0, float(threshold)))
+    if threshold < 0.5:
+        return 0.0, max(1.0e-6, 2.0 * threshold)
+    return 2.0 * threshold - 1.0, max(1.0e-6, 2.0 - 2.0 * threshold)
+
+
 def generate_base_alpha(mask_geometry, canvas, resolution):
     """Return the reusable pre-Reveal NumPy alpha field when available.
 
@@ -602,7 +759,8 @@ def generate_base_alpha(mask_geometry, canvas, resolution):
         else:
             alpha = np.where(shifted >= 0.0, 1.0, 0.0).astype(np.float32, copy=False)
     if abs(threshold - 0.5) > 1.0e-6:
-        alpha = np.clip((alpha - threshold) / max(1.0e-6, 1.0 - threshold), 0.0, 1.0)
+        low, span = _threshold_ramp(threshold)
+        alpha = np.clip((alpha - low) / span, 0.0, 1.0)
     return alpha.astype(np.float32, copy=False)
 
 
@@ -657,6 +815,7 @@ def generate_pixels(
         else:
             alpha = 1.0 if shifted >= 0.0 else 0.0
         if abs(threshold - 0.5) > 1.0e-6:
-            alpha = max(0.0, min(1.0, (alpha - threshold) / max(1.0e-6, 1.0 - threshold)))
+            low, span = _threshold_ramp(threshold)
+            alpha = max(0.0, min(1.0, (alpha - low) / span))
         pixels.extend((alpha, alpha, alpha, alpha))
     return pixels
