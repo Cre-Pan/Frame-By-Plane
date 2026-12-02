@@ -45,6 +45,8 @@ TESTS = (
     "runtime_performance_regression.py",
     "advanced_render_regression.py",
     "solid_mask_view_regression.py",
+    "gp_mask_raster_regression.py",
+    "mask_stack_operation_regression.py",
     "group_rig_options_regression.py",
 )
 

@@ -653,6 +653,7 @@ def _fbp_combine_mask_sockets(
     index,
     x=0.0,
     y=0.0,
+    effect_id="",
 ):
     """Build one bounded boolean-matte operation and return its result socket."""
     if (
@@ -677,6 +678,9 @@ def _fbp_combine_mask_sockets(
         node["fbp_local_effect_mask_helper"] = True
         node["fbp_local_effect_mask_kind"] = kind
         node["fbp_mask_stack_operation"] = operation
+        # Lets an operation change between Add, Subtract and Intersect edit
+        # this node in place instead of rebuilding the whole mask stage.
+        node["fbp_mask_stack_effect"] = str(effect_id or "")
         return node
 
     if operation == "ADD":
@@ -701,6 +705,58 @@ def _fbp_combine_mask_sockets(
     links.new(current, combine.inputs[0])
     links.new(socket, combine.inputs[1])
     return combine.outputs[0]
+
+
+_FBP_SINGLE_NODE_MASK_OPERATIONS = {
+    "ADD": ("MAXIMUM", False, "Add Masks"),
+    "SUBTRACT": ("SUBTRACT", True, "Subtract Mask"),
+    "INTERSECT": ("MULTIPLY", False, "Intersect Masks"),
+}
+
+
+def _fbp_set_mask_stack_operation_in_place(materials, effect_id, previous, operation):
+    """Switch Add/Subtract/Intersect on existing combine nodes.
+
+    These three are one Math node each, so only its operation changes.
+    Returns False when a full rebuild is needed: Difference uses two nodes,
+    and stacks built before the nodes were tagged cannot be matched.
+    """
+    target = _FBP_SINGLE_NODE_MASK_OPERATIONS.get(str(operation or "").upper())
+    if target is None or str(previous or "").upper() not in _FBP_SINGLE_NODE_MASK_OPERATIONS:
+        return False
+    math_operation, use_clamp, label = target
+    effect_id = str(effect_id or "")
+    helpers = []
+    for material in tuple(materials or ()):
+        tree = getattr(material, "node_tree", None)
+        if tree is None:
+            continue
+        try:
+            for node in tree.nodes:
+                if "fbp_mask_stack_operation" not in node:
+                    continue
+                tagged = node.get("fbp_mask_stack_effect", None)
+                if tagged is None:
+                    return False
+                if str(tagged) == effect_id:
+                    helpers.append(node)
+        except FBP_DATA_ERRORS:
+            return False
+    try:
+        for node in helpers:
+            if node.bl_idname != "ShaderNodeMath":
+                return False
+        for node in helpers:
+            old_label = str(node.label or "")
+            node.operation = math_operation
+            node.use_clamp = use_clamp
+            if old_label and old_label in node.name:
+                node.name = node.name.replace(old_label, label, 1)
+            node.label = label
+            node["fbp_mask_stack_operation"] = str(operation).upper()
+    except FBP_DATA_ERRORS:
+        return False
+    return True
 
 
 def _fbp_combined_mask_factor(
@@ -739,6 +795,7 @@ def _fbp_combined_mask_factor(
             index=index,
             x=x,
             y=y,
+            effect_id=_fbp_shader_effect_id(node),
         )
     return current
 
