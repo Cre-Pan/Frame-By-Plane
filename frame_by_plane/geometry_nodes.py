@@ -683,8 +683,12 @@ def fbp_set_mask_stack_operation(
     if not changed and previous == operation and not error:
         return False
     if rebuild:
-        for material in _fbp_plane_materials(rig):
-            _fbp_rebuild_shader_stage(material, "MASK")
+        materials = list(_fbp_plane_materials(rig))
+        if error or not _fbp_set_mask_stack_operation_in_place(
+            materials, mask_effect_id, previous, operation
+        ):
+            for material in materials:
+                _fbp_rebuild_shader_stage(material, "MASK")
     return True
 
 
@@ -14563,6 +14567,7 @@ from .effect_shader_routing import (  # noqa: E402
     _fbp_color_stage_evaluation_nodes,
     _fbp_combine_mask_sockets,
     _fbp_combined_mask_factor,
+    _fbp_set_mask_stack_operation_in_place,
     _fbp_connect_base_mask_uv_inputs,
     _fbp_connect_color_aux_uv,
     _fbp_connect_local_mask_uv_inputs,
