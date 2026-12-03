@@ -271,3 +271,41 @@ def mask_box(mask, threshold=1.0e-4):
         return None
     columns = np.flatnonzero((mask > threshold).any(axis=0))
     return (int(columns[0]), int(rows[0]), int(columns[-1]) + 1, int(rows[-1]) + 1)
+
+
+def affine_resample(source, matrix, offset, box):
+    """Pixels of ``box`` (x0, y0, x1, y1) sampled from ``source`` (h, w, 4,
+    straight alpha) through an affine map: an output pixel center q reads
+    ``source`` at ``matrix @ q + offset`` (source pixel centers at i + 0.5).
+
+    Bilinear, with colors weighted by alpha so transparent pixels do not
+    darken the edges; outside ``source`` is transparent. Returns straight
+    alpha pixels of shape (y1 - y0, x1 - x0, 4)."""
+    x0, y0, x1, y1 = box
+    height, width = source.shape[:2]
+    qx = np.arange(x0, x1, dtype=np.float64)[None, :] + 0.5
+    qy = np.arange(y0, y1, dtype=np.float64)[:, None] + 0.5
+    (a, b), (c, d) = matrix
+    sx = a * qx + b * qy + offset[0] - 0.5
+    sy = c * qx + d * qy + offset[1] - 0.5
+    ix = np.floor(sx).astype(np.int64)
+    iy = np.floor(sy).astype(np.int64)
+    fx = (sx - ix).astype(np.float32)[..., None]
+    fy = (sy - iy).astype(np.float32)[..., None]
+    padded = np.zeros((height + 2, width + 2, 4), dtype=np.float32)
+    padded[1:-1, 1:-1, :3] = source[..., :3] * source[..., 3:4]
+    padded[1:-1, 1:-1, 3] = source[..., 3]
+    # Indices into the padded source (one transparent pixel all around).
+    ix0 = np.clip(ix + 1, 0, width + 1)
+    ix1 = np.clip(ix + 2, 0, width + 1)
+    iy0 = np.clip(iy + 1, 0, height + 1)
+    iy1 = np.clip(iy + 2, 0, height + 1)
+    result = (
+        padded[iy0, ix0] * (1.0 - fx) * (1.0 - fy)
+        + padded[iy0, ix1] * fx * (1.0 - fy)
+        + padded[iy1, ix0] * (1.0 - fx) * fy
+        + padded[iy1, ix1] * fx * fy
+    )
+    alpha = result[..., 3:4]
+    result[..., :3] = np.where(alpha > 1.0e-6, result[..., :3] / np.maximum(alpha, 1.0e-6), 0.0)
+    return result

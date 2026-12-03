@@ -385,6 +385,65 @@ def case_select():
     check("system paste: the editor keeps its image", image() is not None and image().name == "FBP Paint Test")
 
 
+def case_gizmo():
+    img = image()
+    data = pixels()
+    data[:] = WHITE
+    data[80:120, 20:60] = RED
+    editing.write_pixels(img, data)
+    with override():
+        bpy.ops.image.invert(invert_r=False, invert_g=False, invert_b=False, invert_a=False)
+    yield 0.5
+    set_tool("fbp.image_select_box")
+    yield 0.4
+    yield from drag_px((20, 80), (60, 120))
+    check("gizmo: a selection", selection.selection_box(selection._SELECTION) == (20, 80, 60, 120), selection._SELECTION.get("box"))
+
+    # Drag inside: move.
+    yield from drag_px((40, 100), (40, 160))
+    check("gizmo move: pixels moved", same(pixel(40, 160), RED) and pixel(40, 90)[3] < 0.05, (pixel(40, 160), pixel(40, 90)))
+    undo_key()
+    yield 1.0
+    check("gizmo move: Ctrl+Z puts them back", same(pixel(40, 100), RED) and same(pixel(40, 160), WHITE))
+    yield from drag_px((20, 80), (60, 120))
+
+    # The NE corner handle: twice as big, the SW corner stays.
+    yield from drag_px((60, 120), (100, 160))
+    check("gizmo scale: grown to the new corner", same(pixel(95, 155), RED) and same(pixel(25, 85), RED), (pixel(95, 155), pixel(25, 85)))
+    check("gizmo scale: the selection follows", selection.selection_box(selection._SELECTION) == (20, 80, 100, 160), selection._SELECTION.get("box"))
+    undo_key()
+    yield 1.0
+    check("gizmo scale: Ctrl+Z restores the square", same(pixel(95, 155), WHITE) and same(pixel(40, 100), RED))
+
+    # Rotate a 40 x 10 bar by 90 degrees with the round handle.
+    data = pixels()
+    data[:] = WHITE
+    data[95:105, 100:140] = RED
+    editing.write_pixels(img, data)
+    with override():
+        bpy.ops.image.invert(invert_r=False, invert_g=False, invert_b=False, invert_a=False)
+    yield 0.5
+    tap("d", ("Control_L",))
+    yield 0.4
+    yield from drag_px((100, 95), (140, 105))
+    _window, _area, region = editor()
+    mapping = editing.ViewMapping(region, image())
+    handle = selection.gizmo_handles((100, 95, 140, 105), mapping)["ROTATE"]
+    start = mapping.to_pixel(*handle)
+    yield from drag_px(start, (120 - (start[1] - 100), 100), steps=16)
+    check("gizmo rotate: the bar stands up", same(pixel(120, 115), RED, 0.1) and pixel(135, 100)[3] < 0.05, (pixel(120, 115), pixel(135, 100)))
+
+    # X clears with a Select tool, Ctrl+D deselects.
+    move_px(120, 100)
+    yield 0.2
+    tap("x")
+    yield 0.8
+    check("X: clears the selected pixels", pixel(120, 115)[3] < 0.05, pixel(120, 115))
+    tap("d", ("Control_L",))
+    yield 0.4
+    check("Ctrl+D: deselects", not selection._SELECTION)
+
+
 def case_sequence():
     folder = Path(tempfile.mkdtemp(prefix="fbp_image_tools_"))
     for frame in (1, 2, 3):
@@ -429,6 +488,7 @@ def case_sequence():
 CASES = (
     ("shapes", case_shapes),
     ("select", case_select),
+    ("gizmo", case_gizmo),
     ("sequence", case_sequence),
 )
 

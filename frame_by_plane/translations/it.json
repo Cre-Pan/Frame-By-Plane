@@ -8146,9 +8146,6 @@
 "Select all pixels, none, or invert the selection": "Seleziona tutti i pixel, nessuno, o inverti la selezione",
 "Select an ellipse": "Seleziona un'ellisse",
 "Select every pixel of the image": "Seleziona tutti i pixel dell'immagine",
-"Select pixels in a free hand area. Shift adds, Ctrl subtracts, a click deselects": "Seleziona i pixel in un'area a mano libera. Shift aggiunge, Ctrl sottrae, un clic deseleziona",
-"Select pixels in a rectangle. Shift adds, Ctrl subtracts, a click deselects. Ctrl+C, Ctrl+V, Shift+D, G and Delete work on the selected pixels": "Seleziona i pixel in un rettangolo. Shift aggiunge, Ctrl sottrae, un clic deseleziona. Ctrl+C, Ctrl+V, Shift+D, G e Canc agiscono sui pixel selezionati",
-"Select pixels in an ellipse. Shift adds, Ctrl subtracts, a click deselects": "Seleziona i pixel in un'ellisse. Shift aggiunge, Ctrl sottrae, un clic deseleziona",
 "Select pixels: drag to select, Shift adds, Ctrl subtracts, click deselects": "Seleziona pixel: trascina per selezionare, Shift aggiunge, Ctrl sottrae, clic deseleziona",
 "Select the pixels that are not selected, and the other way round": "Seleziona i pixel non selezionati, e viceversa",
 "The shape erases the image (makes it transparent) instead of painting it": "La forma cancella l'immagine (la rende trasparente) invece di dipingerla",
@@ -8156,5 +8153,15 @@
 "Wheel: other shape, Ctrl: snap, Shift: precise, Esc: cancel": "Rotella: altra forma, Ctrl: scatto, Shift: preciso, Esc: annulla",
 "Wheel: sides/points, Shift: precise, Ctrl: snap, Alt: from center, Esc: cancel": "Rotella: lati/punte, Shift: preciso, Ctrl: scatto, Alt: dal centro, Esc: annulla",
 "Width of the outline, in image pixels": "Spessore del contorno, in pixel dell'immagine",
-"Pixels copied": "Pixel copiati"
+"Pixels copied": "Pixel copiati",
+"Select pixels in a rectangle. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels; Ctrl+C, Ctrl+V, Shift+D, G and X work on them": "Seleziona i pixel in un rettangolo. Shift aggiunge, Ctrl sottrae, un clic o Ctrl+D deseleziona. Trascina il gizmo per spostare, scalare o ruotare i pixel selezionati; Ctrl+C, Ctrl+V, Shift+D, G e X agiscono su di essi",
+"Select pixels in an ellipse. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels": "Seleziona i pixel in un'ellisse. Shift aggiunge, Ctrl sottrae, un clic o Ctrl+D deseleziona. Trascina il gizmo per spostare, scalare o ruotare i pixel selezionati",
+"Select pixels in a free hand area. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels": "Seleziona i pixel in un'area a mano libera. Shift aggiunge, Ctrl sottrae, un clic o Ctrl+D deseleziona. Trascina il gizmo per spostare, scalare o ruotare i pixel selezionati",
+"Gizmo": "Gizmo",
+"Handle": "Maniglia",
+"Move, scale or rotate the selected pixels with the gizmo": "Sposta, scala o ruota i pixel selezionati con il gizmo",
+"Move: Shift: precise, release: confirm, Esc: cancel": "Sposta: Shift: preciso, rilascia: conferma, Esc: annulla",
+"Rotate: Shift in 15 degree steps, release: confirm, Esc: cancel": "Ruota: Shift a scatti di 15 gradi, rilascia: conferma, Esc: annulla",
+"Scale: Shift keeps the proportions, Alt from the center, release: confirm, Esc: cancel": "Scala: Shift mantiene le proporzioni, Alt dal centro, rilascia: conferma, Esc: annulla",
+"Move, scale or rotate the selected pixels: drag, release to confirm, Esc to cancel": "Sposta, scala o ruota i pixel selezionati: trascina, rilascia per confermare, Esc per annullare"
 }

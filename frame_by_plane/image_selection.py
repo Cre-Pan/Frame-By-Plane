@@ -15,7 +15,13 @@ In Paint mode, with a selection:
   Ctrl+Shift+V pastes the image on the system clipboard.
 * Shift+D duplicates the selected pixels and G moves them, floating the
   same way.
-* Ctrl+A selects all, Alt+A deselects, Ctrl+I inverts the selection.
+* Ctrl+A selects all, Alt+A or Ctrl+D deselects, Ctrl+I inverts the
+  selection. With a Select tool, X also clears the selected pixels.
+
+With a Select tool the selection has a gizmo, as the Grease Pencil shape
+gizmo: drag inside the selected pixels to move them, a square handle to
+scale them (Shift: keep the proportions, Alt: from the center), the round
+handle above to rotate them (Shift: 15 degree steps).
 
 Every change of pixels is one Ctrl+Z (see ``image_editing``). The selection
 itself is not part of Undo and is not saved in the .blend file.
@@ -38,6 +44,12 @@ from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 _CLICK_PX = 3.0
 _ELLIPSE_SEGMENTS = 128
 _MOVE_EVENTS = frozenset({"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"})
+_GIZMO_HIT_PX = 9.0
+_GIZMO_HANDLE_PX = 4.0
+_GIZMO_ROTATE_PX = 26.0
+_ROTATE_SNAP = math.radians(15.0)
+SELECT_TOOL_IDS = ("fbp.image_select_box", "fbp.image_select_ellipse", "fbp.image_select_lasso")
+HANDLE_ITEMS = tuple((name, name.title(), "") for name in ("MOVE", "ROTATE", "N", "S", "E", "W", "NE", "NW", "SE", "SW"))
 _NUDGE = {"LEFT_ARROW": (-1, 0), "RIGHT_ARROW": (1, 0), "UP_ARROW": (0, 1), "DOWN_ARROW": (0, -1)}
 
 SHAPE_ITEMS = (
@@ -82,7 +94,7 @@ def clear_selection():
 def set_selection(image, ops):
     _SELECTION.clear()
     if ops:
-        _SELECTION.update(image=image.name, size=tuple(image.size), ops=list(ops), mask=None)
+        _SELECTION.update(image=image.name, size=tuple(image.size), ops=list(ops), mask=None, box=None)
 
 
 def selection_mask(state):
@@ -108,6 +120,13 @@ def selection_mask(state):
             np.maximum(window, coverage, out=window)
     state["mask"] = mask
     return mask
+
+
+def selection_box(state):
+    """Box (x0, y0, x1, y1) of the selected pixels, cached, or None."""
+    if state.get("box") is None:
+        state["box"] = raster.mask_box(selection_mask(state)) or ()
+    return state["box"] or None
 
 
 def _shifted(ops, dx, dy):
@@ -150,6 +169,76 @@ def ellipse_polygon(a, b, segments=_ELLIPSE_SEGMENTS):
     ]
 
 
+# -- gizmo ------------------------------------------------------------------------------
+
+
+def select_tool_active(context):
+    try:
+        tool = context.workspace.tools.from_space_image_mode("PAINT")
+    except (AttributeError, RuntimeError, *FBP_DATA_ERRORS):
+        return False
+    return tool is not None and tool.idname in SELECT_TOOL_IDS
+
+
+def gizmo_handles(box, mapping):
+    """{handle: region point} of the selection gizmo around ``box``."""
+    x0, y0, x1, y1 = box
+    xm, ym = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    pixels = {
+        "SW": (x0, y0), "S": (xm, y0), "SE": (x1, y0), "E": (x1, ym),
+        "NE": (x1, y1), "N": (xm, y1), "NW": (x0, y1), "W": (x0, ym),
+    }
+    handles = {name: mapping.to_region(*point) for name, point in pixels.items()}
+    top = handles["N"]
+    up = 1.0 if mapping.scale_y > 0.0 else -1.0
+    handles["ROTATE"] = (top[0], top[1] + _GIZMO_ROTATE_PX * up)
+    return handles
+
+
+def gizmo_hit(context, image, mouse, mapping):
+    """The gizmo handle under ``mouse`` (region pixels), "MOVE" inside the
+    selected pixels, or None."""
+    state = selection(context, image)
+    if state is None:
+        return None
+    box = selection_box(state)
+    if box is None:
+        return None
+    best, best_distance = None, _GIZMO_HIT_PX
+    for name, point in gizmo_handles(box, mapping).items():
+        distance = math.hypot(point[0] - mouse[0], point[1] - mouse[1])
+        if distance <= best_distance:
+            best, best_distance = name, distance
+    if best is not None:
+        return best
+    px, py = mapping.to_pixel(*mouse)
+    width, height = state["size"]
+    if 0.0 <= px < width and 0.0 <= py < height and selection_mask(state)[int(py), int(px)] > 0.5:
+        return "MOVE"
+    return None
+
+
+def _draw_gizmo(box, mapping):
+    handles = gizmo_handles(box, mapping)
+    color = (1.0, 1.0, 1.0, 0.9)
+    outline = [handles[name] for name in ("SW", "SE", "NE", "NW")]
+    editing.draw_lines(outline, (0.2, 0.6, 1.0, 0.8), 1.0, closed=True)
+    editing.draw_lines([handles["N"], handles["ROTATE"]], (0.2, 0.6, 1.0, 0.8), 1.0)
+    size = _GIZMO_HANDLE_PX
+    squares = []
+    for name, (x, y) in handles.items():
+        if name == "ROTATE":
+            ring = [(x + size * 1.4 * math.cos(k * math.pi / 8.0), y + size * 1.4 * math.sin(k * math.pi / 8.0)) for k in range(16)]
+            editing.draw_fill([ring], color)
+            editing.draw_lines(ring, (0.0, 0.0, 0.0, 0.9), 1.0, closed=True)
+            continue
+        square = [(x - size, y - size), (x + size, y - size), (x + size, y + size), (x - size, y + size)]
+        squares.append(square)
+    editing.draw_fill(squares, color)
+    for square in squares:
+        editing.draw_lines(square, (0.0, 0.0, 0.0, 0.9), 1.0, closed=True)
+
+
 # -- overlay ---------------------------------------------------------------------------
 
 
@@ -172,6 +261,9 @@ def _draw_overlay(context):
             if op == "INV":
                 polygon = [(0.0, 0.0), (float(width), 0.0), (float(width), float(height)), (0.0, float(height))]
             editing.draw_dashed([mapping.to_region(x, y) for x, y in polygon], closed=True)
+        box = selection_box(state)
+        if box is not None and _GESTURE.get("operator") is None and select_tool_active(context):
+            _draw_gizmo(box, mapping)
     gesture = _GESTURE.get("operator")
     if gesture is not None:
         try:
@@ -202,6 +294,10 @@ class FBP_OT_ImageSelect(Operator):
         self._image_name = image.name
         self._mapping = editing.ViewMapping(context.region, image)
         mouse = (float(event.mouse_region_x), float(event.mouse_region_y))
+        if self.mode == "SET":
+            handle = gizmo_hit(context, image, mouse, self._mapping)
+            if handle is not None:
+                return bpy.ops.fbp.image_selection_transform("INVOKE_DEFAULT", mode="GIZMO", handle=handle)
         self._start_region = mouse
         self._start = self._mapping.to_pixel(*mouse)
         self._end = self._start
@@ -461,9 +557,11 @@ class FBP_OT_ImageSelectionTransform(Operator):
             ("DUPLICATE", "Duplicate", "Duplicate the selected pixels and move the copy"),
             ("PASTE", "Paste", "Paste the copied pixels"),
             ("PASTE_SYSTEM", "Paste from Clipboard", "Paste the image on the system clipboard"),
+            ("GIZMO", "Gizmo", "Move, scale or rotate the selected pixels with the gizmo"),
         ),
         default="MOVE",
     )
+    handle: EnumProperty(name="Handle", items=HANDLE_ITEMS, default="MOVE", options={"HIDDEN", "SKIP_SAVE"})
 
     @classmethod
     def poll(cls, context):
@@ -478,6 +576,7 @@ class FBP_OT_ImageSelectionTransform(Operator):
             "DUPLICATE": "Duplicate the selected pixels and place the copy: click or Enter to confirm, Esc to cancel",
             "PASTE": "Paste the copied pixels where they were copied, then move them: click or Enter to confirm, Esc to cancel",
             "PASTE_SYSTEM": "Paste the image on the system clipboard, then move it: click or Enter to confirm, Esc to cancel",
+            "GIZMO": "Move, scale or rotate the selected pixels: drag, release to confirm, Esc to cancel",
         }.get(properties.mode, "")
 
     def invoke(self, context, event):
@@ -506,7 +605,7 @@ class FBP_OT_ImageSelectionTransform(Operator):
             state = selection(context, image)
             if state is None:
                 return {"PASS_THROUGH"}
-            if mode == "MOVE":
+            if mode in {"MOVE", "GIZMO"}:
                 self._edit = editing.PixelEdit(context, image)
                 if not self._edit.begin():
                     return {"CANCELLED"}
@@ -519,7 +618,7 @@ class FBP_OT_ImageSelectionTransform(Operator):
             box, crop, mask = found
             origin = (box[0], box[1])
             ops = _shifted(_flatten_ops(state["ops"], state["size"]), -box[0], -box[1])
-            if mode == "MOVE":
+            if mode in {"MOVE", "GIZMO"}:
                 x0, y0, x1, y1 = box
                 self._hole = (box, np.array(pixels[y0:y1, x0:x1], copy=True))
                 raster.clear(pixels, mask, box, self._edit.premultiplied)
@@ -533,8 +632,12 @@ class FBP_OT_ImageSelectionTransform(Operator):
             origin = (int(round(center[0] - w / 2.0)), int(round(center[1] - h / 2.0)))
         self._crop, self._mask, self._origin, self._ops = crop, mask, tuple(origin), ops
         self._offset = (0.0, 0.0)
+        self._scale = (1.0, 1.0)
+        self._angle = 0.0
+        self._pivot = (origin[0] + w / 2.0, origin[1] + h / 2.0)
         self._start_mouse = (float(event.mouse_region_x), float(event.mouse_region_y))
         self._last_mouse = self._start_mouse
+        self._start_pixel = self._mapping.to_pixel(*self._start_mouse)
         self._texture = None
         try:
             self._texture = editing.make_texture(editing.display_pixels(crop, mask))
@@ -542,9 +645,15 @@ class FBP_OT_ImageSelectionTransform(Operator):
             fbp_warn_once("image_selection.texture", "Could not preview the floating pixels", exc)
         _FLOATING["operator"] = self
         context.window_manager.modal_handler_add(self)
-        context.area.header_text_set(bpy.app.translations.pgettext_iface(
-            "Move: mouse or arrow keys, Shift: precise, click or Enter: confirm, Esc: cancel"
-        ))
+        if mode == "GIZMO" and self.handle != "MOVE":
+            text = "Scale: Shift keeps the proportions, Alt from the center, release: confirm, Esc: cancel"
+            if self.handle == "ROTATE":
+                text = "Rotate: Shift in 15 degree steps, release: confirm, Esc: cancel"
+        elif mode == "GIZMO":
+            text = "Move: Shift: precise, release: confirm, Esc: cancel"
+        else:
+            text = "Move: mouse or arrow keys, Shift: precise, click or Enter: confirm, Esc: cancel"
+        context.area.header_text_set(bpy.app.translations.pgettext_iface(text))
         editing.tag_redraw(context)
         return {"RUNNING_MODAL"}
 
@@ -575,6 +684,58 @@ class FBP_OT_ImageSelectionTransform(Operator):
     def _placed(self):
         return (self._origin[0] + int(round(self._offset[0])), self._origin[1] + int(round(self._offset[1])))
 
+    def _plain(self):
+        """Whether the pixels only move (no scale, no rotation)."""
+        return abs(self._angle) < 1.0e-9 and abs(self._scale[0] - 1.0) < 1.0e-9 and abs(self._scale[1] - 1.0) < 1.0e-9
+
+    def _forward(self, x, y):
+        """Where the image point (x, y) of the floating pixels ends up."""
+        if self._plain():
+            placed = self._placed()
+            return (x + placed[0] - self._origin[0], y + placed[1] - self._origin[1])
+        px, py = self._pivot
+        cos, sin = math.cos(self._angle), math.sin(self._angle)
+        dx, dy = (x - px) * self._scale[0], (y - py) * self._scale[1]
+        return (px + cos * dx - sin * dy + self._offset[0], py + sin * dx + cos * dy + self._offset[1])
+
+    def _gizmo_update(self, event):
+        mouse = self._mapping.to_pixel(float(event.mouse_region_x), float(event.mouse_region_y))
+        h, w = self._crop.shape[:2]
+        x0, y0 = self._origin
+        x1, y1 = x0 + w, y0 + h
+        handle = self.handle
+        if handle == "ROTATE":
+            center = (x0 + w / 2.0, y0 + h / 2.0)
+            angle = math.atan2(mouse[1] - center[1], mouse[0] - center[0]) - math.atan2(
+                self._start_pixel[1] - center[1], self._start_pixel[0] - center[0])
+            if event.shift:
+                angle = round(angle / _ROTATE_SNAP) * _ROTATE_SNAP
+            self._pivot, self._angle, self._scale, self._offset = center, angle, (1.0, 1.0), (0.0, 0.0)
+            return
+        # Scale: the opposite side stays (Alt: the center stays).
+        horizontal = handle in {"E", "NE", "SE", "W", "NW", "SW"}
+        vertical = handle in {"N", "NE", "NW", "S", "SE", "SW"}
+        moving_x = x1 if "E" in handle else x0
+        moving_y = y1 if "N" in handle else y0
+        if event.alt:
+            anchor = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+        else:
+            anchor = (x0 if "E" in handle else x1, y0 if "N" in handle else y1)
+        sx = (mouse[0] - anchor[0]) / (moving_x - anchor[0]) if horizontal and abs(moving_x - anchor[0]) > 1.0e-9 else 1.0
+        sy = (mouse[1] - anchor[1]) / (moving_y - anchor[1]) if vertical and abs(moving_y - anchor[1]) > 1.0e-9 else 1.0
+        if event.shift:
+            if horizontal and vertical:
+                size = max(abs(sx), abs(sy))
+                sx, sy = math.copysign(size, sx), math.copysign(size, sy)
+            elif horizontal:
+                sy = abs(sx)
+            else:
+                sx = abs(sy)
+        # Never collapse to nothing (a flip goes through a sliver).
+        sx = math.copysign(max(abs(sx), 1.0 / max(w, 1)), sx)
+        sy = math.copysign(max(abs(sy), 1.0 / max(h, 1)), sy)
+        self._pivot, self._scale, self._angle, self._offset = anchor, (sx, sy), 0.0, (0.0, 0.0)
+
     def modal(self, context, event):
         try:
             return self._modal(context, event)
@@ -585,6 +746,13 @@ class FBP_OT_ImageSelectionTransform(Operator):
     def _modal(self, context, event):
         if bpy.data.images.get(self._image_name) is None or editing.paint_image(context) is None:
             return self._cancel(context)
+        gizmo = self.mode == "GIZMO"
+        if gizmo and self.handle != "MOVE" and event.type in _MOVE_EVENTS | {"LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_ALT", "RIGHT_ALT"}:
+            self._gizmo_update(event)
+            context.area.tag_redraw()
+            return {"RUNNING_MODAL"}
+        if gizmo and event.type == "LEFTMOUSE" and event.value == "RELEASE":
+            return self._confirm(context)
         if event.type in _MOVE_EVENTS:
             mouse = (float(event.mouse_region_x), float(event.mouse_region_y))
             factor = 0.25 if event.shift else 1.0
@@ -602,7 +770,7 @@ class FBP_OT_ImageSelectionTransform(Operator):
             self._offset = (round(self._offset[0]) + dx * step, round(self._offset[1]) + dy * step)
             context.area.tag_redraw()
             return {"RUNNING_MODAL"}
-        if event.value == "PRESS" and event.type in {"LEFTMOUSE", "RET", "NUMPAD_ENTER", "SPACE"}:
+        if event.value == "PRESS" and event.type in {"LEFTMOUSE", "RET", "NUMPAD_ENTER", "SPACE"} and not (gizmo and event.type == "LEFTMOUSE"):
             return self._confirm(context)
         if event.value == "PRESS" and event.type in {"ESC", "RIGHTMOUSE"}:
             return self._cancel(context)
@@ -619,14 +787,48 @@ class FBP_OT_ImageSelectionTransform(Operator):
             edit = editing.PixelEdit(context, image)
             if not edit.begin():
                 return self._end(context, {"CANCELLED"})
-        source = editing.from_straight_linear(image, self._crop)
-        placed = self._placed()
-        raster.paste(edit.pixels, source, self._mask, placed, edit.premultiplied)
+        if self._plain():
+            source = editing.from_straight_linear(image, self._crop)
+            placed = self._placed()
+            raster.paste(edit.pixels, source, self._mask, placed, edit.premultiplied)
+            ops = _shifted(self._ops, placed[0], placed[1])
+        else:
+            self._paste_transformed(image, edit)
+            ox, oy = self._origin
+            ops = [
+                (op, None if polygon is None else [self._forward(x + ox, y + oy) for x, y in polygon])
+                for op, polygon in self._ops
+            ]
         edit.commit()
-        set_selection(image, _shifted(self._ops, placed[0], placed[1]))
+        set_selection(image, ops)
         if raster.mask_box(selection_mask(_SELECTION)) is None:
             clear_selection()
         return self._end(context, {"FINISHED"})
+
+    def _paste_transformed(self, image, edit):
+        h, w = self._crop.shape[:2]
+        ox, oy = self._origin
+        corners = [self._forward(x, y) for x, y in ((ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h))]
+        width, height = image.size
+        box = raster.bounds([corners], 1.0, width, height)
+        if box is None:
+            return
+        # Inverse map: output point q -> crop point.
+        px, py = self._pivot
+        sx, sy = self._scale
+        cos, sin = math.cos(self._angle), math.sin(self._angle)
+        matrix = ((cos / sx, sin / sx), (-sin / sy, cos / sy))
+        tx, ty = px + self._offset[0], py + self._offset[1]
+        offset = (
+            px - ox - (matrix[0][0] * tx + matrix[0][1] * ty),
+            py - oy - (matrix[1][0] * tx + matrix[1][1] * ty),
+        )
+        source = np.array(self._crop, dtype=np.float32, copy=True)
+        source[..., 3] *= self._mask
+        resampled = raster.affine_resample(source, matrix, offset, box)
+        encoded = editing.from_straight_linear(image, resampled)
+        x0, y0, x1, y1 = box
+        raster.paste(edit.pixels, encoded, np.ones((y1 - y0, x1 - x0), dtype=np.float32), (x0, y0), edit.premultiplied)
 
     def _cancel(self, context):
         if self._edit is not None and self._hole is not None:
@@ -650,14 +852,16 @@ class FBP_OT_ImageSelectionTransform(Operator):
         if getattr(self, "_remap", False):
             self._mapping = mapping
             self._remap = False
-        x, y = self._placed()
+        ox, oy = self._origin
         h, w = self._crop.shape[:2]
-        corners = [mapping.to_region(x, y), mapping.to_region(x + w, y), mapping.to_region(x + w, y + h), mapping.to_region(x, y + h)]
+        corners = [mapping.to_region(*self._forward(x, y)) for x, y in ((ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h))]
         if self._texture is not None:
             editing.draw_texture(self._texture, corners)
         for op, polygon in self._ops:
             if polygon is not None:
-                editing.draw_dashed([mapping.to_region(px + x, py + y) for px, py in polygon], closed=True)
+                editing.draw_dashed([mapping.to_region(*self._forward(px + ox, py + oy)) for px, py in polygon], closed=True)
+        if self.mode == "GIZMO":
+            editing.draw_lines(corners, (0.2, 0.6, 1.0, 0.8), 1.0, closed=True)
 
 
 # -- toolbar -----------------------------------------------------------------------------
@@ -682,16 +886,20 @@ def _select_keymap(shape):
     return tuple(
         (FBP_OT_ImageSelect.bl_idname, dict({"type": "LEFTMOUSE", "value": "PRESS"}, **modifier), {"properties": [("shape", shape), ("mode", mode)]})
         for modifier, mode in (({}, "SET"), ({"shift": True}, "ADD"), ({"ctrl": True}, "SUB"))
+    ) + (
+        # With a Select tool, X clears the selected pixels (as in Grease Pencil).
+        (FBP_OT_ImageSelectionDelete.bl_idname, {"type": "X", "value": "PRESS"}, None),
+        (FBP_OT_ImageSelectAll.bl_idname, {"type": "D", "value": "PRESS", "ctrl": True}, {"properties": [("action", "DESELECT")]}),
     )
 
 
 _TOOL_INFO = (
     ("BOX", "fbp.image_select_box", "Select Box", "ops.generic.select_box",
-     "Select pixels in a rectangle. Shift adds, Ctrl subtracts, a click deselects. Ctrl+C, Ctrl+V, Shift+D, G and Delete work on the selected pixels"),
+     "Select pixels in a rectangle. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels; Ctrl+C, Ctrl+V, Shift+D, G and X work on them"),
     ("ELLIPSE", "fbp.image_select_ellipse", "Select Ellipse", "ops.generic.select_circle",
-     "Select pixels in an ellipse. Shift adds, Ctrl subtracts, a click deselects"),
+     "Select pixels in an ellipse. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels"),
     ("LASSO", "fbp.image_select_lasso", "Select Lasso", "ops.generic.select_lasso",
-     "Select pixels in a free hand area. Shift adds, Ctrl subtracts, a click deselects"),
+     "Select pixels in a free hand area. Shift adds, Ctrl subtracts, a click or Ctrl+D deselects. Drag the gizmo to move, scale or rotate the selected pixels"),
 )
 
 
@@ -759,6 +967,7 @@ _SHORTCUTS = (
     (FBP_OT_ImageSelectionDelete.bl_idname, "DEL", {}, {}),
     (FBP_OT_ImageSelectAll.bl_idname, "A", {"ctrl": True}, {"action": "SELECT"}),
     (FBP_OT_ImageSelectAll.bl_idname, "A", {"alt": True}, {"action": "DESELECT"}),
+    (FBP_OT_ImageSelectAll.bl_idname, "D", {"ctrl": True}, {"action": "DESELECT"}),
     (FBP_OT_ImageSelectAll.bl_idname, "I", {"ctrl": True}, {"action": "INVERT"}),
 )
 
