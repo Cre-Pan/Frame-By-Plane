@@ -3534,6 +3534,23 @@ def create_native_sequence_material(
         if not runtime_files:
             raise FileNotFoundError("No valid source sequence supplied for native sequence material")
 
+    # Retouch layers: play the merged frames of ``+Livelli/.composito``. The
+    # composite keeps the runtime filenames, so numbering and timing are the
+    # same; effects that sample the image again see the retouch too.
+    upstream_directory, upstream_files = runtime_directory, list(runtime_files)
+    paint_layers_directory = ""
+    if not source_is_video:
+        try:
+            from .paint_layers import runtime_override as _paint_layers_runtime_override
+            paint_layers_directory = _paint_layers_runtime_override(
+                source_directory, source_files, runtime_directory, runtime_files,
+            )
+        except ImportError:
+            paint_layers_directory = ""
+        if paint_layers_directory:
+            runtime_directory = paint_layers_directory
+            uses_proxy = True
+
     if source_indices is None:
         source_indices = list(range(row_count))
     else:
@@ -3591,6 +3608,8 @@ def create_native_sequence_material(
         mat["fbp_native_runtime_sequence_json"] = _sequence_json(runtime_directory, runtime_files)
         mat["fbp_native_source_sequence_json"] = _sequence_json(source_directory, source_files)
         mat["fbp_native_uses_proxy"] = bool(uses_proxy)
+        if paint_layers_directory:
+            mat["fbp_paint_layers_upstream_json"] = _sequence_json(upstream_directory, upstream_files)
         mat["fbp_native_row_paths_json"] = json.dumps(row_paths, ensure_ascii=False)
         mat["fbp_native_source_indices_json"] = json.dumps(source_indices)
         mat["fbp_native_transparent_flags_json"] = json.dumps(transparent_flags)

@@ -8,6 +8,14 @@ All notable public changes to Frame By Plane are documented here.
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 
+### Retouch layers
+
+- **New Retouch Layers panel** (3D View and Image Editor sidebar, Frame By Plane tab): paint corrections on an image sequence plane without touching the original files. Layers and masks are stacked top to bottom with a thumbnail of the drawing on the current frame, visibility, lock, opacity, layer masks, a mask on the original drawing and clipping masks.
+- Layers live in a `+Livelli` folder inside the sequence folder, one PNG per drawing with the same name as the drawing, and `fbp_layers.json` for order and settings. A drawing held for several frames keeps its retouch on all of them. Removed layers move to `+Livelli/.cestino`.
+- The plane plays `+Livelli/.composito`: one merged file per retouched drawing and a hard link to the original for the others. Layers are therefore applied before the plane effects, and effects that read the image again (blurs, glass, relief) see the retouch too.
+- **Retouch** enters Texture Paint on the plane with a live preview; the painted layer or mask is saved when the drawing changes and when retouching ends.
+- Folders starting with `+` are skipped by imports, like `_` and `.`.
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
