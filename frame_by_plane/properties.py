@@ -1115,6 +1115,15 @@ class FBP_AddonPreferences(AddonPreferences):
         default=True,
         update=update_shortcut_preferences_cb,
     )
+    image_editor_paint_bars: BoolProperty(
+        name="Image Editor Paint Bars",
+        description=(
+            "When an Image Editor switches to Paint, show its Tool Settings bar (brush selector, "
+            "Size, Strength, pen pressure, Advanced, Stroke) and its toolbar (Paint, Erase, Fill...), "
+            "as in Grease Pencil Draw Mode. Each editor is set once, so hiding them again is kept"
+        ),
+        default=True,
+    )
     pose_mode_auto_lattice: BoolProperty(
         name="Lattice on Pose Mode",
         description="When the Layer Pose shortcut poses a layer that has no Lattice yet, turn Lattice on with one handle per cage point. Off: it poses only layers that already have Lattice",
@@ -2373,6 +2382,8 @@ class FBP_AddonPreferences(AddonPreferences):
                 row.prop(self, 'rig_select_by_image', text='Rig Layers: Click Image Too', toggle=True, icon='IMAGE_DATA')
                 row = _row(body)
                 row.prop(self, 'show_layer_cage', text='Transform Box on Selected Layers', toggle=True, icon='SELECT_SET')
+                row = _row(body)
+                row.prop(self, 'image_editor_paint_bars', text='Image Editor Paint: Show Tool Settings', toggle=True, icon='TPAINT_HLT')
                 row = _row(body)
                 row.prop(self, 'shortcut_gp_alt_s_guard', text=f"{alt_shortcut_label('S')} · GP Radius", toggle=True, icon='OUTLINER_OB_GREASEPENCIL')
                 row = _row(body)

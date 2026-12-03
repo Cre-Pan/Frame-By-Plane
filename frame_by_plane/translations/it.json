@@ -8089,5 +8089,10 @@
 "Select Last Shape": "Seleziona ultima forma",
 "When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Quando passi a uno strumento di selezione, la forma appena disegnata viene selezionata, con il suo gizmo",
 "Delete Selected": "Elimina selezionati",
-"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati"
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati",
+"Erase pixels to transparency with an eraser brush. The tool keeps its own brush: pick another eraser from the brush selector in the Tool Settings bar": "Cancella i pixel rendendoli trasparenti con un pennello gomma. Lo strumento ricorda il suo pennello: scegli un'altra gomma dal selettore dei pennelli nella barra delle impostazioni",
+"Image Editor Paint Bars": "Barre di pittura dell'Image Editor",
+"When an Image Editor switches to Paint, show its Tool Settings bar (brush selector, Size, Strength, pen pressure, Advanced, Stroke) and its toolbar (Paint, Erase, Fill...), as in Grease Pencil Draw Mode. Each editor is set once, so hiding them again is kept": "Quando un Image Editor passa a Paint, mostra la barra delle impostazioni (selettore pennello, Dimensione, Forza, pressione della penna, Advanced, Stroke) e la barra degli strumenti (Paint, Gomma, Fill...), come nel Draw Mode di Grease Pencil. Ogni editor viene impostato una sola volta, quindi se le nascondi restano nascoste",
+"Image Editor Paint: Show Tool Settings": "Image Editor Paint: mostra le impostazioni",
+"Position jitter is in Stroke": "Il jitter della posizione è in Stroke"
 }

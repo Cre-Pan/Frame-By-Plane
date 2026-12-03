@@ -43,6 +43,19 @@ xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
 `FBP_UNDO_CASES=pen,groups` runs only some cases. Blender exits with code 1
 when a check fails.
 
+## Image Editor paint tools with real input
+
+`image_paint_tools_interactive_regression.py` checks the Image Editor Erase
+tool (position in the toolbar, eraser brush, a real drag that erases, brush
+memory of Paint and Erase), the paint bars shown when an editor switches to
+Paint and the Randomize panel. Like the Undo test it needs X11 (Xvfb) and
+OpenGL:
+
+```bash
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
+    --gpu-backend opengl --python tests/image_paint_tools_interactive_regression.py
+```
+
 ## Result handling
 
 The launcher does **not** trust Blender's process exit code alone. Blender can exit with code `0` even when one or more Python tests failed. The generated JSON report is parsed and the launcher returns failure unless both conditions are true:

@@ -8,6 +8,12 @@ All notable public changes to Frame By Plane are documented here.
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 
+### Image Editor painting
+
+- **Erase tool** in the Image Editor toolbar, right below Paint, with an eraser icon. It erases pixels to transparency with Blender's eraser brushes (Erase Hard to start with) and keeps its own brush: switching between Paint and Erase gives back the brush each one had, and an eraser picked while erasing is remembered, as in Grease Pencil.
+- **Tool Settings bar and toolbar shown when an Image Editor switches to Paint**, as in Grease Pencil Draw Mode: brush selector, colors, blend mode, Size and Strength with their pen pressure toggles, Advanced, Texture, Stroke, Falloff and Cursor. Blender hides both by default in the Image Editor. Each editor is set once, so hiding them again is kept; Preferences > Image Editor Paint: Show Tool Settings turns it off.
+- **Randomize** in the Stroke popover, as in Grease Pencil: random hue, saturation and value of the brush color, per dab or per stroke, and with pen pressure.
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
