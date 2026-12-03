@@ -246,7 +246,9 @@ class FBP_PT_image_paint_randomize(Panel):
 
     def draw_header(self, context):
         _brush, owner = self._color_owner(context)
-        self.layout.prop(owner, "use_color_jitter", text=self.bl_label if self.is_popover else "")
+        layout = self.layout
+        layout.use_property_split = False
+        layout.prop(owner, "use_color_jitter", text=self.bl_label if self.is_popover else "")
 
     def draw(self, context):
         layout = self.layout
@@ -264,9 +266,6 @@ class FBP_PT_image_paint_randomize(Panel):
             row.prop(owner, amount, slider=True, text=label)
             row.prop(owner, per_stroke, text="", icon="GP_SELECT_STROKES")
             row.prop(owner, pressure, text="", icon="STYLUS_PRESSURE")
-        hint = layout.column()
-        hint.active = False
-        hint.label(text="Position jitter is in Stroke", icon="INFO")
 
 
 classes = (FBP_PT_image_paint_randomize,)
