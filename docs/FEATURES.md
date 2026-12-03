@@ -28,6 +28,13 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 - Grease Pencil Quick Shape: rest the pen at the end of a line, arc, ellipse, rectangle, polyline or polygon to get a clean shape with only its own points; mouse wheel for the point count, Shift for precision, Ctrl to snap, Points, Curve Type and Corner Type (Squircle/Round) in Adjust Last Operation, on/off button in the 3D Viewport header
 - Camera-facing layers, projectors and 2.5D depth controls
 
+## Image Editor painting
+
+- Shape tools in the Image Editor toolbar (Paint mode): Line, Arrow, Arc, Rectangle, Ellipse, Polygon and Star, painted into the image with anti-aliasing. Outline in the brush color with its width, optional fill color, opacity and Erase in the Tool Header; Shift for precision, Ctrl to snap, Alt from the center, mouse wheel for sides and points
+- Image Editor Quick Shape: draw free hand and keep the cursor still a moment; the line becomes a clean line, arc, ellipse, rectangle or polygon (mouse wheel: the other readings), or stays free hand when released without a pause
+- Pixel selection: Select Box, Select Ellipse and Select Lasso (Shift adds, Ctrl subtracts, a click deselects), shown as marching ants with every tool. Ctrl+C copies (also to the system clipboard), Ctrl+X cuts, Ctrl+V pastes in place, Ctrl+Shift+V pastes the system clipboard, Shift+D duplicates, G moves, Delete clears; pasted, duplicated and moved pixels float until a click or Enter (Esc cancels, arrow keys nudge). Ctrl+A, Alt+A and Ctrl+I select all, none or the inverse
+- Each shape, paste, move or delete is one Ctrl+Z, and it works on image sequences too: the frame shown is edited, and Image > Save Sequence writes only the changed frames to disk
+
 ## Layer and effect workflow
 
 - Layer List folders, visibility, solo, locking, selection and color tags

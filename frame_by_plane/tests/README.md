@@ -43,6 +43,16 @@ xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
 `FBP_UNDO_CASES=pen,groups` runs only some cases. Blender exits with code 1
 when a check fails.
 
+`image_paint_tools_regression.py` does the same in the Image Editor (Paint
+mode): shape tools, Quick Shape, pixel selection, copy, paste, duplicate,
+move and delete, Undo/Redo and an image sequence saved frame by frame
+(`FBP_IMAGE_CASES=shapes,select,sequence`):
+
+```bash
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
+    --gpu-backend opengl --python tests/image_paint_tools_regression.py
+```
+
 ## Result handling
 
 The launcher does **not** trust Blender's process exit code alone. Blender can exit with code `0` even when one or more Python tests failed. The generated JSON report is parsed and the launcher returns failure unless both conditions are true:

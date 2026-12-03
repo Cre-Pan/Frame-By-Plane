@@ -165,6 +165,9 @@ def main() -> None:
         "builtin_effects.py",
         # Transaction rollback of IDs created inside the same operator.
         "generation_transaction.py",
+        # Temporary images that carry pixels to and from the system
+        # clipboard inside one operator; no material ever uses them.
+        "image_selection.py",
     }
     image_removals = [
         str(path.relative_to(ROOT))
