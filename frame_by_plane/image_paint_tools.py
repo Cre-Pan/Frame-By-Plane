@@ -28,7 +28,7 @@ from bpy.app.handlers import persistent
 from bpy.types import Panel, WorkSpaceTool
 
 from .registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
+from .runtime import FBP_DATA_ERRORS, fbp_main_data_collection, fbp_warn_once
 
 
 ERASE_TOOL_ID = "fbp.image_erase"
@@ -122,7 +122,7 @@ def _on_tools_changed():
     or after another brush was picked from the Erase tool, is replaced by the
     default eraser; it happens when the tool is picked, not while it is used.
     """
-    for workspace in tuple(bpy.data.workspaces):
+    for workspace in tuple(fbp_main_data_collection("workspaces", ()) or ()):
         key = workspace.name_full
         tool_id = image_paint_tool_id(workspace)
         previous = _LAST_TOOL.get(key)
@@ -167,7 +167,7 @@ def _prime_state():
     file was opened keeps its layout, and the current tools are not 'new'."""
     _LAST_TOOL.clear()
     _SHOWN_SPACES.clear()
-    for workspace in tuple(bpy.data.workspaces):
+    for workspace in tuple(fbp_main_data_collection("workspaces", ()) or ()):
         _LAST_TOOL[workspace.name_full] = image_paint_tool_id(workspace)
     for space in _image_spaces():
         if getattr(space, "mode", "") == "PAINT":
