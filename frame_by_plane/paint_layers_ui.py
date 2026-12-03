@@ -14,7 +14,6 @@ import bpy.utils.previews as bpy_previews
 
 from . import paint_layers as pl
 from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS
 
 
 _PREVIEWS = {"collection": None, "keys": []}
@@ -66,6 +65,7 @@ def draw_layers_panel(layout, context):
     rig = pl._context_rig(context)
     if rig is None:
         layout.label(text="Select a Frame By Plane layer", icon='INFO')
+        layout.label(text="or show its image sequence here", icon='BLANK1')
         return
     source_directory, _files = pl.rig_sequence(rig)
     if not source_directory:
@@ -184,6 +184,8 @@ def draw_layers_panel(layout, context):
 
 
 class FBP_PT_PaintLayers3D(bpy.types.Panel):
+    """Always shown: with no image sequence layer selected it says what to pick."""
+
     bl_label = "Retouch Layers"
     bl_idname = "FBP_PT_paint_layers_3d"
     bl_space_type = 'VIEW_3D'
@@ -191,30 +193,18 @@ class FBP_PT_PaintLayers3D(bpy.types.Panel):
     bl_category = "Frame By Plane"
     bl_order = 5
 
-    @classmethod
-    def poll(cls, context):
-        if pl.session_active():
-            return True
-        try:
-            rig = pl._context_rig(context)
-            return rig is not None and bool(pl.rig_sequence(rig)[0])
-        except FBP_DATA_ERRORS:
-            return False
-
     def draw(self, context):
         draw_layers_panel(self.layout, context)
 
 
 class FBP_PT_PaintLayersImage(bpy.types.Panel):
+    """Image Editor sidebar, Image tab, in every mode (View, Paint, Mask)."""
+
     bl_label = "Retouch Layers"
     bl_idname = "FBP_PT_paint_layers_image"
     bl_space_type = 'IMAGE_EDITOR'
     bl_region_type = 'UI'
-    bl_category = "Frame By Plane"
-
-    @classmethod
-    def poll(cls, context):
-        return FBP_PT_PaintLayers3D.poll(context)
+    bl_category = "Image"
 
     def draw(self, context):
         draw_layers_panel(self.layout, context)

@@ -10,7 +10,7 @@ All notable public changes to Frame By Plane are documented here.
 
 ### Retouch layers
 
-- **New Retouch Layers panel** (3D View and Image Editor sidebar, Frame By Plane tab): paint corrections on an image sequence plane without touching the original files. Layers and masks are stacked top to bottom with a thumbnail of the drawing on the current frame, visibility, lock, opacity, layer masks, a mask on the original drawing and clipping masks.
+- **New Retouch Layers panel**, always shown in the 3D View sidebar (Frame By Plane tab) and in the Image Editor sidebar (Image tab, in every mode; it finds the layer from the image on screen): paint corrections on an image sequence plane without touching the original files. Layers and masks are stacked top to bottom with a thumbnail of the drawing on the current frame, visibility, lock, opacity, layer masks, a mask on the original drawing and clipping masks.
 - Layers live in a `+Livelli` folder inside the sequence folder, one PNG per drawing with the same name as the drawing, and `fbp_layers.json` for order and settings. A drawing held for several frames keeps its retouch on all of them. Removed layers move to `+Livelli/.cestino`.
 - The plane plays `+Livelli/.composito`: one merged file per retouched drawing and a hard link to the original for the others. Layers are therefore applied before the plane effects, and effects that read the image again (blurs, glass, relief) see the retouch too.
 - **Retouch** enters Texture Paint on the plane with a live preview; the painted layer or mask is saved when the drawing changes and when retouching ends.

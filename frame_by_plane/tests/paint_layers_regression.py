@@ -194,6 +194,19 @@ try:
     assert any(call[1][0] == "fbp.paint_layers_edit" for call in drawn), drawn
     assert sum(1 for call in drawn if call[1][0] == "fbp.paint_layer_target") >= 2, drawn
 
+    # Image Editor with no Frame By Plane object active: the panel finds the
+    # layer from the image on screen (the merged frames the plane plays).
+    from types import SimpleNamespace
+    played = native.fbp_native_sequence_nodes(native._native_material_from_rig(rig))[0].image
+    assert pl.rig_for_image(played) == rig
+    image_context = SimpleNamespace(object=None, space_data=SimpleNamespace(type='IMAGE_EDITOR', image=played))
+    stub = StubLayout()
+    paint_layers_ui.draw_layers_panel(stub, image_context)
+    assert any(call[0] == "operator" and call[1][0] == "fbp.paint_layers_edit" for call in stub.calls)
+    stub = StubLayout()
+    paint_layers_ui.draw_layers_panel(stub, SimpleNamespace(object=None, space_data=None))
+    assert any(call[0] == "label" for call in stub.calls)
+
     # Pure compositing math against the reference formula.
     import numpy as np
     base = np.zeros((1, 1, 4), np.float32)

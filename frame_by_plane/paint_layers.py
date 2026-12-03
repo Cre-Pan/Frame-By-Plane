@@ -1610,6 +1610,33 @@ def set_mask(rig, index, enable):
 # Operators
 # ---------------------------------------------------------------------------
 
+def rig_for_image(image):
+    """The rig whose plane plays ``image`` (original, proxy or composite)."""
+    if image is None:
+        return None
+    try:
+        folder = os.path.normcase(os.path.dirname(os.path.abspath(bpy.path.abspath(image.filepath))))
+    except FBP_DATA_ERRORS:
+        return None
+    if not folder:
+        return None
+    native = _native()
+    for obj in bpy.data.objects:
+        if getattr(obj, "fbp_plane_target", None) is None:
+            continue
+        mat = rig_material(obj)
+        if mat is None:
+            continue
+        for key in ("fbp_native_source_sequence_json", "fbp_native_runtime_sequence_json"):
+            try:
+                directory, _files = native._decode_sequence_json(mat.get(key, ""))
+            except FBP_DATA_ERRORS:
+                continue
+            if directory and os.path.normcase(os.path.abspath(bpy.path.abspath(directory))) == folder:
+                return obj
+    return None
+
+
 def _context_rig(context):
     try:
         from .layers import fbp_resolve_rig_from_any_object
@@ -1619,7 +1646,14 @@ def _context_rig(context):
     if rig is not None:
         return rig
     obj = getattr(context, "object", None)
-    return fbp_resolve_rig_from_any_object(obj, context) if obj is not None else None
+    rig = fbp_resolve_rig_from_any_object(obj, context) if obj is not None else None
+    if rig is not None:
+        return rig
+    # Image Editor: the layer whose sequence is the image on screen.
+    space = getattr(context, "space_data", None)
+    if getattr(space, "type", "") == 'IMAGE_EDITOR':
+        return rig_for_image(getattr(space, "image", None))
+    return None
 
 
 class _RigOperator:
