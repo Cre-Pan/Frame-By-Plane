@@ -174,6 +174,14 @@ def _prime_state():
             _SHOWN_SPACES.add(space.as_pointer())
 
 
+def _prime_state_deferred():
+    try:
+        _prime_state()
+    except (AttributeError, *FBP_DATA_ERRORS) as exc:
+        fbp_warn_once("image_paint_tools.prime", "Could not read the open workspaces", exc)
+    return None
+
+
 def _subscribe():
     bpy.msgbus.clear_by_owner(_MSGBUS_OWNER)
     bpy.msgbus.subscribe_rna(
@@ -316,7 +324,13 @@ def register():
     if bpy.app.background:
         return
     _register_tool()
-    _prime_state()
+    # When Blender starts with the add-on enabled, register() runs before the
+    # file is loaded and bpy.data is restricted (no workspaces yet): read the
+    # screen once Blender is ready.
+    if isinstance(bpy.data, bpy.types.BlendData):
+        _prime_state()
+    else:
+        bpy.app.timers.register(_prime_state_deferred, first_interval=0.0)
     _subscribe()
     append_handler_once(bpy.app.handlers.load_post, fbp_image_paint_tools_load_post)
 
@@ -327,6 +341,8 @@ def unregister():
         bpy.msgbus.clear_by_owner(_MSGBUS_OWNER)
     except FBP_DATA_ERRORS:
         pass
+    if bpy.app.timers.is_registered(_prime_state_deferred):
+        bpy.app.timers.unregister(_prime_state_deferred)
     _unregister_tool()
     _LAST_TOOL.clear()
     _SHOWN_SPACES.clear()
