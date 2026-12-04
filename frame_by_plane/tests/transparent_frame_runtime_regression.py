@@ -198,6 +198,37 @@ try:
     assert blank_path.is_file()
     check_layer(native, rig, "blank restored")
 
+    # A file from an earlier version: timing is current, but the playback
+    # signature and ImageUser state no longer match today's contract, and the
+    # layer never set Extend Mode (old default Edge Pixel). Load repairs it once
+    # and keeps the border mode the material was built with.
+    mat = native._native_material_from_rig(rig)
+    mat["fbp_native_extension_mode"] = 'EDGE'
+    mat["fbp_native_playback_signature"] = "saved-by-an-older-version"
+    native.fbp_native_sequence_nodes(mat)[0].image_user.use_auto_refresh = False
+    rig.property_unset("fbp_extend_mode")
+    assert rig.fbp_extend_mode == 'MIRROR'
+    issues = native.fbp_native_rig_contract_issues(rig)
+    assert "native playback metadata is stale" in issues, issues
+    assert "native Image/ImageUser/F-Curve contract is invalid" in issues, issues
+    assert native.fbp_repair_native_sequence_timing_scene(bpy.context.scene) == 1
+    assert rig.fbp_extend_mode == 'EDGE', rig.fbp_extend_mode
+    check_layer(native, rig, "old file contract refreshed")
+    assert native.fbp_repair_native_sequence_timing_scene(bpy.context.scene) == 0
+
+    # The health report offers a working fix for the same errors.
+    actionable = importlib.import_module(f"{PACKAGE_NAME}.actionable_issues")
+    mat = native._native_material_from_rig(rig)
+    mat["fbp_native_playback_signature"] = "stale"
+    issue = {"code": "NATIVE_SEQUENCE", "message": "native playback metadata is stale", "object_name": rig.name, "data_name": "", "severity": "ERROR", "repair_hint": ""}
+    assert actionable.project_doctor_action_metadata(issue)["fix_action"] == "REPAIR_NATIVE_SEQUENCE"
+    outcome = actionable.execute_project_doctor_action(bpy.context.scene, issue)
+    assert outcome["success"] and outcome["changed"] == 1, outcome
+    assert native.fbp_native_rig_contract_issues(rig) == []
+    rig.fbp_extend_mode = 'TRANSPARENT'
+    rig.fbp_extend_mode = 'EDGE'
+    check_layer(native, rig, "edited after repair")
+
     # A whole runtime folder deleted on disk is rebuilt from the source frames.
     import shutil
     shutil.rmtree(directory)

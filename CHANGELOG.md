@@ -43,6 +43,14 @@ All notable public changes to Frame By Plane are documented here.
 - **Influence** like the Grease Pencil modifiers: a layer or a layer group (nested layers included), a layer pass index, a material and a material pass index, each with Invert. The strokes outside the influence stay ordinary Grease Pencil strokes.
 - The node tree is rebuilt only when materials, layers or the influence change, from a short timer instead of the depsgraph handler; a duplicated object gets its own node tree.
 
+### Older files
+
+- **Image sequences from older files are repaired when the file opens.** Project Doctor listed "native playback metadata is stale" and "native Image/ImageUser/F-Curve contract is invalid" for every layer of a file saved by an earlier version, and nothing repaired them before a final render. Opening the file now refreshes those layers once; the frames and timing are unchanged.
+- Layers that never changed **Extend Mode** keep the border they were built with (Edge Pixel in older versions) instead of switching to the new default, Repeat Flipped.
+- **Project Doctor:** these errors have a **Rebuild Playback** button. The hint used to point to a "Deep Audit Repair" command that does not exist; the other issues now point to their own fix button.
+- **Project Doctor: Rebuild Scene.** One button regenerates every layer in place (rig, plane mesh with Crop / Extend, materials, image playback, effects, masks, viewport controls and layer relations) to fix visual errors. Positions, keyframes, constraints and layer settings are kept and checked afterwards. A copy of the file (`<name>_before_rebuild_<date>.blend`) is saved next to it first, and Ctrl+Z undoes the whole rebuild. Custom rig shapes are left as they are.
+- Blender 5.3 no longer reports "Optional Blender 5.2 capability unavailable: Geometry Nodes modifier panels": no Frame By Plane feature uses it.
+
 ### Masks
 
 - **Clipping Mask in the Grease Pencil layer list:** the Layers list in Object Data Properties (and the Layers popover in the top bar) has a Clipping Mask button under the move arrows. It clips the active layer or group on the layer or group directly below it with a native Grease Pencil mask, which stays visible and editable in the Masks panel. A group below masks with all its layers; a clipped group masks all its layers. The button is greyed out when nothing is below. Moving a layer re-links it to its new neighbour, and turning it off removes only the masks it made. Example: Clean on Rough, Rough on Fill, Fill cannot clip.
