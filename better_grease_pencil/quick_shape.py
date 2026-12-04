@@ -14,7 +14,7 @@ it watches the events and passes them through while the stroke is free, and
 once Quick Shape starts it keeps the events for itself and spreads the
 stroke's points along the shape as a preview. On release the brush finishes
 the hand-drawn stroke (its Undo step gives it back), then
-``fbp.gp_quick_shape_apply`` replaces it with the shape's own points.
+``bgp.gp_quick_shape_apply`` replaces it with the shape's own points.
 """
 
 from __future__ import annotations
@@ -28,10 +28,11 @@ from bpy.props import EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator
 from bpy_extras import view3d_utils
 from mathutils import Vector
+from ._shared.errors import DATA_ERRORS, DATA_IO_ERRORS
+from ._shared.log import warn_once
+from ._shared.prefs import get_addon_preferences
+from ._shared.registration import register_classes, unregister_classes
 
-from .interface_preferences import fbp_get_addon_preferences
-from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, FBP_DATA_IO_ERRORS, fbp_warn_once
 
 
 # Quick Shape can start only in the first seconds of a stroke; later the
@@ -60,14 +61,14 @@ _ADDON_KEYMAPS = []
 
 def quick_shape_precision_key(context=None):
     """Modifier that slows the shape down: 'ALT' or 'SHIFT'."""
-    preferences = fbp_get_addon_preferences(context)
+    preferences = get_addon_preferences(context)
     key = str(getattr(preferences, "gp_quick_shape_precision_key", "SHIFT") or "SHIFT")
     return key if key in {"ALT", "SHIFT"} else "SHIFT"
 
 
 def quick_shape_settings(context=None):
     """Validated Quick Shape preferences: (enabled, hold, snap, precision)."""
-    preferences = fbp_get_addon_preferences(context)
+    preferences = get_addon_preferences(context)
     enabled = bool(getattr(preferences, "gp_quick_shape_enabled", True))
     try:
         hold = float(getattr(preferences, "gp_quick_shape_hold_time", 0.4))
@@ -1559,7 +1560,7 @@ def write_shape_stroke(drawing, index, knots, cyclic, handle_types, curve_type, 
         for target in targets:
             try:
                 setattr(attribute.data[target], field, value)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 break
     positions = attributes["position"].data
     for offset, (_left, point, _right) in enumerate(knots):
@@ -1834,7 +1835,7 @@ def merge_shape_stroke(drawing, shape_index, mapping, curve_type):
         if attribute is not None:
             try:
                 setattr(attribute.data[new_index], field, value)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
     first, _last = _curve_point_range(drawing, new_index)
     if curve_type == "BEZIER":
@@ -1853,7 +1854,7 @@ def merge_shape_stroke(drawing, shape_index, mapping, curve_type):
                 continue
             try:
                 setattr(attribute.data[i], field, value)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         if curve_type == "BEZIER":
             attributes["handle_left"].data[i].vector = point["left"]
@@ -1913,10 +1914,10 @@ CURVE_TYPE_ITEMS = (
 )
 
 
-class FBP_OT_GPQuickShapeApply(Operator):
+class BGP_OT_GPQuickShapeApply(Operator):
     """Turn the stroke just drawn into a clean Quick Shape"""
 
-    bl_idname = "fbp.gp_quick_shape_apply"
+    bl_idname = "bgp.gp_quick_shape_apply"
     bl_label = "Quick Shape"
     bl_options = {"REGISTER", "UNDO", "INTERNAL"}
 
@@ -2029,8 +2030,8 @@ class FBP_OT_GPQuickShapeApply(Operator):
             )
             if data.get("automerge") and not cyclic:
                 merge_shape_stroke(drawing, index, mapping, self.curve_type)
-        except (ValueError, KeyError, TypeError, *FBP_DATA_IO_ERRORS) as exc:
-            fbp_warn_once("gp_quick_shape.apply", "Quick Shape could not rebuild the stroke", exc)
+        except (ValueError, KeyError, TypeError, *DATA_IO_ERRORS) as exc:
+            warn_once("quick_shape.apply", "Quick Shape could not rebuild the stroke", exc)
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -2041,7 +2042,7 @@ def _brush_running(window):
             str(getattr(op, "bl_idname", "") or "") == _BRUSH_STROKE_ID
             for op in window.modal_operators
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -2051,7 +2052,7 @@ def _placement_normal(context, rv3d, world_points):
     candidates = []
     try:
         lock = str(context.scene.tool_settings.gpencil_sculpt.lock_axis)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         lock = "VIEW"
     preferred = {
         "AXIS_X": Vector((1.0, 0.0, 0.0)),
@@ -2061,7 +2062,7 @@ def _placement_normal(context, rv3d, world_points):
     if lock == "CURSOR":
         try:
             preferred = (context.scene.cursor.matrix.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             preferred = None
     if preferred is not None:
         candidates.append(preferred)
@@ -2121,7 +2122,7 @@ class _StrokeWatcher:
                 int(drawing.as_pointer()) if drawing is not None else 0,
                 len(drawing.strokes) if drawing is not None else 0,
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             self.baseline = (0, 0)
 
     def stop(self):
@@ -2142,7 +2143,7 @@ class _StrokeWatcher:
             return None
         try:
             on_back = bool(context.scene.tool_settings.use_gpencil_draw_onback)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             on_back = False
         index = 0 if on_back else count - 1
         first, last = _curve_point_range(drawing, index)
@@ -2153,8 +2154,8 @@ class _StrokeWatcher:
             return self.stop()
         try:
             return self._tick()
-        except FBP_DATA_IO_ERRORS as exc:
-            fbp_warn_once("gp_quick_shape.watch", "Quick Shape stopped", exc)
+        except DATA_IO_ERRORS as exc:
+            warn_once("quick_shape.watch", "Quick Shape stopped", exc)
             return self.stop()
 
     def _tick(self):
@@ -2197,7 +2198,7 @@ class _StrokeWatcher:
             elif now - self.rest_since >= self.hold:
                 self.rest_since = now
                 try:
-                    result = bpy.ops.fbp.gp_quick_shape_follow("INVOKE_DEFAULT")
+                    result = bpy.ops.bgp.gp_quick_shape_follow("INVOKE_DEFAULT")
                 except RuntimeError:
                     result = {"CANCELLED"}
                 if "RUNNING_MODAL" in result:
@@ -2210,10 +2211,10 @@ class _StrokeWatcher:
 _WATCHER = None
 
 
-class FBP_OT_GPQuickShapeStroke(Operator):
+class BGP_OT_GPQuickShapeStroke(Operator):
     """Draw with the brush; rest the pen at the end of a line, arc, ellipse, rectangle or polyline to turn it into a clean shape (wheel: points, Shift or Alt: precise, Ctrl: snap)"""
 
-    bl_idname = "fbp.gp_quick_shape_stroke"
+    bl_idname = "bgp.gp_quick_shape_stroke"
     bl_label = "Draw with Quick Shape"
     bl_options = {"INTERNAL"}
 
@@ -2230,7 +2231,7 @@ class FBP_OT_GPQuickShapeStroke(Operator):
         try:
             brush = context.tool_settings.gpencil_paint.brush
             return brush is not None and brush.gpencil_brush_type == "DRAW"
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return False
 
     def invoke(self, context, _event):
@@ -2246,10 +2247,10 @@ class FBP_OT_GPQuickShapeStroke(Operator):
         return {"PASS_THROUGH"}
 
 
-class FBP_OT_GPQuickShapeFollow(Operator):
+class BGP_OT_GPQuickShapeFollow(Operator):
     """Quick Shape: the shape follows the cursor until release"""
 
-    bl_idname = "fbp.gp_quick_shape_follow"
+    bl_idname = "bgp.gp_quick_shape_follow"
     bl_label = "Quick Shape"
     bl_options = {"INTERNAL"}
 
@@ -2284,7 +2285,7 @@ class FBP_OT_GPQuickShapeFollow(Operator):
         if self._header:
             try:
                 self._area.header_text_set(None)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             self._header = False
 
@@ -2293,8 +2294,8 @@ class FBP_OT_GPQuickShapeFollow(Operator):
     def modal(self, context, event):
         try:
             return self._modal(context, event)
-        except FBP_DATA_IO_ERRORS as exc:
-            fbp_warn_once("gp_quick_shape.modal", "Quick Shape stopped", exc)
+        except DATA_IO_ERRORS as exc:
+            warn_once("quick_shape.modal", "Quick Shape stopped", exc)
             self._finish(context)
             return {"FINISHED", "PASS_THROUGH"}
 
@@ -2388,12 +2389,12 @@ class FBP_OT_GPQuickShapeFollow(Operator):
         try:
             radius = drawing.attributes["radius"].data
             self._radius = _median([radius[i].value for i in range(first, last)], None)
-        except (KeyError, *FBP_DATA_ERRORS):
+        except (KeyError, *DATA_ERRORS):
             self._radius = None
         try:
             opacity = drawing.attributes["opacity"].data
             self._opacity = _median([opacity[i].value for i in range(first, last)], None)
-        except (KeyError, *FBP_DATA_ERRORS):
+        except (KeyError, *DATA_ERRORS):
             self._opacity = None
         self._update_shape(event)
         return True
@@ -2436,7 +2437,7 @@ class FBP_OT_GPQuickShapeFollow(Operator):
         try:
             self._area.header_text_set(text)
             self._header = True
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _update_shape(self, event, final=False):
@@ -2566,8 +2567,8 @@ def _repair_after_automerge(window, drawing=None):
             for area in window.screen.areas:
                 if area.type == "VIEW_3D":
                     area.tag_redraw()
-    except (KeyError, *FBP_DATA_IO_ERRORS) as exc:
-        fbp_warn_once("gp_quick_shape.automerge", "Quick Shape could not repair an automerged stroke", exc)
+    except (KeyError, *DATA_IO_ERRORS) as exc:
+        warn_once("quick_shape.automerge", "Quick Shape could not repair an automerged stroke", exc)
 
 
 def _suspend_automerge(scene):
@@ -2577,7 +2578,7 @@ def _suspend_automerge(scene):
         if settings.use_gpencil_automerge_strokes:
             settings.use_gpencil_automerge_strokes = False
             return scene.name
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return None
 
@@ -2587,7 +2588,7 @@ def _resume_automerge(scene_name):
     if scene is not None:
         try:
             scene.tool_settings.use_gpencil_automerge_strokes = True
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
     return None
 
@@ -2610,12 +2611,12 @@ def _schedule_apply(window, area, region, data, points, curve_type, kind, autome
             with bpy.context.temp_override(**override):
                 # ``True``: register the call like a user action, so it gets
                 # its own Undo step and the Adjust Last Operation panel.
-                bpy.ops.fbp.gp_quick_shape_apply(
+                bpy.ops.bgp.gp_quick_shape_apply(
                     "EXEC_DEFAULT", True, points=points, curve_type=curve_type,
                     kind=kind, last_kind=kind, data=payload,
                 )
-        except FBP_DATA_IO_ERRORS as exc:
-            fbp_warn_once("gp_quick_shape.final", "Quick Shape could not simplify the stroke", exc)
+        except DATA_IO_ERRORS as exc:
+            warn_once("quick_shape.final", "Quick Shape could not simplify the stroke", exc)
         finally:
             _resume_automerge(automerge)
         return None
@@ -2623,7 +2624,7 @@ def _schedule_apply(window, area, region, data, points, curve_type, kind, autome
     bpy.app.timers.register(apply, first_interval=0.0)
 
 
-classes = (FBP_OT_GPQuickShapeApply, FBP_OT_GPQuickShapeStroke, FBP_OT_GPQuickShapeFollow)
+classes = (BGP_OT_GPQuickShapeApply, BGP_OT_GPQuickShapeStroke, BGP_OT_GPQuickShapeFollow)
 
 
 def _register_keymaps():
@@ -2634,15 +2635,15 @@ def _register_keymaps():
         return False
     try:
         keymap = keyconfig.keymaps.new(name="Grease Pencil Brush Stroke", space_type="EMPTY", region_type="WINDOW")
-        item = keymap.keymap_items.new(FBP_OT_GPQuickShapeStroke.bl_idname, "LEFTMOUSE", "PRESS", head=True)
+        item = keymap.keymap_items.new(BGP_OT_GPQuickShapeStroke.bl_idname, "LEFTMOUSE", "PRESS", head=True)
         _ADDON_KEYMAPS.append((keymap, item))
         # Shift+click draws with the stroke stabilizer; Quick Shape works there too.
-        item = keymap.keymap_items.new(FBP_OT_GPQuickShapeStroke.bl_idname, "LEFTMOUSE", "PRESS", shift=True, head=True)
+        item = keymap.keymap_items.new(BGP_OT_GPQuickShapeStroke.bl_idname, "LEFTMOUSE", "PRESS", shift=True, head=True)
         _ADDON_KEYMAPS.append((keymap, item))
         return True
-    except FBP_DATA_ERRORS as exc:
+    except DATA_ERRORS as exc:
         _unregister_keymaps()
-        fbp_warn_once("gp_quick_shape.keymap", "Could not register the Grease Pencil Quick Shape shortcut", exc)
+        warn_once("quick_shape.keymap", "Could not register the Grease Pencil Quick Shape shortcut", exc)
         return False
 
 
@@ -2651,7 +2652,7 @@ def _unregister_keymaps():
         keymap, item = _ADDON_KEYMAPS.pop()
         try:
             keymap.keymap_items.remove(item)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
 
@@ -2663,7 +2664,7 @@ HEADER_ICON = "GEOMETRY_SET"
 def draw_quick_shape_header(self, context):
     if str(getattr(context, "mode", "") or "") != "PAINT_GREASE_PENCIL":
         return
-    preferences = fbp_get_addon_preferences(context)
+    preferences = get_addon_preferences(context)
     if preferences is None or not hasattr(preferences, "gp_quick_shape_enabled"):
         return
     self.layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)

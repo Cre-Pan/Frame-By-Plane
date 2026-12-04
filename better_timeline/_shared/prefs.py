@@ -43,3 +43,49 @@ def tag_preferences_redraw() -> None:
                     area.tag_redraw()
     except DATA_ERRORS:
         pass
+
+
+def _stored_value(source, name):
+    """Read one setting from another add-on's preferences, ``None`` when absent.
+
+    Python cannot read add-on preferences that an add-on no longer defines, so
+    Frame By Plane keeps the moved settings (hidden) until users had a release
+    to move over.
+    """
+    try:
+        if name not in type(source).bl_rna.properties:
+            return None
+        return getattr(source, name)
+    except DATA_ERRORS:
+        return None
+
+
+def import_settings(source_module: str, names, flag: str) -> int:
+    """Copy ``names`` from another add-on's preferences into ours, once.
+
+    ``flag`` is a BoolProperty of our preferences that records the import. The
+    import only happens while the other add-on is enabled.
+    """
+    from .log import warn
+
+    preferences = get_addon_preferences()
+    if preferences is None or bool(getattr(preferences, flag, True)):
+        return 0
+    source = find_addon_preferences(source_module)
+    if source is None:
+        return 0
+    copied = 0
+    for name in names:
+        value = _stored_value(source, name)
+        if value is None:
+            continue
+        rna = preferences.bl_rna.properties[name]
+        try:
+            if getattr(rna, "array_length", 0):
+                value = tuple(value)
+            setattr(preferences, name, value)
+            copied += 1
+        except DATA_ERRORS as exc:
+            warn(f"Could not import the {source_module} setting {name}", exc)
+    setattr(preferences, flag, True)
+    return copied

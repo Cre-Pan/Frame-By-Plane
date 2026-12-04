@@ -138,8 +138,12 @@ def _handler_owned(callback, name: str) -> bool:
     )
 
 
-def remove_handlers_by_name(handler_list, *names: str) -> int:
-    """Remove only this add-on's callbacks with the given names."""
+def remove_handlers_by_name(handler_list, *names: str, module_suffix: str = "") -> int:
+    """Remove only this add-on's callbacks with the given names.
+
+    ``module_suffix`` is accepted for code ported from Frame By Plane; the
+    add-on package alone decides ownership.
+    """
     wanted = {str(name) for name in names if name}
     if not wanted or handler_list is None:
         return 0
@@ -158,7 +162,7 @@ def remove_handlers_by_name(handler_list, *names: str) -> int:
     return removed
 
 
-def append_handler_once(handler_list, callback) -> bool:
+def append_handler_once(handler_list, callback, *, module_suffix: str = "") -> bool:
     """Add ``callback`` once, replacing stale generations of the same callback."""
     if handler_list is None or callback is None:
         return False

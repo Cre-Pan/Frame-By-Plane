@@ -10,13 +10,12 @@ import bl_ui.properties_paint_common as paint_common
 import bl_ui.space_view3d as space_view3d
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 
 
@@ -27,27 +26,27 @@ def close_color(actual, expected, epsilon=1.0e-5):
 try:
     if not INSTALLED_PACKAGE:
         addon.register()
-    module = addon.gp_vertex_colors
+    module = addon.vertex_colors
     assert module._HEADER_REGISTERED is True
-    assert bpy.app.timers.is_registered(module.fbp_gp_brush_color_timer)
+    assert bpy.app.timers.is_registered(module.bgp_gp_brush_color_timer)
     assert len(module._ADDON_KEYMAPS) == 2
     sample_items = [
         item
         for _keymap, item in module._ADDON_KEYMAPS
-        if item.idname == "fbp.sample_gp_stroke_color"
+        if item.idname == "bgp.sample_gp_stroke_color"
     ]
     assert len(sample_items) == 2
     assert all(
-        item.idname == "fbp.sample_gp_stroke_color"
+        item.idname == "bgp.sample_gp_stroke_color"
         and item.type == "X"
         and item.value == "PRESS"
         and item.shift
         for item in sample_items
     )
     # Close Gap was removed: no G shortcut and no operator.
-    assert "toggle_gp_close_gap" not in dir(bpy.ops.fbp)
+    assert "toggle_gp_close_gap" not in dir(bpy.ops.bgp)
     assert not any(item.type == "G" for _keymap, item in module._ADDON_KEYMAPS)
-    assert "close_strokes" not in module.FBP_GPVertexColorState.bl_rna.properties.keys()
+    assert "close_strokes" not in module.BGP_GPVertexColorState.bl_rna.properties.keys()
 
     data = bpy.data.grease_pencils.new("FBP Dual Color Test")
     obj = bpy.data.objects.new("FBP Dual Color Test", data)
@@ -85,7 +84,7 @@ try:
     assert tuple(selection_values) == (1, 1, 0, 1, 0)
 
     assert module._sync_edit_state(bpy.context, force=True)
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     assert state.selected_points == 3
     assert state.selected_curves == 2
     assert state.stroke_mixed is True
@@ -171,7 +170,7 @@ try:
 
     # Replace All gives every selected stroke one color.
     state.replace_stroke_color = (0.25, 0.5, 0.75, 1.0)
-    assert bpy.ops.fbp.replace_all_gp_colors(target="STROKE") == {"FINISHED"}
+    assert bpy.ops.bgp.replace_all_gp_colors(target="STROKE") == {"FINISHED"}
     assert close_color(drawing.strokes[0].points[0].vertex_color, (0.25, 0.5, 0.75, 1.0))
     assert close_color(drawing.strokes[1].points[0].vertex_color, (0.25, 0.5, 0.75, 1.0))
     assert close_color(drawing.strokes[0].points[2].vertex_color, point_colors[2])
@@ -204,7 +203,7 @@ try:
     assert [call[2]["panel"] for call in stub.calls if call[0] == "popover"] == [
         "TOPBAR_PT_grease_pencil_materials"
     ]
-    module.FBP_PT_GPVertexColors.draw(StubPanel(), bpy.context)
+    module.BGP_PT_GPVertexColors.draw(StubPanel(), bpy.context)
 
     # Native Stroke Select marks every point in a selected stroke. The fast
     # path reads one selection bit per stroke and still builds full targets.
@@ -233,17 +232,17 @@ try:
     unrelated_graph = SimpleNamespace(
         updates=(SimpleNamespace(id=unrelated_data, is_updated_geometry=True),)
     )
-    module.fbp_gp_vertex_brush_color_sync(None, unrelated_graph)
+    module.bgp_gp_vertex_brush_color_sync(None, unrelated_graph)
     assert module._RUNTIME["edit_dirty"] is False
     transform_graph = SimpleNamespace(
         updates=(SimpleNamespace(id=obj, is_updated_geometry=False),)
     )
-    module.fbp_gp_vertex_brush_color_sync(None, transform_graph)
+    module.bgp_gp_vertex_brush_color_sync(None, transform_graph)
     assert module._RUNTIME["edit_dirty"] is False
     geometry_graph = SimpleNamespace(
         updates=(SimpleNamespace(id=data, is_updated_geometry=True),)
     )
-    module.fbp_gp_vertex_brush_color_sync(None, geometry_graph)
+    module.bgp_gp_vertex_brush_color_sync(None, geometry_graph)
     assert module._RUNTIME["edit_dirty"] is True
 
     unique_keys = {}
@@ -336,7 +335,7 @@ try:
     assert state.stroke_mixed is False
     assert state.fill_mixed is False
 
-    result = bpy.ops.fbp.swap_gp_vertex_colors()
+    result = bpy.ops.bgp.swap_gp_vertex_colors()
     assert result == {"FINISHED"}
     assert all(close_color(point.vertex_color, new_fill) for point in selected_points)
     assert all(close_color(stroke.fill_color, new_stroke) for stroke in drawing.strokes)
@@ -361,15 +360,15 @@ try:
         _initial_stroke=None,
     )
     timer_event = SimpleNamespace(type="TIMER", value="NOTHING", timer=timer_token)
-    assert module.FBP_OT_SampleGPStrokeColor.modal(sampler, bpy.context, timer_event) == {"RUNNING_MODAL"}
+    assert module.BGP_OT_SampleGPStrokeColor.modal(sampler, bpy.context, timer_event) == {"RUNNING_MODAL"}
     assert sampler_calls == [1]
     blender_52_timer_event = SimpleNamespace(type="TIMER", value="NOTHING")
-    assert module.FBP_OT_SampleGPStrokeColor.modal(
+    assert module.BGP_OT_SampleGPStrokeColor.modal(
         sampler, bpy.context, blender_52_timer_event
     ) == {"RUNNING_MODAL"}
     assert sampler_calls == [1, 1]
     release_event = SimpleNamespace(type="X", value="RELEASE", timer=None)
-    assert module.FBP_OT_SampleGPStrokeColor.modal(sampler, bpy.context, release_event) == {"FINISHED"}
+    assert module.BGP_OT_SampleGPStrokeColor.modal(sampler, bpy.context, release_event) == {"FINISHED"}
     assert sampler._timer is None
 
     sample_undo_labels = []
@@ -381,7 +380,7 @@ try:
         _finish=lambda _context: None,
     )
     try:
-        assert module.FBP_OT_SampleGPStrokeColor.modal(
+        assert module.BGP_OT_SampleGPStrokeColor.modal(
             sampled_sampler,
             bpy.context,
             release_event,
@@ -445,13 +444,13 @@ try:
         tuple(draw_owner.secondary_color),
         tuple(draw_owner.color),
     )
-    assert module.fbp_gp_brush_color_timer() == (1.0 / 30.0)
+    assert module.bgp_gp_brush_color_timer() == (1.0 / 30.0)
     assert close_color(state.stroke_color, before_fill)
     assert close_color(state.fill_color, before_stroke)
 
     fill_before_sample = tuple(state.fill_color)
     draw_owner.color = (0.13, 0.73, 0.93)
-    assert module.fbp_gp_brush_color_timer() == (1.0 / 30.0)
+    assert module.bgp_gp_brush_color_timer() == (1.0 / 30.0)
     assert close_color(state.stroke_color[:3], (0.13, 0.73, 0.93))
     assert close_color(state.fill_color, fill_before_sample)
 
@@ -555,9 +554,9 @@ try:
     assert module._draw_header_color_pair(fake_layout, bpy.context, owner=draw_owner)
     # Draw Mode keeps the plain pair, without Stroke/Fill icons.
     assert fake_layout.calls[:3] == [
-        ("color", "stroke_color", "FBP_PT_gp_stroke_color_popover"),
+        ("color", "stroke_color", "BGP_PT_gp_stroke_color_popover"),
         ("operator", "paint.brush_colors_flip", "ARROW_LEFTRIGHT"),
-        ("color", "fill_color", "FBP_PT_gp_fill_color_popover"),
+        ("color", "fill_color", "BGP_PT_gp_fill_color_popover"),
     ]
     assert [child.ui_units_x for child in fake_layout.children] == [
         0.0,
@@ -580,11 +579,11 @@ try:
     )
     pin_index = color_layout.calls.index(("property", "pin_draw_mode", None))
     stroke_index = color_layout.calls.index(
-        ("color", "stroke_color", "FBP_PT_gp_stroke_color_popover")
+        ("color", "stroke_color", "BGP_PT_gp_stroke_color_popover")
     )
     assert pin_index < stroke_index
     assert not any(
-        call[:2] == ("operator", "fbp.toggle_gp_close_gap")
+        call[:2] == ("operator", "bgp.toggle_gp_close_gap")
         for call in color_layout.calls
     )
 
@@ -603,7 +602,7 @@ try:
     fresh_layer.frames.new(bpy.context.scene.frame_current).drawing.add_strokes([3])
     bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
     module._sync_draw_state(bpy.context, force=True)
-    fresh_state = fresh.fbp_gp_vertex_color_state
+    fresh_state = fresh.bgp_gp_vertex_color_state
     fresh_state.stroke_color = (0.0, 0.0, 1.0, 1.0)
     fresh_state.fill_color = (1.0, 1.0, 0.0, 1.0)
     bpy.ops.object.mode_set(mode="EDIT")

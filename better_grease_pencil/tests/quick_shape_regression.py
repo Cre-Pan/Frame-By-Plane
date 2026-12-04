@@ -8,7 +8,7 @@ in an interactive Blender session.
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
-        --python frame_by_plane/tests/gp_quick_shape_regression.py
+        --python better_grease_pencil/tests/quick_shape_regression.py
 """
 
 import importlib
@@ -16,24 +16,22 @@ import math
 import os
 import sys
 import traceback
-from pathlib import Path
 
 import bpy
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 if not INSTALLED_PACKAGE:
     addon.register()
 
 try:
-    quick = importlib.import_module(PACKAGE_NAME + ".gp_quick_shape")
+    quick = importlib.import_module(PACKAGE_NAME + ".quick_shape")
 
     # 1. A slightly wobbly horizontal stroke is a line.
     wobbly = [(i * 10.0, 3.0 if i % 2 else -3.0) for i in range(21)]
@@ -67,7 +65,7 @@ try:
     assert quick.DETECTION_WINDOW_SECONDS == 10.0
 
     # 6. The operator never runs outside Grease Pencil Draw mode.
-    assert quick.FBP_OT_GPQuickShapeStroke.bl_idname == "fbp.gp_quick_shape_stroke"
+    assert quick.BGP_OT_GPQuickShapeStroke.bl_idname == "bgp.gp_quick_shape_stroke"
 
     # 7. Shape recognition: ellipse, rectangle, arc; scribbles stay free hand.
     ellipse_path = [(200.0 + 90.0 * math.cos(a / 40.0 * 2 * math.pi), 200.0 + 60.0 * math.sin(a / 40.0 * 2 * math.pi)) for a in range(41)]
@@ -313,9 +311,9 @@ try:
     # 9. The Quick Shape operator rewrites the stroke with exactly its points,
     #    keeps material and draw order, and the curve type is selectable.
     import json
-    if not hasattr(bpy.types, "FBP_OT_gp_quick_shape_apply"):
+    if not hasattr(bpy.types, "BGP_OT_gp_quick_shape_apply"):
         # Interactive-only module: not registered in a background process.
-        bpy.utils.register_class(quick.FBP_OT_GPQuickShapeApply)
+        bpy.utils.register_class(quick.BGP_OT_GPQuickShapeApply)
     gp = bpy.data.grease_pencils.new("FBP Quick Shape")
     obj = bpy.data.objects.new("FBP Quick Shape", gp)
     bpy.context.scene.collection.objects.link(obj)
@@ -337,7 +335,7 @@ try:
         drawing = layer.frames[0].drawing
         if len(drawing.strokes[1].points) != 12:
             drawing.resize_strokes(sizes=[12], indices=[1])
-        result = bpy.ops.fbp.gp_quick_shape_apply(points=points, curve_type=curve_type, data=json.dumps(data))
+        result = bpy.ops.bgp.gp_quick_shape_apply(points=points, curve_type=curve_type, data=json.dumps(data))
         assert result == {"FINISHED"}, result
         stroke = layer.frames[0].drawing.strokes[1]
         assert len(stroke.points) == points, (points, len(stroke.points))
@@ -377,14 +375,14 @@ try:
     # The operator applies the corner settings to a rectangle's stroke.
     rect_data = dict(data, shape={"kind": quick.RECT, "center": [1.0, 1.0], "rx": 0.5, "ry": 0.4, "angle": 0.0, "ccw": True, "corner": [-1, -1]})
     rect_data.pop("shapes", None)
-    result = bpy.ops.fbp.gp_quick_shape_apply(
+    result = bpy.ops.bgp.gp_quick_shape_apply(
         points=4, curve_type="POLY", kind="RECT", last_kind="RECT", corner_type="ROUND", corner_radius=0.5, corner_points=0,
         data=json.dumps(rect_data),
     )
     assert result == {"FINISHED"}, result
     stroke = layer.frames[0].drawing.strokes[1]
     assert len(stroke.points) == 8 and stroke.cyclic, len(stroke.points)
-    result = bpy.ops.fbp.gp_quick_shape_apply(
+    result = bpy.ops.bgp.gp_quick_shape_apply(
         points=4, curve_type="BEZIER", kind="RECT", last_kind="RECT", corner_type="SQUIRCLE", corner_radius=0.5,
         data=json.dumps(rect_data),
     )
@@ -397,11 +395,11 @@ try:
     line = {"kind": quick.LINE, "start": [0.2, 1.0], "end": [1.8, 1.0]}
     arc = {"kind": quick.ARC, "center": [1.0, 0.4], "rx": 1.0, "ry": 1.0, "angle": 0.0, "t0": math.atan2(0.6, -0.8), "sweep": -2.0 * math.atan2(0.6, -0.8) + math.pi}
     choice = dict(data, shape=line, shapes=[line, arc])
-    result = bpy.ops.fbp.gp_quick_shape_apply(points=2, curve_type="POLY", kind="LINE", last_kind="LINE", data=json.dumps(choice))
+    result = bpy.ops.bgp.gp_quick_shape_apply(points=2, curve_type="POLY", kind="LINE", last_kind="LINE", data=json.dumps(choice))
     assert result == {"FINISHED"} and len(layer.frames[0].drawing.strokes[1].points) == 2
     drawing = layer.frames[0].drawing
     drawing.resize_strokes(sizes=[12], indices=[1])
-    result = bpy.ops.fbp.gp_quick_shape_apply(points=2, curve_type="POLY", kind="ARC", last_kind="LINE", data=json.dumps(choice))
+    result = bpy.ops.bgp.gp_quick_shape_apply(points=2, curve_type="POLY", kind="ARC", last_kind="LINE", data=json.dumps(choice))
     assert result == {"FINISHED"}, result
     stroke = layer.frames[0].drawing.strokes[1]
     assert len(stroke.points) == 3 and stroke.curve_type == 2 and not stroke.cyclic, (len(stroke.points), stroke.curve_type)
@@ -460,7 +458,7 @@ try:
             shape = {"kind": quick.ARC, "center": [140.0, 100.0], "rx": 39.0, "ry": 39.0, "angle": 0.0, "t0": math.pi, "sweep": -math.pi}
             curve = "BEZIER"
         merge_data = dict(data, index=1, count=2, shape=shape, shapes=[shape], mapping=merge_mapping, automerge=True)
-        result = bpy.ops.fbp.gp_quick_shape_apply(points=quick.DEFAULT_POINTS[shape_kind], curve_type=curve, kind=shape_kind, last_kind=shape_kind, data=json.dumps(merge_data))
+        result = bpy.ops.bgp.gp_quick_shape_apply(points=quick.DEFAULT_POINTS[shape_kind], curve_type=curve, kind=shape_kind, last_kind=shape_kind, data=json.dumps(merge_data))
         assert result == {"FINISHED"}, result
         drawing = layer.frames[0].drawing
         assert len(drawing.strokes) == 1, len(drawing.strokes)

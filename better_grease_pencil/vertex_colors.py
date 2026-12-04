@@ -24,19 +24,15 @@ from bpy.props import (
     StringProperty,
 )
 from bpy.types import Operator, Panel, PropertyGroup, UIList
+from ._shared.errors import DATA_ERRORS
+from ._shared.log import warn_once
+from ._shared.registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes
 
-from .registration import (
-    append_handler_once,
-    register_classes,
-    remove_handlers_by_name,
-    unregister_classes,
-    unregister_type_properties,
-)
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
-from .ui_icons import custom_icon_value
+from ._shared.registration import unregister_type_properties
+from ._shared.icons import icon_value as custom_icon_value
 
 
-_STATE_PROPERTY = "fbp_gp_vertex_color_state"
+_STATE_PROPERTY = "bgp_gp_vertex_color_state"
 _STATE_GUARD = 0
 _HEADER_REGISTERED = False
 _NATIVE_UI_PATCHED = False
@@ -95,7 +91,7 @@ _RUNTIME = {
 def _rgba(value, default=(0.0, 0.0, 0.0, 1.0)):
     try:
         values = tuple(float(component) for component in value)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         values = ()
     if len(values) < 3:
         return tuple(default)
@@ -176,7 +172,7 @@ def _colors_close(first, second, epsilon=1.0e-5):
         return False
     try:
         return all(abs(float(a) - float(b)) <= epsilon for a, b in zip(first, second))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -185,7 +181,7 @@ def _active_gp_object(context=None):
     obj = getattr(context, "object", None) if context is not None else None
     try:
         return obj if obj is not None and obj.type == "GREASEPENCIL" else None
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -193,7 +189,7 @@ def _context_mode(context=None):
     context = context or getattr(bpy, "context", None)
     try:
         return str(getattr(context, "mode", "") or "")
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ""
 
 
@@ -206,7 +202,7 @@ def native_cyclic_stroke():
     """Whether Blender draws its own Cyclic toggle for Draw brushes (5.3+).
 
     Blender 5.3 added ``use_cyclic_stroke`` to Grease Pencil Draw brushes and
-    shows it in the Tool Header; Frame By Plane adds the Edit Mode tools and
+    shows it in the Tool Header; Better Grease Pencil adds the Edit Mode tools and
     the Cyclic toggle in its Tool panel on top of it.
     """
     try:
@@ -243,7 +239,7 @@ def _brush_context(context=None):
             return None, None, None, None
         gp_settings = getattr(brush, "gpencil_settings", None)
         return paint, brush, _color_owner(paint, brush), gp_settings
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None, None, None, None
 
 
@@ -256,7 +252,7 @@ def _draw_brush_context(context=None):
             return None, None, None, None
         gp_settings = getattr(brush, "gpencil_settings", None)
         return paint, brush, _color_owner(paint, brush), gp_settings
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None, None, None, None
 
 
@@ -274,7 +270,7 @@ def _set_state_value(state, name, value):
         incremented = True
         setattr(state, name, clean)
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
     finally:
         if incremented:
@@ -293,7 +289,7 @@ def _set_state_scalar(state, name, value):
         incremented = True
         setattr(state, name, value)
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
     finally:
         if incremented:
@@ -310,14 +306,14 @@ def _assign_brush_color(owner, name, color):
             return False
         setattr(owner, name, rgb)
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
 def _target_mode(gp_settings, property_name):
     try:
         value = str(getattr(gp_settings, property_name, "STROKE") or "STROKE").upper()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         value = "STROKE"
     return value if value in {"STROKE", "FILL", "BOTH"} else "STROKE"
 
@@ -385,11 +381,11 @@ def _initialize_paint_state(context, state, obj, owner, mode, brush_kind):
     else:
         try:
             primary = _rgba(tuple(owner.color) + (1.0,))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             primary = (0.0, 0.0, 0.0, 1.0)
         try:
             secondary = _rgba(tuple(owner.secondary_color) + (1.0,))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             secondary = (1.0, 1.0, 1.0, 1.0)
         if _is_factory_brush_pair(primary, secondary):
             # Blender's own brush colors (pale green or white over black)
@@ -437,7 +433,7 @@ def _sync_paint_state(context, brush_kind, owner, gp_settings, mode, *, force=Fa
     pointer = int(obj.as_pointer())
     try:
         owner_pointer = int(owner.as_pointer())
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         owner_pointer = id(owner)
     context_mode = _context_mode(context)
     if _RUNTIME["target"] != pointer:
@@ -474,7 +470,7 @@ def _sync_paint_state(context, brush_kind, owner, gp_settings, mode, *, force=Fa
     try:
         primary = tuple(float(component) for component in owner.color)
         secondary = tuple(float(component) for component in owner.secondary_color)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
     expected_primary = _RUNTIME.get("expected_primary")
     expected_secondary = _RUNTIME.get("expected_secondary")
@@ -539,7 +535,7 @@ def _draw_uses_vertex_color(context, gp_settings):
         if bool(gp_settings.pin_draw_mode):
             return str(gp_settings.brush_draw_mode) == "VERTEXCOLOR"
         return str(paint.color_mode) == "VERTEXCOLOR"
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -563,7 +559,7 @@ def _active_draw_target(obj):
         if frame is None:
             return layer_pointer, None, None
         return layer_pointer, int(frame.frame_number), frame.drawing
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return 0, None, None
 
 
@@ -577,7 +573,7 @@ def _active_layer_frame_count(obj):
     try:
         layer = obj.data.layers.active
         return len(layer.frames) if layer is not None else 0
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return 0
 
 
@@ -590,7 +586,7 @@ def _brush_stroke_running(context):
             for window in windows
             for operator in tuple(getattr(window, "modal_operators", ()) or ())
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -616,7 +612,7 @@ def _new_draw_curve_indices(previous_count, curve_count, draw_on_back):
 
 
 def _sync_draw_both_fill(context=None):
-    """Apply Frame By Plane settings to newly drawn curves.
+    """Apply Better Grease Pencil settings to newly drawn curves.
 
     Blender 5.2 initializes both point and curve colors from ``brush.color``.
     The native stroke stays untouched; only the fill attribute of newly added
@@ -647,7 +643,7 @@ def _sync_draw_both_fill(context=None):
     try:
         drawing_pointer = int(drawing.as_pointer()) if drawing is not None else 0
         curve_count = len(drawing.strokes) if drawing is not None else 0
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return 0
     frame_count = _active_layer_frame_count(obj)
 
@@ -669,7 +665,7 @@ def _sync_draw_both_fill(context=None):
         tool_settings = context.scene.tool_settings
         draw_on_back = bool(tool_settings.use_gpencil_draw_onback)
         additive = bool(tool_settings.use_gpencil_draw_additive)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         draw_on_back = additive = False
     previous_pointer = int(_RUNTIME.get("draw_drawing_pointer", 0) or 0)
     previous_count = int(_RUNTIME.get("draw_curve_count", 0) or 0)
@@ -720,7 +716,7 @@ def _sync_draw_both_fill(context=None):
             if use_dual_fill and not _colors_close(stroke.fill_color, clean_fill):
                 stroke.fill_color = clean_fill
                 changed += 1
-        except FBP_DATA_ERRORS + (IndexError,):
+        except DATA_ERRORS + (IndexError,):
             continue
     if changed:
         _tag_gp_color_update(obj)
@@ -735,7 +731,7 @@ def _tag_view3d_redraw():
     try:
         for window in getattr(context.window_manager, "windows", ()) or ():
             screens.append(window.screen)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     if not screens:
         screens.append(getattr(context, "screen", None))
@@ -744,11 +740,11 @@ def _tag_view3d_redraw():
             try:
                 if area.type == "VIEW_3D":
                     area.tag_redraw()
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
 
 
-def fbp_gp_brush_color_timer():
+def bgp_gp_brush_color_timer():
     """Keep the custom swatches in step with Blender's native X/Shift+X tools.
 
     Native brush-color swaps do not consistently publish an RNA message-bus
@@ -779,16 +775,16 @@ def fbp_gp_brush_color_timer():
 
 def _register_brush_color_timer():
     try:
-        if not bpy.app.timers.is_registered(fbp_gp_brush_color_timer):
+        if not bpy.app.timers.is_registered(bgp_gp_brush_color_timer):
             bpy.app.timers.register(
-                fbp_gp_brush_color_timer,
+                bgp_gp_brush_color_timer,
                 first_interval=0.0,
                 persistent=True,
             )
         return True
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once(
-            "gp_vertex_colors.timer",
+    except DATA_ERRORS as exc:
+        warn_once(
+            "vertex_colors.timer",
             "Could not start Grease Pencil brush color synchronization",
             exc,
         )
@@ -797,9 +793,9 @@ def _register_brush_color_timer():
 
 def _unregister_brush_color_timer():
     try:
-        if bpy.app.timers.is_registered(fbp_gp_brush_color_timer):
-            bpy.app.timers.unregister(fbp_gp_brush_color_timer)
-    except FBP_DATA_ERRORS:
+        if bpy.app.timers.is_registered(bgp_gp_brush_color_timer):
+            bpy.app.timers.unregister(bgp_gp_brush_color_timer)
+    except DATA_ERRORS:
         pass
 
 
@@ -808,26 +804,26 @@ def _iter_edit_drawings(context, obj):
     layers = getattr(data, "layers", ()) if data is not None else ()
     try:
         multi_frame = bool(context.scene.tool_settings.use_grease_pencil_multi_frame_editing)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         multi_frame = False
     seen = set()
     for layer in layers:
         try:
             if bool(layer.hide) or bool(layer.lock):
                 continue
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         frames = []
         try:
             current = layer.current_frame()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             current = None
         if current is not None:
             frames.append(current)
         if multi_frame:
             try:
                 frames.extend(frame for frame in layer.frames if bool(getattr(frame, "select", False)))
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         for frame in frames:
             drawing = getattr(frame, "drawing", None)
@@ -835,7 +831,7 @@ def _iter_edit_drawings(context, obj):
                 continue
             try:
                 key = int(drawing.as_pointer())
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 key = id(drawing)
             if key in seen:
                 continue
@@ -856,7 +852,7 @@ def _drawing_color_attribute(drawing, name):
         values = array("f", [0.0]) * (len(attribute.data) * 4)
         attribute.data.foreach_get("color", values)
         return values
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return _MISSING
 
 
@@ -917,7 +913,7 @@ def _swatch_groups(swatches):
 def _edit_select_mode(context):
     try:
         return str(context.scene.tool_settings.gpencil_selectmode_edit)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return "POINT"
 
 
@@ -936,7 +932,7 @@ def _drawing_selection_values(drawing, domain):
         values = array("b", [0]) * len(attribute.data)
         attribute.data.foreach_get("value", values)
         return values
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return _MISSING
 
 
@@ -956,7 +952,7 @@ def _material_visibility(obj):
                 shows = (bool(settings.show_stroke), bool(settings.show_fill))
             # A material that draws neither tells nothing; keep both.
             flags.append(shows if any(shows) else (True, True))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             flags.append((True, True))
     return tuple(flags)
 
@@ -971,7 +967,7 @@ def _drawing_material_indices(drawing):
         values = array("i", [0]) * len(attribute.data)
         attribute.data.foreach_get("value", values)
         return values
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return _MISSING
 
 
@@ -984,7 +980,7 @@ def _curve_visibility(flags, material_indices, stroke, curve_index):
     elif material_indices is _MISSING:
         try:
             index = int(stroke.material_index)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return True, True
     else:
         try:
@@ -1013,7 +1009,7 @@ def _selected_color_snapshot(context, obj):
         try:
             strokes = drawing.strokes
             drawing_curve_count = len(strokes)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
         drawing_targets = []
         drawing_point_count = 0
@@ -1026,7 +1022,7 @@ def _selected_color_snapshot(context, obj):
             try:
                 points = stroke.points
                 stroke_point_count = len(points)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
             stroke_offset = point_offset
             point_offset += stroke_point_count
@@ -1043,7 +1039,7 @@ def _selected_color_snapshot(context, obj):
                         selected_count = (
                             stroke_point_count if stroke_point_count and points[0].select else 0
                         )
-                    except FBP_DATA_ERRORS:
+                    except DATA_ERRORS:
                         selected_count = 0
                 if not selected_count:
                     continue
@@ -1059,7 +1055,7 @@ def _selected_color_snapshot(context, obj):
                             try:
                                 if bool(point.select):
                                     selected_indices.append(local_index)
-                            except FBP_DATA_ERRORS:
+                            except DATA_ERRORS:
                                 continue
                     else:
                         selected_indices = [
@@ -1127,7 +1123,7 @@ def _selected_color_snapshot(context, obj):
                             stroke_values,
                             stroke_fingerprint,
                         )
-                except FBP_DATA_ERRORS + (IndexError,):
+                except DATA_ERRORS + (IndexError,):
                     pass
             if not shows_fill:
                 continue
@@ -1135,7 +1131,7 @@ def _selected_color_snapshot(context, obj):
                 try:
                     color = _rgba(stroke.fill_color)
                     key = _color_key(color)
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
             else:
                 color, key = _attribute_color_summary(curve_colors, curve_index, curve_color_cache)
@@ -1209,7 +1205,7 @@ def _selection_all_cyclic(fill_targets):
             if attribute is not None and str(attribute.domain) == "CURVE":
                 values = array("b", [0]) * len(attribute.data)
                 attribute.data.foreach_get("value", values)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             values = _MISSING
         for stroke, curve_index in batches:
             found = True
@@ -1218,7 +1214,7 @@ def _selection_all_cyclic(fill_targets):
                 return False
             try:
                 closed = values[curve_index] if values is not _MISSING else stroke.cyclic
-            except FBP_DATA_ERRORS + (IndexError,):
+            except DATA_ERRORS + (IndexError,):
                 return False
             if not closed:
                 return False
@@ -1345,7 +1341,7 @@ def _sync_swatch_items(state):
         _sync_swatch_collection(state.fill_swatches, "FILL", fill_colors, allow_shrink=allow_shrink)
         _RUNTIME["swatch_dirty"] = not allow_shrink
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         _RUNTIME["swatch_dirty"] = True
         return False
     finally:
@@ -1359,25 +1355,25 @@ def _swatch_items(state, target):
         count = int(_RUNTIME.get("stroke_unique" if target == "STROKE" else "fill_unique", 0) or 0)
         limit = min(len(items), count, _SWATCH_LIMIT)
         return [items[index] for index in range(limit)]
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return []
 
 
 def _tag_gp_color_update(obj):
     try:
         obj.data.update_tag()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     try:
         obj.update_tag(refresh={"DATA"})
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     screen = getattr(getattr(bpy, "context", None), "screen", None)
     for area in tuple(getattr(screen, "areas", ()) or ()):
         try:
             if area.type == "VIEW_3D":
                 area.tag_redraw()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
 
 
@@ -1394,7 +1390,7 @@ def _window_override():
                 if area.type == "VIEW_3D":
                     return {"window": window, "screen": screen, "area": area}
             return {"window": window, "screen": screen}
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return None
 
@@ -1411,7 +1407,7 @@ def _push_edit_color_undo(message):
             return push()
         with bpy.context.temp_override(**override):
             return push()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return False
 
@@ -1432,7 +1428,7 @@ def _cancel_edit_color_undo(*, keep_baseline=False):
     try:
         if bpy.app.timers.is_registered(_commit_edit_color_undo):
             bpy.app.timers.unregister(_commit_edit_color_undo)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     if not keep_baseline:
         _EDIT_UNDO_PENDING = False
@@ -1459,7 +1455,7 @@ def _schedule_edit_color_undo_commit():
         if bpy.app.timers.is_registered(_commit_edit_color_undo):
             bpy.app.timers.unregister(_commit_edit_color_undo)
         bpy.app.timers.register(_commit_edit_color_undo, first_interval=_EDIT_UNDO_DELAY)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         _commit_edit_color_undo()
 
 
@@ -1471,7 +1467,7 @@ def _ensure_drawing_color_attribute(drawing, name, domain):
         if str(attribute.data_type) != "FLOAT_COLOR" or str(attribute.domain) != domain:
             return None
         return attribute
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -1500,7 +1496,7 @@ def _write_point_group_color(group, clean):
     try:
         attribute.data.foreach_set("color", values)
         return selected_count
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -1527,7 +1523,7 @@ def _write_fill_group_color(group, clean):
     try:
         attribute.data.foreach_set("color", values)
         return selected_count
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -1594,7 +1590,7 @@ def _apply_selected_color(context, target, color, *, record_undo=False):
                     if not _colors_close(stroke.fill_color, clean):
                         stroke.fill_color = clean
                         changed += 1
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
     else:
         for group in tuple(_RUNTIME.get("edit_point_targets", ()) or ()):
@@ -1607,7 +1603,7 @@ def _apply_selected_color(context, target, color, *, record_undo=False):
             for stroke, selector, _stroke_offset, _stroke_selected_count in batches:
                 try:
                     points = stroke.points
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
                 if selector is None:
                     selected_points = points
@@ -1618,7 +1614,7 @@ def _apply_selected_color(context, target, color, *, record_undo=False):
                         if not _colors_close(point.vertex_color, clean):
                             point.vertex_color = clean
                             changed += 1
-                    except FBP_DATA_ERRORS + (IndexError,):
+                    except DATA_ERRORS + (IndexError,):
                         continue
     if changed:
         _RUNTIME["edit_dirty"] = False
@@ -1682,7 +1678,7 @@ def _replace_selected_color(context, target, old_color, color, *, record_undo=Fa
                             prepare_change()
                             stroke.fill_color = clean
                             changed += 1
-                    except FBP_DATA_ERRORS:
+                    except DATA_ERRORS:
                         continue
                 continue
             if values is None:
@@ -1702,7 +1698,7 @@ def _replace_selected_color(context, target, old_color, color, *, record_undo=Fa
             try:
                 attribute.data.foreach_set("color", values)
                 changed += group_changed
-            except FBP_DATA_ERRORS + (AttributeError,):
+            except DATA_ERRORS + (AttributeError,):
                 continue
     else:
         for drawing, total_points, _selected_count, batches in tuple(_RUNTIME.get("edit_point_targets", ()) or ()):
@@ -1717,7 +1713,7 @@ def _replace_selected_color(context, target, old_color, color, *, record_undo=Fa
                                 prepare_change()
                                 point.vertex_color = clean
                                 changed += 1
-                    except FBP_DATA_ERRORS + (IndexError,):
+                    except DATA_ERRORS + (IndexError,):
                         continue
                 continue
             if values is None:
@@ -1739,7 +1735,7 @@ def _replace_selected_color(context, target, old_color, color, *, record_undo=Fa
             try:
                 attribute.data.foreach_set("color", values)
                 changed += group_changed
-            except FBP_DATA_ERRORS + (AttributeError,):
+            except DATA_ERRORS + (AttributeError,):
                 continue
     if changed:
         # Let the sync timer rebuild the swatches once the edit settles.
@@ -1803,7 +1799,7 @@ def _swap_selected_per_stroke(context, *, record_undo=False):
                         points[index].vertex_color = fill
                     stroke.fill_color = line
                     changed += 1
-                except FBP_DATA_ERRORS + (IndexError,):
+                except DATA_ERRORS + (IndexError,):
                     continue
             continue
         if point_values is None:
@@ -1835,7 +1831,7 @@ def _swap_selected_per_stroke(context, *, record_undo=False):
             point_attribute.data.foreach_set("color", point_values)
             fill_attribute.data.foreach_set("color", fill_values)
             changed += group_changed
-        except FBP_DATA_ERRORS + (AttributeError,):
+        except DATA_ERRORS + (AttributeError,):
             continue
     if changed:
         _tag_gp_color_update(obj)
@@ -1861,13 +1857,13 @@ def _swatch_color_changed(item, context):
         if not _colors_close(item.color, clean):
             item.color = clean
         item.source = clean
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     finally:
         _STATE_GUARD = max(0, _STATE_GUARD - 1)
 
 
-class FBP_GPColorSwatch(PropertyGroup):
+class BGP_GPColorSwatch(PropertyGroup):
     color: FloatVectorProperty(
         name="Color",
         description="One color in the selection. Changing it recolors only the selected strokes or fills that use it",
@@ -1906,7 +1902,7 @@ def _depsgraph_touches_active_gp(depsgraph, obj):
     try:
         targets = {int(obj.as_pointer()), int(obj.data.as_pointer())}
         updates = depsgraph.updates
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return True
     try:
         for update in updates:
@@ -1917,15 +1913,15 @@ def _depsgraph_touches_active_gp(depsgraph, obj):
                     geometry_changed = getattr(update, "is_updated_geometry", None)
                     if geometry_changed is not False:
                         return True
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return True
     return False
 
 
 @persistent
-def fbp_gp_vertex_brush_color_sync(_scene, depsgraph):
+def bgp_gp_vertex_brush_color_sync(_scene, depsgraph):
     """Synchronize paint colors and invalidate Edit caches only when needed."""
     context = getattr(bpy, "context", None)
     mode = _context_mode(context)
@@ -1945,7 +1941,7 @@ def fbp_gp_vertex_brush_color_sync(_scene, depsgraph):
 
 
 @persistent
-def fbp_gp_vertex_color_undo_pre(_scene):
+def bgp_gp_vertex_color_undo_pre(_scene):
     _cancel_edit_color_undo()
     _reset_draw_both_tracking()
     _RUNTIME.update(
@@ -1959,7 +1955,7 @@ def fbp_gp_vertex_color_undo_pre(_scene):
 
 
 @persistent
-def fbp_gp_vertex_color_undo_post(_scene):
+def bgp_gp_vertex_color_undo_post(_scene):
     _RUNTIME.update(
         edit_signature=None,
         edit_dirty=True,
@@ -1995,7 +1991,7 @@ def fbp_gp_vertex_color_undo_post(_scene):
                 _set_state_value(state, "fill_color", state.paint_fill_color)
             try:
                 owner_pointer = int(owner.as_pointer())
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 owner_pointer = id(owner)
             _RUNTIME.update(
                 target=int(obj.as_pointer()),
@@ -2017,7 +2013,7 @@ def _fill_color_changed(state, context):
     _state_color_changed(state, context, "FILL")
 
 
-class FBP_GPVertexColorState(PropertyGroup):
+class BGP_GPVertexColorState(PropertyGroup):
     stroke_color: FloatVectorProperty(
         name="Stroke",
         description="Stroke vertex color; Shift+X samples only this color",
@@ -2061,8 +2057,8 @@ class FBP_GPVertexColorState(PropertyGroup):
     fill_mixed: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
     selected_points: IntProperty(default=0, min=0, options={"HIDDEN", "SKIP_SAVE"})
     selected_curves: IntProperty(default=0, min=0, options={"HIDDEN", "SKIP_SAVE"})
-    stroke_swatches: CollectionProperty(type=FBP_GPColorSwatch, options={"HIDDEN", "SKIP_SAVE"})
-    fill_swatches: CollectionProperty(type=FBP_GPColorSwatch, options={"HIDDEN", "SKIP_SAVE"})
+    stroke_swatches: CollectionProperty(type=BGP_GPColorSwatch, options={"HIDDEN", "SKIP_SAVE"})
+    fill_swatches: CollectionProperty(type=BGP_GPColorSwatch, options={"HIDDEN", "SKIP_SAVE"})
     swatch_index: IntProperty(default=0, min=0, options={"HIDDEN", "SKIP_SAVE"})
     replace_stroke_color: FloatVectorProperty(
         name="Replacement Stroke Color",
@@ -2086,8 +2082,8 @@ class FBP_GPVertexColorState(PropertyGroup):
     )
 
 
-class FBP_OT_SampleGPStrokeColor(Operator):
-    bl_idname = "fbp.sample_gp_stroke_color"
+class BGP_OT_SampleGPStrokeColor(Operator):
+    bl_idname = "bgp.sample_gp_stroke_color"
     bl_label = "Sample Grease Pencil Stroke Color"
     bl_description = "Continuously sample the color under the cursor into Stroke while Shift+X is held"
     bl_options = {"INTERNAL"}
@@ -2113,11 +2109,11 @@ class FBP_OT_SampleGPStrokeColor(Operator):
         if timer is not None:
             try:
                 context.window_manager.event_timer_remove(timer)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         try:
             context.window.cursor_modal_restore()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _sample(self, context, *, force=False):
@@ -2131,7 +2127,7 @@ class FBP_OT_SampleGPStrokeColor(Operator):
             return False
         try:
             result = bpy.ops.paint.sample_color("EXEC_DEFAULT", location=(int(x), int(y)))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return False
         if result != {"FINISHED"}:
             return False
@@ -2141,7 +2137,7 @@ class FBP_OT_SampleGPStrokeColor(Operator):
             _sync_vertex_state(context)
         try:
             context.area.tag_redraw()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         return True
 
@@ -2161,7 +2157,7 @@ class FBP_OT_SampleGPStrokeColor(Operator):
         self._last_sample = 0.0
         try:
             context.window.cursor_modal_set("EYEDROPPER")
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         try:
             self._timer = context.window_manager.event_timer_add(
@@ -2169,7 +2165,7 @@ class FBP_OT_SampleGPStrokeColor(Operator):
                 window=context.window,
             )
             context.window_manager.modal_handler_add(self)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             self._finish(context)
             return {"CANCELLED"}
         self._sample(context, force=True)
@@ -2209,8 +2205,8 @@ class FBP_OT_SampleGPStrokeColor(Operator):
         return {"RUNNING_MODAL"}
 
 
-class FBP_OT_SwapGPVertexColors(Operator):
-    bl_idname = "fbp.swap_gp_vertex_colors"
+class BGP_OT_SwapGPVertexColors(Operator):
+    bl_idname = "bgp.swap_gp_vertex_colors"
     bl_label = "Swap Stroke and Fill Colors"
     bl_description = "Swap the Stroke and Fill colors. In Edit Mode every selected stroke swaps its own colors"
     bl_options = {"REGISTER"}
@@ -2251,8 +2247,8 @@ class FBP_OT_SwapGPVertexColors(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_RefreshGPVertexColors(Operator):
-    bl_idname = "fbp.refresh_gp_vertex_colors"
+class BGP_OT_RefreshGPVertexColors(Operator):
+    bl_idname = "bgp.refresh_gp_vertex_colors"
     bl_label = "Refresh Selected Vertex Colors"
     bl_description = "Read Stroke and Fill colors again from the current Grease Pencil selection"
     bl_options = {"INTERNAL"}
@@ -2277,7 +2273,7 @@ def _draw_mixed_swatches(layout, target):
     for color, _count in tuple(values)[:_HEADER_SWATCH_LIMIT]:
         try:
             chips.template_node_socket(color=_rgba(color))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             break
     shown = min(len(values), _HEADER_SWATCH_LIMIT)
     if unique_count > shown:
@@ -2309,18 +2305,18 @@ def _draw_paint_color_controls(layout, context, state):
     if native_cyclic_stroke() and context_mode == "PAINT_GREASE_PENCIL":
         layout.prop(gp_settings, "use_cyclic_stroke", text="Cyclic", toggle=True, icon="GP_CYCLIC_STROKE")
     row = layout.row(align=True)
-    row.operator("fbp.swap_gp_vertex_colors", text="Swap", icon="ARROW_LEFTRIGHT")
+    row.operator("bgp.swap_gp_vertex_colors", text="Swap", icon="ARROW_LEFTRIGHT")
     row.label(text="X · Shift+X samples Stroke")
     if mode == "BOTH":
         layout.label(text="Both applies the separate Stroke and Fill colors", icon="CHECKMARK")
 
 
-class FBP_PT_GPVertexColors(Panel):
-    bl_idname = "FBP_PT_gp_vertex_colors"
+class BGP_PT_GPVertexColors(Panel):
+    bl_idname = "BGP_PT_gp_vertex_colors"
     bl_label = "Stroke / Fill Vertex Colors"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "Frame By Plane"
+    bl_category = "Grease Pencil"
 
     @classmethod
     def poll(cls, context):
@@ -2346,11 +2342,11 @@ class FBP_PT_GPVertexColors(Panel):
         if state.selected_points <= 0:
             row = layout.row(align=True)
             row.label(text="Select points or strokes to edit their colors", icon="INFO")
-            row.operator("fbp.refresh_gp_vertex_colors", text="", icon="FILE_REFRESH")
+            row.operator("bgp.refresh_gp_vertex_colors", text="", icon="FILE_REFRESH")
             return
         summary = layout.row(align=True)
         summary.label(text=f"{state.selected_points} points · {state.selected_curves} strokes")
-        summary.operator("fbp.refresh_gp_vertex_colors", text="", icon="FILE_REFRESH")
+        summary.operator("bgp.refresh_gp_vertex_colors", text="", icon="FILE_REFRESH")
         stroke_col = layout.column()
         stroke_col.enabled = bool(state.stroke_available)
         stroke_col.prop(state, "stroke_color", text="Stroke")
@@ -2367,7 +2363,7 @@ class FBP_PT_GPVertexColors(Panel):
                 icon="GP_CYCLIC_STROKE",
                 depress=closed,
             ).type = "OPEN" if closed else "CLOSE"
-        layout.operator("fbp.swap_gp_vertex_colors", text="Swap Stroke / Fill", icon="ARROW_LEFTRIGHT")
+        layout.operator("bgp.swap_gp_vertex_colors", text="Swap Stroke / Fill", icon="ARROW_LEFTRIGHT")
 
 
 def _draw_color_popover(layout, context, property_name):
@@ -2386,7 +2382,7 @@ def _draw_color_popover(layout, context, property_name):
             paint = context.scene.tool_settings.gpencil_paint
         elif mode == "VERTEX_GREASE_PENCIL":
             paint = context.scene.tool_settings.gpencil_vertex_paint
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         paint = None
     if paint is not None:
         palette_row = layout.row(align=True)
@@ -2395,8 +2391,8 @@ def _draw_color_popover(layout, context, property_name):
             layout.template_palette(paint, "palette")
 
 
-class FBP_PT_GPStrokeColorPopover(Panel):
-    bl_idname = "FBP_PT_gp_stroke_color_popover"
+class BGP_PT_GPStrokeColorPopover(Panel):
+    bl_idname = "BGP_PT_gp_stroke_color_popover"
     bl_label = "Stroke Color"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -2414,8 +2410,8 @@ class FBP_PT_GPStrokeColorPopover(Panel):
         _draw_color_popover(self.layout, context, "stroke_color")
 
 
-class FBP_PT_GPFillColorPopover(Panel):
-    bl_idname = "FBP_PT_gp_fill_color_popover"
+class BGP_PT_GPFillColorPopover(Panel):
+    bl_idname = "BGP_PT_gp_fill_color_popover"
     bl_label = "Fill Color"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -2423,16 +2419,16 @@ class FBP_PT_GPFillColorPopover(Panel):
 
     @classmethod
     def poll(cls, context):
-        return FBP_PT_GPStrokeColorPopover.poll(context)
+        return BGP_PT_GPStrokeColorPopover.poll(context)
 
     def draw(self, context):
         _draw_color_popover(self.layout, context, "fill_color")
 
 
-class FBP_UL_GPColorSwatches(UIList):
+class BGP_UL_GPColorSwatches(UIList):
     """Selected colors of one side, hiding items past the live color count."""
 
-    bl_idname = "FBP_UL_gp_color_swatches"
+    bl_idname = "BGP_UL_gp_color_swatches"
     target = "STROKE"
 
     def draw_item(self, _context, layout, _data, item, _icon, _active_data, _active_property, _index=0, _flt_flag=0):
@@ -2445,18 +2441,18 @@ class FBP_UL_GPColorSwatches(UIList):
         return flags, []
 
 
-class FBP_UL_GPStrokeSwatches(FBP_UL_GPColorSwatches):
-    bl_idname = "FBP_UL_gp_stroke_swatches"
+class BGP_UL_GPStrokeSwatches(BGP_UL_GPColorSwatches):
+    bl_idname = "BGP_UL_gp_stroke_swatches"
     target = "STROKE"
 
 
-class FBP_UL_GPFillSwatches(FBP_UL_GPColorSwatches):
-    bl_idname = "FBP_UL_gp_fill_swatches"
+class BGP_UL_GPFillSwatches(BGP_UL_GPColorSwatches):
+    bl_idname = "BGP_UL_gp_fill_swatches"
     target = "FILL"
 
 
-class FBP_OT_ReplaceAllGPColors(Operator):
-    bl_idname = "fbp.replace_all_gp_colors"
+class BGP_OT_ReplaceAllGPColors(Operator):
+    bl_idname = "bgp.replace_all_gp_colors"
     bl_label = "Replace All"
     bl_description = "Give every selected stroke (or fill) the replacement color"
     bl_options = {"REGISTER"}
@@ -2489,7 +2485,7 @@ def _draw_target_swatch_popover(layout, context, target):
     name = "Stroke" if target == "STROKE" else "Fill"
     layout.label(text=f"{count} {name} Colors", icon="GP_DRAW_STROKE" if target == "STROKE" else "GP_DRAW_FILL")
     layout.template_list(
-        FBP_UL_GPStrokeSwatches.bl_idname if target == "STROKE" else FBP_UL_GPFillSwatches.bl_idname,
+        BGP_UL_GPStrokeSwatches.bl_idname if target == "STROKE" else BGP_UL_GPFillSwatches.bl_idname,
         "",
         state,
         "stroke_swatches" if target == "STROKE" else "fill_swatches",
@@ -2499,14 +2495,14 @@ def _draw_target_swatch_popover(layout, context, target):
     )
     row = layout.row(align=True)
     row.prop(state, "replace_stroke_color" if target == "STROKE" else "replace_fill_color", text="")
-    replace = row.operator(FBP_OT_ReplaceAllGPColors.bl_idname, text="Replace All", icon="BRUSH_DATA")
+    replace = row.operator(BGP_OT_ReplaceAllGPColors.bl_idname, text="Replace All", icon="BRUSH_DATA")
     replace.target = target
     other = "Fill" if target == "STROKE" else "Stroke"
-    layout.operator("fbp.swap_gp_vertex_colors", text=f"Invert with {other}", icon="ARROW_LEFTRIGHT")
+    layout.operator("bgp.swap_gp_vertex_colors", text=f"Invert with {other}", icon="ARROW_LEFTRIGHT")
 
 
-class FBP_PT_GPStrokeSwatchesPopover(Panel):
-    bl_idname = "FBP_PT_gp_stroke_swatches_popover"
+class BGP_PT_GPStrokeSwatchesPopover(Panel):
+    bl_idname = "BGP_PT_gp_stroke_swatches_popover"
     bl_label = "Stroke Colors"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -2520,8 +2516,8 @@ class FBP_PT_GPStrokeSwatchesPopover(Panel):
         _draw_target_swatch_popover(self.layout, context, "STROKE")
 
 
-class FBP_PT_GPFillSwatchesPopover(Panel):
-    bl_idname = "FBP_PT_gp_fill_swatches_popover"
+class BGP_PT_GPFillSwatchesPopover(Panel):
+    bl_idname = "BGP_PT_gp_fill_swatches_popover"
     bl_label = "Fill Colors"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -2529,7 +2525,7 @@ class FBP_PT_GPFillSwatchesPopover(Panel):
 
     @classmethod
     def poll(cls, context):
-        return FBP_PT_GPStrokeSwatchesPopover.poll(context)
+        return BGP_PT_GPStrokeSwatchesPopover.poll(context)
 
     def draw(self, context):
         _draw_target_swatch_popover(self.layout, context, "FILL")
@@ -2556,9 +2552,9 @@ def _draw_side_icon(layout, target, items, extra):
         return
     layout.popover(
         panel=(
-            FBP_PT_GPStrokeSwatchesPopover.bl_idname
+            BGP_PT_GPStrokeSwatchesPopover.bl_idname
             if target == "STROKE"
-            else FBP_PT_GPFillSwatchesPopover.bl_idname
+            else BGP_PT_GPFillSwatchesPopover.bl_idname
         ),
         text=f"+{extra}" if extra else "",
         icon=icon,
@@ -2582,7 +2578,7 @@ def _draw_header_side(layout, state, target, items, *, enabled=True):
             state,
             "stroke_color" if target == "STROKE" else "fill_color",
             text="",
-            panel="FBP_PT_gp_stroke_color_popover" if target == "STROKE" else "FBP_PT_gp_fill_color_popover",
+            panel="BGP_PT_gp_stroke_color_popover" if target == "STROKE" else "BGP_PT_gp_fill_color_popover",
         )
     else:
         for item in items[:shown]:
@@ -2609,7 +2605,7 @@ def _draw_header_swatch_strip(layout, context, state, *, enabled=True):
         swap = row.row(align=True)
         swap.ui_units_x = 1.25
         swap.enabled = bool(enabled)
-        swap.operator("fbp.swap_gp_vertex_colors", text="", icon="ARROW_LEFTRIGHT", emboss=True)
+        swap.operator("bgp.swap_gp_vertex_colors", text="", icon="ARROW_LEFTRIGHT", emboss=True)
     if has_fill:
         _draw_header_side(row, state, "FILL", fill_items, enabled=enabled)
     return True
@@ -2635,14 +2631,14 @@ def _draw_header_color_pair(layout, context, *, enabled=True, owner=None):
         state,
         "stroke_color",
         text="",
-        panel="FBP_PT_gp_stroke_color_popover",
+        panel="BGP_PT_gp_stroke_color_popover",
     )
     swap = row.row(align=True)
     swap.ui_units_x = 1.25
     swap.scale_x = 1.0
     swap.enabled = bool(enabled)
     swap.operator(
-        "fbp.swap_gp_vertex_colors" if owner is None else "paint.brush_colors_flip",
+        "bgp.swap_gp_vertex_colors" if owner is None else "paint.brush_colors_flip",
         text="",
         icon="ARROW_LEFTRIGHT",
         emboss=True,
@@ -2654,7 +2650,7 @@ def _draw_header_color_pair(layout, context, *, enabled=True, owner=None):
         state,
         "fill_color",
         text="",
-        panel="FBP_PT_gp_fill_color_popover",
+        panel="BGP_PT_gp_fill_color_popover",
     )
     _draw_header_edit_tools(group, context, enabled=enabled)
     return True
@@ -2798,7 +2794,7 @@ def _draw_edit_material_selector(layout, obj):
             material.preview_ensure()
             if material.preview:
                 icon_id = material.preview.icon_id
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             icon_id = 0
         material_name = material.name
         if len(material_name) > 20:
@@ -2871,9 +2867,9 @@ def _restore_native_color_header():
                     pass
             else:
                 setattr(mode_class, attribute, original)
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once(
-            "gp_vertex_colors.native_header_restore",
+    except DATA_ERRORS as exc:
+        warn_once(
+            "vertex_colors.native_header_restore",
             "Could not restore Blender's native Grease Pencil color header",
             exc,
         )
@@ -2900,10 +2896,10 @@ def _register_tool_header():
         _NATIVE_UI_PATCHED = True
         _HEADER_REGISTERED = True
         return True
-    except FBP_DATA_ERRORS as exc:
+    except DATA_ERRORS as exc:
         _restore_native_color_header()
-        fbp_warn_once(
-            "gp_vertex_colors.tool_header_register",
+        warn_once(
+            "vertex_colors.tool_header_register",
             "Could not integrate Stroke/Fill into Blender's native Tool Header",
             exc,
         )
@@ -2924,7 +2920,7 @@ def _register_sample_color_keymaps():
         for name in ("Grease Pencil Draw Mode", "Grease Pencil Vertex Paint"):
             keymap = addon.keymaps.new(name=name, space_type="EMPTY")
             item = keymap.keymap_items.new(
-                FBP_OT_SampleGPStrokeColor.bl_idname,
+                BGP_OT_SampleGPStrokeColor.bl_idname,
                 "X",
                 "PRESS",
                 shift=True,
@@ -2932,10 +2928,10 @@ def _register_sample_color_keymaps():
             )
             _ADDON_KEYMAPS.append((keymap, item))
         return True
-    except FBP_DATA_ERRORS as exc:
+    except DATA_ERRORS as exc:
         _unregister_sample_color_keymaps()
-        fbp_warn_once(
-            "gp_vertex_colors.sample_keymap",
+        warn_once(
+            "vertex_colors.sample_keymap",
             "Could not register the Grease Pencil color shortcuts",
             exc,
         )
@@ -2947,23 +2943,23 @@ def _unregister_sample_color_keymaps():
         keymap, item = _ADDON_KEYMAPS.pop()
         try:
             keymap.keymap_items.remove(item)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
 
-property_classes = (FBP_GPColorSwatch, FBP_GPVertexColorState)
+property_classes = (BGP_GPColorSwatch, BGP_GPVertexColorState)
 classes = (
-    FBP_OT_SampleGPStrokeColor,
-    FBP_OT_SwapGPVertexColors,
-    FBP_OT_RefreshGPVertexColors,
-    FBP_PT_GPVertexColors,
-    FBP_PT_GPStrokeColorPopover,
-    FBP_PT_GPFillColorPopover,
-    FBP_UL_GPStrokeSwatches,
-    FBP_UL_GPFillSwatches,
-    FBP_OT_ReplaceAllGPColors,
-    FBP_PT_GPStrokeSwatchesPopover,
-    FBP_PT_GPFillSwatchesPopover,
+    BGP_OT_SampleGPStrokeColor,
+    BGP_OT_SwapGPVertexColors,
+    BGP_OT_RefreshGPVertexColors,
+    BGP_PT_GPVertexColors,
+    BGP_PT_GPStrokeColorPopover,
+    BGP_PT_GPFillColorPopover,
+    BGP_UL_GPStrokeSwatches,
+    BGP_UL_GPFillSwatches,
+    BGP_OT_ReplaceAllGPColors,
+    BGP_PT_GPStrokeSwatchesPopover,
+    BGP_PT_GPFillSwatchesPopover,
 )
 
 
@@ -2976,7 +2972,7 @@ def register():
         setattr(
             bpy.types.Object,
             _STATE_PROPERTY,
-            PointerProperty(type=FBP_GPVertexColorState, options={"SKIP_SAVE"}),
+            PointerProperty(type=BGP_GPVertexColorState, options={"SKIP_SAVE"}),
         )
         registered_properties = True
         register_classes(classes)
@@ -2985,44 +2981,44 @@ def register():
         _register_brush_color_timer()
         append_handler_once(
             bpy.app.handlers.depsgraph_update_post,
-            fbp_gp_vertex_brush_color_sync,
-            module_suffix="gp_vertex_colors",
+            bgp_gp_vertex_brush_color_sync,
+            module_suffix="vertex_colors",
         )
         append_handler_once(
             bpy.app.handlers.undo_pre,
-            fbp_gp_vertex_color_undo_pre,
-            module_suffix="gp_vertex_colors",
+            bgp_gp_vertex_color_undo_pre,
+            module_suffix="vertex_colors",
         )
         append_handler_once(
             bpy.app.handlers.undo_post,
-            fbp_gp_vertex_color_undo_post,
-            module_suffix="gp_vertex_colors",
+            bgp_gp_vertex_color_undo_post,
+            module_suffix="vertex_colors",
         )
         append_handler_once(
             bpy.app.handlers.redo_post,
-            fbp_gp_vertex_color_undo_post,
-            module_suffix="gp_vertex_colors",
+            bgp_gp_vertex_color_undo_post,
+            module_suffix="vertex_colors",
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         _unregister_brush_color_timer()
         _cancel_edit_color_undo()
         _unregister_tool_header()
         _unregister_sample_color_keymaps()
         remove_handlers_by_name(
             bpy.app.handlers.depsgraph_update_post,
-            "fbp_gp_vertex_brush_color_sync",
-            module_suffix="gp_vertex_colors",
+            "bgp_gp_vertex_brush_color_sync",
+            module_suffix="vertex_colors",
         )
         remove_handlers_by_name(
             bpy.app.handlers.undo_pre,
-            "fbp_gp_vertex_color_undo_pre",
-            module_suffix="gp_vertex_colors",
+            "bgp_gp_vertex_color_undo_pre",
+            module_suffix="vertex_colors",
         )
         for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
             remove_handlers_by_name(
                 handlers,
-                "fbp_gp_vertex_color_undo_post",
-                module_suffix="gp_vertex_colors",
+                "bgp_gp_vertex_color_undo_post",
+                module_suffix="vertex_colors",
             )
         if registered_properties:
             unregister_type_properties(bpy.types.Object, (_STATE_PROPERTY,))
@@ -3038,19 +3034,19 @@ def unregister():
     _unregister_sample_color_keymaps()
     remove_handlers_by_name(
         bpy.app.handlers.depsgraph_update_post,
-        "fbp_gp_vertex_brush_color_sync",
-        module_suffix="gp_vertex_colors",
+        "bgp_gp_vertex_brush_color_sync",
+        module_suffix="vertex_colors",
     )
     remove_handlers_by_name(
         bpy.app.handlers.undo_pre,
-        "fbp_gp_vertex_color_undo_pre",
-        module_suffix="gp_vertex_colors",
+        "bgp_gp_vertex_color_undo_pre",
+        module_suffix="vertex_colors",
     )
     for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         remove_handlers_by_name(
             handlers,
-            "fbp_gp_vertex_color_undo_post",
-            module_suffix="gp_vertex_colors",
+            "bgp_gp_vertex_color_undo_post",
+            module_suffix="vertex_colors",
         )
     unregister_classes(classes)
     unregister_type_properties(bpy.types.Object, (_STATE_PROPERTY,))

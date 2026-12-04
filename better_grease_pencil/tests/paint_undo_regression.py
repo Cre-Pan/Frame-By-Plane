@@ -1,19 +1,16 @@
 import importlib
 import os
-import sys
 import traceback
-from pathlib import Path
 
 import bpy
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 
 
@@ -25,7 +22,7 @@ if not INSTALLED_PACKAGE:
     addon.register()
 bpy.context.preferences.edit.use_global_undo = True
 try:
-    module = addon.gp_vertex_colors
+    module = addon.vertex_colors
     data = bpy.data.grease_pencils.new("FBP Paint Undo")
     obj = bpy.data.objects.new("FBP Paint Undo", data)
     bpy.context.scene.collection.objects.link(obj)
@@ -40,7 +37,7 @@ try:
 
     bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
     module._sync_draw_state(bpy.context)
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     gp_settings.stroke_type = "STROKE"
     original_stroke = (0.1, 0.2, 0.3, 1.0)
@@ -69,7 +66,7 @@ try:
     assert bpy.ops.ed.undo() == {"FINISHED"}
     obj = bpy.data.objects["FBP Paint Undo"]
     drawing = obj.data.layers.active.current_frame().drawing
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     assert len(drawing.strokes) == 1
     assert close_color(state.stroke_color, swapped_stroke)
@@ -83,7 +80,7 @@ try:
     # colors: X adds no undo step of its own, and the restored baseline (which
     # predates the swap) does not bring the old pair back.
     obj = bpy.data.objects["FBP Paint Undo"]
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     assert close_color(state.stroke_color, swapped_stroke)
     assert close_color(state.fill_color, swapped_fill)
@@ -100,14 +97,14 @@ try:
     assert bpy.ops.ed.undo_push(message="FBP Picked Color Stroke") == {"FINISHED"}
     assert bpy.ops.ed.undo() == {"FINISHED"}
     obj = bpy.data.objects["FBP Paint Undo"]
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     assert close_color(state.stroke_color, picked), tuple(state.stroke_color)
     assert close_color(tuple(owner.color), picked[:3]), tuple(owner.color)
     # Redo brings nothing back that would change the color either.
     bpy.ops.ed.redo()
     obj = bpy.data.objects["FBP Paint Undo"]
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     assert close_color(state.stroke_color, picked)
     state.stroke_color = original_stroke
     state.fill_color = original_fill
@@ -132,7 +129,7 @@ try:
     assert bpy.ops.ed.undo_push(message="FBP Fill Stroke") == {"FINISHED"}
     assert bpy.ops.ed.undo() == {"FINISHED"}
     obj = bpy.data.objects["FBP Paint Undo"]
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     assert close_color(state.stroke_color, fill_swapped_stroke)
     assert close_color(state.fill_color, fill_swapped_fill)
@@ -140,7 +137,7 @@ try:
     assert close_color(tuple(owner.secondary_color), fill_swapped_stroke[:3])
     assert bpy.ops.ed.undo() == {"FINISHED"}
     obj = bpy.data.objects["FBP Paint Undo"]
-    state = obj.fbp_gp_vertex_color_state
+    state = obj.bgp_gp_vertex_color_state
     _paint, _brush, owner, gp_settings = module._draw_brush_context(bpy.context)
     assert close_color(state.stroke_color, fill_swapped_stroke)
     assert close_color(state.fill_color, fill_swapped_fill)

@@ -1810,6 +1810,8 @@ class FBP_AddonPreferences(AddonPreferences):
         subtype='DISTANCE',
         unit='LENGTH',
     )
+    # Moved to Better Grease Pencil; kept (not drawn, not read) for its one-time
+    # import of the user's values. Remove in Frame By Plane 10.
     gp_quick_shape_enabled: BoolProperty(
         name="Quick Shape",
         description="With the Grease Pencil Draw brush, draw a line, an arc, an ellipse or a rectangle and keep the pen still at its end: within the first 10 seconds of the stroke it turns into a clean shape that follows the cursor until release. The mouse wheel sets the number of points, the precision key slows the shape down and Ctrl snaps it",
@@ -2188,14 +2190,7 @@ class FBP_AddonPreferences(AddonPreferences):
                 draw = _row(body)
                 draw.prop(self, 'default_gp_curve_type', text='Draw Curves')
                 draw.prop(self, 'default_gp_curve_conversion_threshold', text='Conversion Threshold')
-                quick = _row(body)
-                quick.prop(self, 'gp_quick_shape_enabled', text='Quick Shape', toggle=True, icon='IPO_LINEAR')
-                sub = quick.row(align=True)
-                sub.enabled = self.gp_quick_shape_enabled
-                sub.prop(self, 'gp_quick_shape_hold_time', text='Hold')
-                sub.prop(self, 'gp_quick_shape_precision_key', text='')
-                sub.prop(self, 'gp_quick_shape_precision', text='Precision', slider=True)
-                sub.prop(self, 'gp_quick_shape_snap_angle', text='Ctrl')
+                hint_row(body, 'Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors are now in the Better Grease Pencil add-on.', icon='INFO')
 
             body = _section(category, 'pref_ui_show_procedural', 'Procedural Planes', 'menu.color_plane', 'MATERIAL')
             if body:

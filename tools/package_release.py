@@ -193,7 +193,7 @@ def load_installed_contract(path: Path) -> dict[str, object]:
         and bool(data.get("felt_fuzz_contract", False))
         and bool(data.get("gp_glow_contract", False))
         and bool(data.get("gp_stack_ui_contract", False))
-        and bool(data.get("gp_dual_color_contract", False))
+        and bool(data.get("gp_moved_contract", False))
         and bool(data.get("compositor_opt_in_contract", False))
         and bool(data.get("image_properties_contract", False))
         and bool(data.get("gp_compatibility_icon_contract", False))
@@ -213,7 +213,7 @@ def load_installed_contract(path: Path) -> dict[str, object]:
         "felt_fuzz_contract": bool(data.get("felt_fuzz_contract", False)),
         "gp_glow_contract": bool(data.get("gp_glow_contract", False)),
         "gp_stack_ui_contract": bool(data.get("gp_stack_ui_contract", False)),
-        "gp_dual_color_contract": bool(data.get("gp_dual_color_contract", False)),
+        "gp_moved_contract": bool(data.get("gp_moved_contract", False)),
         "compositor_opt_in_contract": bool(data.get("compositor_opt_in_contract", False)),
         "image_properties_contract": bool(data.get("image_properties_contract", False)),
         "gp_compatibility_icon_contract": bool(

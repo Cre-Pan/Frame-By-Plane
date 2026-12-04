@@ -6760,8 +6760,8 @@ def test_icon_rebuild_skips_thumbnail_cache(_module):
     icons = importlib.import_module(f"{PACKAGE}.ui_icons")
     import bpy.utils.previews
 
-    path = icons._fbp_existing_icon_path("gp_arrange_top")
-    assert path, "Arrange icon file is missing"
+    path = icons._fbp_existing_icon_path("clipping_mask_on")
+    assert path, "Clipping Mask icon file is missing"
     pcoll = bpy.utils.previews.new()
     try:
         broken = pcoll.load("broken", path + ".missing.png", "IMAGE")

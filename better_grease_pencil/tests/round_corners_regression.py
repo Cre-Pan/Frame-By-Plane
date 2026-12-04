@@ -2,7 +2,7 @@
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
-        --python frame_by_plane/tests/gp_round_corners_regression.py
+        --python better_grease_pencil/tests/round_corners_regression.py
 """
 
 import importlib
@@ -10,18 +10,16 @@ import math
 import os
 import sys
 import traceback
-from pathlib import Path
 
 import bpy
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 if not INSTALLED_PACKAGE:
     addon.register()
@@ -62,9 +60,9 @@ def positions(drawing, index):
 
 
 try:
-    rounding = importlib.import_module(PACKAGE_NAME + ".gp_round_corners")
-    if not hasattr(bpy.types, "FBP_OT_gp_round_corners"):
-        bpy.utils.register_class(rounding.FBP_OT_GPRoundCorners)
+    rounding = importlib.import_module(PACKAGE_NAME + ".round_corners")
+    if not hasattr(bpy.types, "BGP_OT_round_corners"):
+        bpy.utils.register_class(rounding.BGP_OT_GPRoundCorners)
 
     gp = bpy.data.grease_pencils.new("FBP Round Corners")
     obj = bpy.data.objects.new("FBP Round Corners", gp)
@@ -84,7 +82,7 @@ try:
     assert bpy.context.mode == "EDIT_GREASE_PENCIL", bpy.context.mode
 
     # Round with 0 points: the corner is cut straight (bevel).
-    result = bpy.ops.fbp.gp_round_corners(width=0.25, corner_type="ROUND", corner_points=0)
+    result = bpy.ops.bgp.round_corners(width=0.25, corner_type="ROUND", corner_points=0)
     assert result == {"FINISHED"}, result
     drawing = layer.frames[0].drawing
     assert positions(drawing, 0) == [(0.0, 0.0, 0.0), (0.75, 0.0, 0.0), (1.0, 0.25, 0.0), (1.0, 1.0, 0.0)], positions(drawing, 0)
@@ -109,7 +107,7 @@ try:
     make_stroke(drawing2, [(0.0, 2.0), (1.0, 2.0), (1.0, 3.0)], bezier=True, selected={1})
     make_stroke(drawing2, [(0.0, 5.0), (1.0, 5.0), (1.0, 5.2)], selected={1})
     bpy.ops.object.mode_set(mode="EDIT")
-    result = bpy.ops.fbp.gp_round_corners(width=0.3, corner_type="ROUND", corner_points=3)
+    result = bpy.ops.bgp.round_corners(width=0.3, corner_type="ROUND", corner_points=3)
     assert result == {"FINISHED"}, result
     drawing2 = layer2.frames[0].drawing
     points = positions(drawing2, 0)
@@ -143,7 +141,7 @@ try:
     layer3 = gp3.layers.new("Layer", set_active=True)
     make_stroke(layer3.frames.new(1).drawing, square, cyclic=True)
     bpy.ops.object.mode_set(mode="EDIT")
-    result = bpy.ops.fbp.gp_round_corners(width=0.5)
+    result = bpy.ops.bgp.round_corners(width=0.5)
     assert result == {"FINISHED"}, result
     drawing2 = layer3.frames[0].drawing
     points = positions(drawing2, 0)

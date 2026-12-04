@@ -11,7 +11,7 @@ size, then the shape's own settings: Width and Height, sides or points,
 inner radius, corner type and roundness. Changing them also changes the
 shape just drawn.
 
-Every shape stroke keeps its parameters in curve attributes (``fbp_shape_*``)
+Every shape stroke keeps its parameters in curve attributes (``bgp_shape_*``)
 so it can be rebuilt with other settings.
 """
 
@@ -25,9 +25,12 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProp
 from bpy.types import Operator, PropertyGroup, WorkSpaceTool
 from bpy_extras import view3d_utils
 from mathutils import Vector, geometry
+from ._shared.errors import DATA_ERRORS
+from ._shared.log import warn_once
+from ._shared.registration import register_classes, unregister_classes
 
-from . import gp_quick_shape as quick
-from .gp_quick_shape import (
+from . import quick_shape as quick
+from .quick_shape import (
     CORNER_TYPE_ITEMS,
     MAX_CORNER_POINTS,
     _HANDLE_ALIGN,
@@ -37,8 +40,6 @@ from .gp_quick_shape import (
     corner_knots,
     shape_knots,
 )
-from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 
 LINE, ARC, ARROW = "LINE", "ARC", "ARROW"
 RECT, ELLIPSE, POLYGON, STAR = "RECT", "ELLIPSE", "POLYGON", "STAR"
@@ -54,7 +55,7 @@ CURVE_TYPE = {
     LINE: "POLY", ARC: "BEZIER", ARROW: "POLY", RECT: "POLY", ELLIPSE: "POLY",
     POLYGON: "POLY", STAR: "POLY", POLYLINE: "POLY", SMOOTH: "BEZIER",
 }
-ICON_DIR = os.path.join(os.path.dirname(__file__), "assets", "icons", "tools")
+ICON_DIR = os.path.join(os.path.dirname(__file__), "icons", "tools")
 _CLICK_PX = 4.0
 _PRECISION = 0.25
 # Last shape drawn: what the Tool Header settings change.
@@ -78,17 +79,17 @@ def _settings_changed(self, context):
         return
     try:
         rebuild_last_shape(context)
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("gp_shape_tools.rebuild", "Could not change the last shape", exc)
+    except DATA_ERRORS as exc:
+        warn_once("shape_tools.rebuild", "Could not change the last shape", exc)
 
 
 def _gizmo_changed(context, which):
     try:
-        from . import gp_shape_gizmo
+        from . import shape_gizmo
 
-        gp_shape_gizmo.header_value_changed(context, which)
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("gp_shape_tools.gizmo", "Could not change the selection", exc)
+        shape_gizmo.header_value_changed(context, which)
+    except DATA_ERRORS as exc:
+        warn_once("shape_tools.gizmo", "Could not change the selection", exc)
 
 
 def _gizmo_location_changed(self, context):
@@ -103,7 +104,7 @@ def _gizmo_scale_changed(self, context):
     _gizmo_changed(context, "scale")
 
 
-class FBP_GPShapeToolSettings(PropertyGroup):
+class BGP_GPShapeToolSettings(PropertyGroup):
     size_x: FloatProperty(
         name="Width", description="Width of the shape. Click without dragging to draw a shape of this size",
         default=1.0, min=0.0, soft_max=20.0, subtype="DISTANCE", unit="LENGTH", update=_size_changed,
@@ -183,7 +184,7 @@ class FBP_GPShapeToolSettings(PropertyGroup):
 
 
 def tool_settings(context):
-    return getattr(context.scene, "fbp_gp_shape_tool", None)
+    return getattr(context.scene, "bgp_gp_shape_tool", None)
 
 
 # -- shape geometry (2D, in the shape's own frame) ------------------------------
@@ -406,7 +407,7 @@ def stroke_style(context, obj, plane_origin, region, rv3d):
                 b = view3d_utils.region_2d_to_location_3d(region, rv3d, center + Vector((1.0, 0.0)), plane_origin)
                 style["radius"] = float(brush.size) / 2.0 * (b - a).length
         style["opacity"] = float(brush.strength)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     gp_settings = getattr(brush, "gpencil_settings", None)
     if gp_settings is not None and gp_settings.use_material_pin and gp_settings.material is not None:
@@ -415,7 +416,7 @@ def stroke_style(context, obj, plane_origin, region, rv3d):
                 style["material"] = index
                 break
     try:
-        from . import gp_vertex_colors as colors
+        from . import vertex_colors as colors
 
         mode = colors._draw_mode(gp_settings) if gp_settings is not None else "STROKE"
         style["mode"] = mode
@@ -430,7 +431,7 @@ def stroke_style(context, obj, plane_origin, region, rv3d):
                 state = colors._state(context)
                 if state is not None and mode == "BOTH":
                     style["fill"] = tuple(state.fill_color)[:3] + (1.0,)
-    except (ImportError, *FBP_DATA_ERRORS):
+    except (ImportError, *DATA_ERRORS):
         pass
     return style
 
@@ -467,7 +468,7 @@ def _next_fill_id(drawing):
     values = [0] * len(attribute.data)
     try:
         attribute.data.foreach_get("value", values)
-    except (TypeError, *FBP_DATA_ERRORS):
+    except (TypeError, *DATA_ERRORS):
         values = [int(item.value) for item in attribute.data]
     return max(values) + 1
 
@@ -489,7 +490,7 @@ def _apply_stroke_mode(drawing, index, style, fillable):
         hidden = filled and mode == "FILL"
         if bool(stroke.hide_stroke) != hidden:
             stroke.hide_stroke = hidden
-    except (AttributeError, TypeError, *FBP_DATA_ERRORS):
+    except (AttributeError, TypeError, *DATA_ERRORS):
         pass
 
 
@@ -607,7 +608,7 @@ def read_shape(drawing, index):
         center = Vector(attributes["fbp_shape_center"].data[index].vector)
         u = Vector(attributes["fbp_shape_u"].data[index].vector)
         v = Vector(attributes["fbp_shape_v"].data[index].vector)
-    except (KeyError, *FBP_DATA_ERRORS):
+    except (KeyError, *DATA_ERRORS):
         return None
     params = {}
     edited = kind not in PARAMETRIC_KINDS
@@ -716,7 +717,7 @@ def rebuild_last_shape(context):
     kind = _LAST["kind"]
     try:
         tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         tool = None
     # Only the tool that drew the shape changes it.
     if tool is None or tool.idname != TOOL_IDS.get(kind):
@@ -775,10 +776,10 @@ def settings_params(settings, kind):
 # -- drawing operator ----------------------------------------------------------
 
 
-class FBP_OT_GPShapeDraw(Operator):
+class BGP_OT_GPShapeDraw(Operator):
     """Draw a shape with the active brush: drag (Polyline: click each point, double-click or Enter to finish)"""
 
-    bl_idname = "fbp.gp_shape_draw"
+    bl_idname = "bgp.gp_shape_draw"
     bl_label = "Draw Shape"
     bl_options = {"REGISTER", "UNDO", "BLOCKING"}
 
@@ -904,8 +905,8 @@ class FBP_OT_GPShapeDraw(Operator):
             self._indices = place_shape(
                 self._drawing, self.kind, params, frame, self._style, self._indices, self._shape_id,
             )
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_shape_tools.update", "Could not draw the shape", exc)
+        except DATA_ERRORS as exc:
+            warn_once("shape_tools.update", "Could not draw the shape", exc)
         if bpy.context.area is not None:
             bpy.context.area.tag_redraw()
 
@@ -967,7 +968,7 @@ class FBP_OT_GPShapeDraw(Operator):
                 for position, old in enumerate(order):
                     new_indices[old] = position
                 self._drawing.reorder_strokes(new_indices=new_indices)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         return {"FINISHED"}
 
@@ -976,7 +977,7 @@ class FBP_OT_GPShapeDraw(Operator):
         if self._indices:
             try:
                 self._drawing.remove_strokes(indices=self._indices)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         context.area.tag_redraw()
         return {"CANCELLED"}
@@ -1085,7 +1086,7 @@ def _draw_brush_settings(context, layout):
             # the Stroke Mode (Stroke, Fill, Both).
             brush_basic_grease_pencil_paint_settings(layout, context, brush, None, compact=True)
             return
-    except (ImportError, AttributeError, TypeError, *FBP_DATA_ERRORS):
+    except (ImportError, AttributeError, TypeError, *DATA_ERRORS):
         pass
     size = "unprojected_size" if str(getattr(brush, "use_locked_size", "VIEW")) == "SCENE" else "size"
     layout.row(align=True).prop(brush, size, text="Size", slider=True)
@@ -1123,7 +1124,7 @@ def draw_brush_popovers(context, layout):
             if hasattr(panel, "poll") and not panel.poll(context):
                 continue
             layout.popover(name)
-        except (AttributeError, RuntimeError, TypeError, *FBP_DATA_ERRORS):
+        except (AttributeError, RuntimeError, TypeError, *DATA_ERRORS):
             continue
 
 
@@ -1242,8 +1243,8 @@ def _pen_style_stroke(drawing, index, style):
     drawing.tag_positions_changed()
 
 
-class FBP_OT_GPPen(Operator):
-    bl_idname = "fbp.gp_pen"
+class BGP_OT_GPPen(Operator):
+    bl_idname = "bgp.gp_pen"
     bl_label = "Pen"
     bl_description = "Blender's Pen in Draw Mode, with the brush's style"
     bl_options = {"INTERNAL"}
@@ -1288,7 +1289,7 @@ class FBP_OT_GPPen(Operator):
                 if selected != -1 and not still:
                     _pen_deselect(drawing)
                 self._before = len(drawing.strokes)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 self._before = None
         else:
             self._before = 0
@@ -1338,8 +1339,8 @@ class FBP_OT_GPPen(Operator):
             count = len(drawing.strokes)
             for index in range(self._before, count):
                 _pen_style_stroke(drawing, index, self._style)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_shape_tools.pen_style", "Could not style the Pen stroke", exc)
+        except DATA_ERRORS as exc:
+            warn_once("shape_tools.pen_style", "Could not style the Pen stroke", exc)
             return None
         return count
 
@@ -1358,8 +1359,8 @@ class FBP_OT_GPPen(Operator):
                 _PEN["last"] = (int(drawing.as_pointer()), selected, len(drawing.strokes[selected].points))
             else:
                 _PEN.pop("last", None)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_shape_tools.pen_style", "Could not style the Pen stroke", exc)
+        except DATA_ERRORS as exc:
+            warn_once("shape_tools.pen_style", "Could not style the Pen stroke", exc)
             return
         # Strokes styled before the Pen's own Undo step need no step of their
         # own; one is pushed only for strokes styled after it (the Pen ended
@@ -1375,8 +1376,8 @@ class FBP_OT_GPPen(Operator):
                 area.tag_redraw()
 
 
-class FBP_OT_GPPenEnd(Operator):
-    bl_idname = "fbp.gp_pen_end"
+class BGP_OT_GPPenEnd(Operator):
+    bl_idname = "bgp.gp_pen_end"
     bl_label = "End Pen Line"
     bl_description = "End the Pen's line: the next click starts a new one"
     bl_options = {"INTERNAL"}
@@ -1391,7 +1392,7 @@ class FBP_OT_GPPenEnd(Operator):
         if drawing is not None:
             try:
                 _pen_deselect(drawing)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         return {"FINISHED"}
 
@@ -1411,9 +1412,9 @@ def _pen_overlay_points(context):
         return []
     try:
         tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return []
-    if tool is None or tool.idname != FBP_TOOL_GPPen.bl_idname:
+    if tool is None or tool.idname != BGP_TOOL_GPPen.bl_idname:
         return []
     obj = context.active_object
     drawing = _pen_drawing(context)
@@ -1453,7 +1454,7 @@ def _draw_pen_overlay():
     context = bpy.context
     try:
         ends = _pen_overlay_points(context)
-    except (KeyError, IndexError, *FBP_DATA_ERRORS):
+    except (KeyError, IndexError, *DATA_ERRORS):
         return
     if not ends:
         return
@@ -1496,7 +1497,7 @@ def _pen_draw_settings(context, layout, _tool):
 
 
 def _pen_keymap():
-    pen = FBP_OT_GPPen.bl_idname
+    pen = BGP_OT_GPPen.bl_idname
     extrude = [("extrude_point", True), ("move_segment", True), ("select_point", True), ("move_point", True)]
     new_line = [("extrude_point", True), ("move_segment", False), ("select_point", False), ("move_point", False)]
     return (
@@ -1506,15 +1507,15 @@ def _pen_keymap():
         (pen, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True, "alt": True}, {"properties": new_line + [("extrude_handle", "AUTO")]}),
         (pen, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("insert_point", True), ("delete_point", True)]}),
         (pen, {"type": "LEFTMOUSE", "value": "DOUBLE_CLICK"}, {"properties": [("cycle_handle_type", True)]}),
-        (FBP_OT_GPPenEnd.bl_idname, {"type": "RET", "value": "PRESS"}, None),
-        (FBP_OT_GPPenEnd.bl_idname, {"type": "ESC", "value": "PRESS"}, None),
+        (BGP_OT_GPPenEnd.bl_idname, {"type": "RET", "value": "PRESS"}, None),
+        (BGP_OT_GPPenEnd.bl_idname, {"type": "ESC", "value": "PRESS"}, None),
     )
 
 
-class FBP_TOOL_GPPen(WorkSpaceTool):
+class BGP_TOOL_GPPen(WorkSpaceTool):
     bl_space_type = "VIEW_3D"
     bl_context_mode = "PAINT_GREASE_PENCIL"
-    bl_idname = "fbp.gp_pen"
+    bl_idname = "bgp.gp_pen"
     bl_label = "Pen"
     bl_description = (
         "Draw a curve point by point: click adds a point, drag pulls its handles (Shift: smooth handles). "
@@ -1541,7 +1542,7 @@ _TOOL_INFO = (
 )
 
 
-TOOL_IDS = {kind: "fbp.gp_shape_" + icon for kind, icon, _label, _description in _TOOL_INFO}
+TOOL_IDS = {kind: "bgp.gp_shape_" + icon for kind, icon, _label, _description in _TOOL_INFO}
 
 
 def _make_tool(kind, icon, label, description):
@@ -1551,27 +1552,27 @@ def _make_tool(kind, icon, label, description):
     attributes = {
         "bl_space_type": "VIEW_3D",
         "bl_context_mode": "PAINT_GREASE_PENCIL",
-        "bl_idname": "fbp.gp_shape_" + icon,
+        "bl_idname": "bgp.gp_shape_" + icon,
         "bl_label": label,
         "bl_description": description,
-        "bl_icon": os.path.join(ICON_DIR, "ops.fbp.shape_" + icon),
+        "bl_icon": os.path.join(ICON_DIR, "ops.bgp.shape_" + icon),
         "bl_widget": None,
         "bl_cursor": "CROSSHAIR",
         "bl_keymap": (
-            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": [("kind", kind)]}),
-            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True}, {"properties": [("kind", kind)]}),
-            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("kind", kind)]}),
-            (FBP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "alt": True}, {"properties": [("kind", kind)]}),
+            (BGP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS"}, {"properties": [("kind", kind)]}),
+            (BGP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True}, {"properties": [("kind", kind)]}),
+            (BGP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("kind", kind)]}),
+            (BGP_OT_GPShapeDraw.bl_idname, {"type": "LEFTMOUSE", "value": "PRESS", "alt": True}, {"properties": [("kind", kind)]}),
         ),
         "draw_settings": staticmethod(draw_settings),
     }
-    return type("FBP_TOOL_GPShape" + icon.title(), (WorkSpaceTool,), attributes)
+    return type("BGP_TOOL_GPShape" + icon.title(), (WorkSpaceTool,), attributes)
 
 
 TOOLS = tuple(_make_tool(*info) for info in _TOOL_INFO)
 # Toolbar groups, as in the design: lines, closed shapes, free lines; the
 # Pen on its own.
-_TOOLBAR = TOOLS + (FBP_TOOL_GPPen,)
+_TOOLBAR = TOOLS + (BGP_TOOL_GPPen,)
 _GROUPS = ((0, 1, 2), (3, 4, 5, 6), (7, 8), (9,))
 _REGISTERED_TOOLS = []
 
@@ -1589,8 +1590,8 @@ def _register_tools():
                 else:
                     bpy.utils.register_tool(tool, after={group_head})
                 _REGISTERED_TOOLS.append(tool)
-            except (ValueError, RuntimeError, *FBP_DATA_ERRORS) as exc:
-                fbp_warn_once("gp_shape_tools.tool." + tool.bl_idname, "Could not add a shape tool", exc)
+            except (ValueError, RuntimeError, *DATA_ERRORS) as exc:
+                warn_once("shape_tools.tool." + tool.bl_idname, "Could not add a shape tool", exc)
             first = False
         previous = group_head
 
@@ -1600,16 +1601,16 @@ def _unregister_tools():
         tool = _REGISTERED_TOOLS.pop()
         try:
             bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *FBP_DATA_ERRORS):
+        except (ValueError, RuntimeError, *DATA_ERRORS):
             pass
 
 
-classes = (FBP_GPShapeToolSettings, FBP_OT_GPShapeDraw, FBP_OT_GPPen, FBP_OT_GPPenEnd)
+classes = (BGP_GPShapeToolSettings, BGP_OT_GPShapeDraw, BGP_OT_GPPen, BGP_OT_GPPenEnd)
 
 
 def register():
     register_classes(classes)
-    bpy.types.Scene.fbp_gp_shape_tool = PointerProperty(type=FBP_GPShapeToolSettings)
+    bpy.types.Scene.bgp_gp_shape_tool = PointerProperty(type=BGP_GPShapeToolSettings)
     if not bpy.app.background:
         _register_tools()
         _PEN_OVERLAY["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_pen_overlay, (), "WINDOW", "POST_PIXEL")
@@ -1626,7 +1627,7 @@ def unregister():
     _LAST.clear()
     _PEN.clear()
     try:
-        del bpy.types.Scene.fbp_gp_shape_tool
+        del bpy.types.Scene.bgp_gp_shape_tool
     except AttributeError:
         pass
     unregister_classes(classes)

@@ -84,9 +84,11 @@ others:
 
 * **Better Timeline** (`better_timeline/`): Scrub Bar (hold `<` in the Viewport), Link
   Timelines, playback buttons and Apply Stepped in the Graph Editor.
-* **Better Grease Pencil** and **Better Image Editor**: coming next.
+* **Better Grease Pencil** (`better_grease_pencil/`): Quick Shape, the shape tools and Shape
+  Gizmo, Round Corners, separate Stroke/Fill colors, Flat Strokes and Clipping Masks.
+* **Better Image Editor**: coming next.
 
-Enable Better Timeline next to Frame By Plane once: it imports your Scrub Bar settings.
+Enable each Better add-on next to Frame By Plane once: it imports your settings.
 
 ---
 

@@ -52,11 +52,12 @@ from bpy.types import Gizmo, GizmoGroup, Operator, Panel
 from bpy_extras import view3d_utils
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix, Vector, geometry
+from ._shared.errors import DATA_ERRORS
+from ._shared.log import warn_once
+from ._shared.registration import register_classes, unregister_classes
 
-from . import gp_shape_tools as shapes
-from .gp_quick_shape import _curve_point_range, _layer_to_world
-from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
+from . import shape_tools as shapes
+from .quick_shape import _curve_point_range, _layer_to_world
 
 SELECT_TOOLS = frozenset({"builtin.select", "builtin.select_box", "builtin.select_lasso", "builtin.select_circle"})
 
@@ -193,7 +194,7 @@ def _about(point, h):
 def _active_tool_id(context):
     try:
         tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ""
     return tool.idname if tool is not None else ""
 
@@ -275,7 +276,7 @@ def _select_last_shape():
                 _select_stroke(drawing, index)
             last["selected"] = True
             drawing.tag_positions_changed()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
     for window in context.window_manager.windows:
         for area in window.screen.areas:
@@ -294,7 +295,7 @@ def _selected_strokes(drawing):
     values = [False] * len(attribute.data)
     try:
         attribute.data.foreach_get("value", values)
-    except (TypeError, *FBP_DATA_ERRORS):
+    except (TypeError, *DATA_ERRORS):
         values = [bool(item.value) for item in attribute.data]
     if attribute.domain == "CURVE":
         return [i for i in range(count) if values[i]]
@@ -310,7 +311,7 @@ def _all_positions(drawing):
     flat = numpy.empty(3 * len(data), dtype=numpy.float32)
     try:
         data.foreach_get("vector", flat)
-    except (TypeError, *FBP_DATA_ERRORS):
+    except (TypeError, *DATA_ERRORS):
         flat = numpy.array([c for item in data for c in item.vector], dtype=numpy.float32)
     return flat.reshape(-1, 3)
 
@@ -473,7 +474,7 @@ def _apply_retag():
         if target is not None and target.shape is not None:
             _retag_shape(target, m)
             _STATE["parametric"] = target.parametric
-    except (KeyError, AttributeError, *FBP_DATA_ERRORS):
+    except (KeyError, AttributeError, *DATA_ERRORS):
         return None
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
@@ -634,7 +635,7 @@ def _follow(target):
             _STATE["retag"] = m @ _STATE.get("retag", Matrix.Identity(3))
             if not bpy.app.timers.is_registered(_apply_retag):
                 bpy.app.timers.register(_apply_retag, first_interval=0.0)
-        except (KeyError, *FBP_DATA_ERRORS):
+        except (KeyError, *DATA_ERRORS):
             pass
     pivot = _STATE["pivot"]
     pivot2 = plane.to2d(pivot)
@@ -762,7 +763,7 @@ def _stroke_radius_px(target, project):
     try:
         index = shapes.find_shape_strokes(target.drawing, target.shape["id"])[0]
         radius = target.drawing.strokes[index].points[0].radius * target.to_world.median_scale
-    except (IndexError, KeyError, *FBP_DATA_ERRORS):
+    except (IndexError, KeyError, *DATA_ERRORS):
         return 0.0
     a = project(target.shape_world(0.0, 0.0))
     b = project(target.shape_world(1.0, 0.0))
@@ -1137,8 +1138,8 @@ def _draw_active():
         parts = layout_parts(target, region, rv3d)
         if parts:
             draw_parts(parts, -1, _ACTIVE.get("part"), _ACTIVE.get("label"), _ACTIVE.get("guides"))
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("gp_shape_gizmo.draw_active", "Could not draw the shape gizmo", exc)
+    except DATA_ERRORS as exc:
+        warn_once("shape_gizmo.draw_active", "Could not draw the shape gizmo", exc)
 
 
 def _start_drawing():
@@ -1155,8 +1156,8 @@ def _stop_drawing():
         _DRAW["handle"] = None
 
 
-class FBP_GT_GPShapeBox(Gizmo):
-    bl_idname = "FBP_GT_gp_shape_box"
+class BGP_GT_GPShapeBox(Gizmo):
+    bl_idname = "BGP_GT_gp_shape_box"
 
     def _parts(self, context):
         target = _ACTIVE.get("target") or getattr(self.group, "target", None)
@@ -1174,21 +1175,21 @@ class FBP_GT_GPShapeBox(Gizmo):
             active = _ACTIVE.get("part")
             hover = _HOVER["part"] if self.is_highlight else -1
             draw_parts(parts, hover, active, _ACTIVE.get("label"), _ACTIVE.get("guides"))
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_shape_gizmo.draw", "Could not draw the shape gizmo", exc)
+        except DATA_ERRORS as exc:
+            warn_once("shape_gizmo.draw", "Could not draw the shape gizmo", exc)
 
     def test_select(self, context, location):
         try:
             parts = self._parts(context)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return -1
         part = hit_part(parts, Vector(location)) if parts else -1
         _HOVER["part"] = part
         return part
 
 
-class FBP_GGT_GPShapeBox(GizmoGroup):
-    bl_idname = "FBP_GGT_gp_shape_box"
+class BGP_GGT_GPShapeBox(GizmoGroup):
+    bl_idname = "BGP_GGT_gp_shape_box"
     bl_label = "Shape Gizmo"
     bl_space_type = "VIEW_3D"
     bl_region_type = "WINDOW"
@@ -1203,14 +1204,14 @@ class FBP_GGT_GPShapeBox(GizmoGroup):
         # Blender's gizmo keymap leaves out Alt (it emulates the middle
         # mouse button there): this one takes a click with any modifier, so
         # Alt, Ctrl and Shift can be held before the click.
-        keymap = keyconfig.keymaps.new(name="FBP Shape Gizmo", space_type="VIEW_3D", region_type="WINDOW")
+        keymap = keyconfig.keymaps.new(name="Shape Gizmo (Better Grease Pencil)", space_type="VIEW_3D", region_type="WINDOW")
         keymap.keymap_items.new("gizmogroup.gizmo_tweak", "LEFTMOUSE", "PRESS", any=True)
         return keymap
 
     def setup(self, context):
-        gizmo = self.gizmos.new(FBP_GT_GPShapeBox.bl_idname)
+        gizmo = self.gizmos.new(BGP_GT_GPShapeBox.bl_idname)
         for part in range(_MAX_PARTS):
-            props = gizmo.target_set_operator(FBP_OT_GPShapeGizmoEdit.bl_idname, index=part)
+            props = gizmo.target_set_operator(BGP_OT_GPShapeGizmoEdit.bl_idname, index=part)
             props.part = part
         self.box = gizmo
         self.target = None
@@ -1218,9 +1219,9 @@ class FBP_GGT_GPShapeBox(GizmoGroup):
     def draw_prepare(self, context):
         try:
             self.target = read_target(context, context.region, context.region_data)
-        except FBP_DATA_ERRORS as exc:
+        except DATA_ERRORS as exc:
             self.target = None
-            fbp_warn_once("gp_shape_gizmo.read", "Could not read the selected strokes", exc)
+            warn_once("shape_gizmo.read", "Could not read the selected strokes", exc)
         if self.target is None and not _ACTIVE and _STATE:
             # Nothing selected: the gizmo forgets everything.
             _STATE.clear()
@@ -1435,10 +1436,10 @@ def _totals_plus(totals, location=None, rotation=None, scale=None):
     return result
 
 
-class FBP_OT_GPShapeGizmoEdit(Operator):
+class BGP_OT_GPShapeGizmoEdit(Operator):
     """Drag to edit the selected strokes"""
 
-    bl_idname = "fbp.gp_shape_gizmo_edit"
+    bl_idname = "bgp.gp_shape_gizmo_edit"
     bl_label = "Edit Shape"
     bl_options = {"UNDO", "BLOCKING", "INTERNAL"}
 
@@ -1485,8 +1486,8 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
         if event.type in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE", "LEFT_SHIFT", "RIGHT_SHIFT", "LEFT_CTRL", "RIGHT_CTRL", "LEFT_ALT", "RIGHT_ALT", "OSKEY"}:
             try:
                 self._apply(context, event)
-            except FBP_DATA_ERRORS as exc:
-                fbp_warn_once("gp_shape_gizmo.edit", "Could not edit the shape", exc)
+            except DATA_ERRORS as exc:
+                warn_once("shape_gizmo.edit", "Could not edit the shape", exc)
             context.area.tag_redraw()
             return {"RUNNING_MODAL"}
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
@@ -1501,7 +1502,7 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
         if cancel:
             try:
                 self.editor.restore()
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         elif self.target.controls_only and getattr(self.editor, "rebuilt", None):
             _adopt_settings(context, self.target.shape["kind"], *self.editor.rebuilt)
@@ -1737,7 +1738,7 @@ class FBP_OT_GPShapeGizmoEdit(Operator):
                 fixed = end if part == END else start
                 screen_fixed = self._screen(fixed)
                 if screen_fixed is not None:
-                    from .gp_quick_shape import quick_shape_settings, snap_screen_angle
+                    from .quick_shape import quick_shape_settings, snap_screen_angle
 
                     snapped = snap_screen_angle(tuple(screen_fixed), tuple(mouse), quick_shape_settings(bpy.context)[2])
                     snapped_point = self._plane_point(Vector(snapped))
@@ -1789,7 +1790,7 @@ def _adopt_settings(context, kind, frame, params):
         for name, value in values.items():
             if value is not None and hasattr(settings, name):
                 setattr(settings, name, value)
-    except (TypeError, ValueError, *FBP_DATA_ERRORS):
+    except (TypeError, ValueError, *DATA_ERRORS):
         pass
     finally:
         shapes._UPDATING["active"] = False
@@ -1842,7 +1843,7 @@ def _sync_header():
         settings.gizmo_location = tuple(totals["location"])
         settings.gizmo_rotation = totals["rotation"]
         settings.gizmo_scale = tuple(totals["scale"])
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     finally:
         _HEADER["updating"] = False
@@ -1859,7 +1860,7 @@ def _schedule_header_sync():
         _HEADER["reset_pending"] = False
         try:
             _sync_header()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         return None
 
@@ -1911,10 +1912,10 @@ def header_value_changed(context, which):
         context.area.tag_redraw()
 
 
-class FBP_OT_GPShapeGizmoReset(Operator):
+class BGP_OT_GPShapeGizmoReset(Operator):
     """Put the gizmo and its pivot back around the selected strokes. The strokes do not change"""
 
-    bl_idname = "fbp.gp_shape_gizmo_reset"
+    bl_idname = "bgp.gp_shape_gizmo_reset"
     bl_label = "Reset Gizmo"
     bl_options = {"INTERNAL"}
 
@@ -1943,8 +1944,8 @@ def draw_gizmo_toggle(self, context):
     row.prop(settings, "show_gizmo", text="Shape Gizmo", icon="GIZMO", toggle=True)
     sub = row.row(align=True)
     sub.enabled = bool(settings.show_gizmo)
-    sub.operator(FBP_OT_GPShapeGizmoReset.bl_idname, text="", icon="LOOP_BACK")
-    row.popover(FBP_PT_GPShapeGizmoAdvanced.bl_idname, text="Advanced")
+    sub.operator(BGP_OT_GPShapeGizmoReset.bl_idname, text="", icon="LOOP_BACK")
+    row.popover(BGP_PT_GPShapeGizmoAdvanced.bl_idname, text="Advanced")
     if settings.show_gizmo and _STATE.get("key"):
         row = layout.row(align=True)
         row.label(text="", icon="CON_LOCLIKE")
@@ -1960,8 +1961,8 @@ def draw_gizmo_toggle(self, context):
     layout.separator()
 
 
-class FBP_PT_GPShapeGizmoAdvanced(Panel):
-    bl_idname = "FBP_PT_gp_shape_gizmo_advanced"
+class BGP_PT_GPShapeGizmoAdvanced(Panel):
+    bl_idname = "BGP_PT_gp_shape_gizmo_advanced"
     bl_label = "Advanced"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -1972,8 +1973,8 @@ class FBP_PT_GPShapeGizmoAdvanced(Panel):
             self.layout.prop(settings, "select_last_shape")
 
 
-class FBP_OT_GPDeleteSelected(Operator):
-    bl_idname = "fbp.gp_delete_selected"
+class BGP_OT_GPDeleteSelected(Operator):
+    bl_idname = "bgp.gp_delete_selected"
     bl_label = "Delete Selected"
     bl_description = "With a Select tool in Draw mode, X or Delete removes the selected points and strokes"
     bl_options = {"UNDO", "INTERNAL"}
@@ -1998,8 +1999,8 @@ class FBP_OT_GPDeleteSelected(Operator):
 
 
 CLASSES = (
-    FBP_OT_GPShapeGizmoEdit, FBP_OT_GPShapeGizmoReset, FBP_OT_GPDeleteSelected, FBP_PT_GPShapeGizmoAdvanced,
-    FBP_GT_GPShapeBox, FBP_GGT_GPShapeBox,
+    BGP_OT_GPShapeGizmoEdit, BGP_OT_GPShapeGizmoReset, BGP_OT_GPDeleteSelected, BGP_PT_GPShapeGizmoAdvanced,
+    BGP_GT_GPShapeBox, BGP_GGT_GPShapeBox,
 )
 _KEYMAP_ITEMS = []
 
@@ -2010,7 +2011,7 @@ def _register_keymap():
         return
     keymap = keyconfig.keymaps.new(name="Grease Pencil Draw Mode", space_type="EMPTY")
     for key in ("X", "DEL"):
-        item = keymap.keymap_items.new(FBP_OT_GPDeleteSelected.bl_idname, key, "PRESS")
+        item = keymap.keymap_items.new(BGP_OT_GPDeleteSelected.bl_idname, key, "PRESS")
         _KEYMAP_ITEMS.append((keymap, item))
 
 

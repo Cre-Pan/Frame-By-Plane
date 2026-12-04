@@ -3,9 +3,6 @@
 Each case draws, drags or presses keys in the 3D Viewport, then checks that
 Ctrl+Z and Redo give back exactly what the user expects:
 
-- pen: one Undo step per click, never a line without the brush's style.
-- shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
-- quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
 - groups: Ctrl+G is one step; Undo/Redo after leaving a group does not fade
   the planes outside it again.
 - tab: Tab on a layer enters Edit Mode as an Undo step, as Blender's Tab.
@@ -20,7 +17,10 @@ a window; use Xvfb when there is no display. Vulkan needs a GPU: use OpenGL.
         --gpu-backend opengl \\
         --python frame_by_plane/tests/undo_interactive_regression.py
 
-FBP_UNDO_CASES=pen,groups runs only those cases. Blender exits with code 1
+The Pen, shape tool and Quick Shape cases moved to
+better_grease_pencil/tests/interactive_regression.py.
+
+FBP_UNDO_CASES=groups,tab runs only those cases. Blender exits with code 1
 when a check fails.
 """
 
@@ -284,175 +284,6 @@ def select_only(name):
 
 # -- cases -------------------------------------------------------------------------
 
-def case_pen():
-    yield from gp_draw_setup("fbp.gp_pen")
-    bpy.context.scene.tool_settings.gpencil_paint.brush.strength = 0.5
-    push("Ready")
-    yield 0.3
-    _window, _area, region = view3d()
-    cx, cy = region.width // 2, region.height // 2
-    yield from click(cx, cy)
-    yield from drag(cx + 120, cy + 40, cx + 180, cy + 90)
-    yield from click(cx + 200, cy - 60)
-    after = strokes()
-    seen = [after]
-    for _ in range(3):
-        undo()
-        yield 0.3
-        seen.append(strokes())
-    check("pen: each click is one Undo step", [[s[0] for s in item] for item in seen] == [[3], [2], [1], []], seen)
-    check("pen: Undo never shows a line without the brush's style", all(s[1] == 0.5 for item in seen for s in item), seen)
-    for _ in range(3):
-        redo()
-        yield 0.3
-    check("pen: Redo gives the line back", strokes() == after, strokes())
-
-
-def _gizmo_part(part_id):
-    gizmo = module("gp_shape_gizmo")
-    _window, area, region = view3d()
-    rv3d = area.spaces.active.region_3d
-    with override():
-        target = gizmo.read_target(bpy.context, region, rv3d)
-        parts = gizmo.layout_parts(target, region, rv3d) if target is not None else []
-    for part, kind, data in parts:
-        if part == part_id:
-            point = (data[0] + data[1]) / 2.0 if kind == "pill" else data[0]
-            return float(point.x), float(point.y)
-    raise AssertionError(f"gizmo part {part_id} not shown")
-
-
-def case_shape_gizmo():
-    gizmo = module("gp_shape_gizmo")
-    yield from gp_draw_setup("fbp.gp_shape_rectangle")
-    push("Ready")
-    yield 0.3
-    _window, _area, region = view3d()
-    cx, cy = region.width // 2, region.height // 2
-    yield from drag(cx - 150, cy - 100, cx + 150, cy + 100)
-    drawn = positions()
-    check("shape tool: the drag draws one stroke", len(strokes()) == 1, strokes())
-    undo()
-    yield 0.3
-    check("shape tool: one Ctrl+Z removes it", strokes() == [], strokes())
-    redo()
-    yield 0.3
-    check("shape tool: Redo gives it back", positions() == drawn)
-
-    with override():
-        bpy.ops.wm.tool_set_by_id(name="builtin.select_box")
-    bpy.context.scene.fbp_gp_shape_tool.show_gizmo = True
-    current = drawing()
-    for stroke in current.strokes:
-        stroke.select = True
-    current.tag_positions_changed()
-    push("Select")
-    yield 0.6
-
-    before = positions()
-    x, y = _gizmo_part(gizmo.CORNER + 2)
-    yield from drag(x, y, x + 80, y + 60)
-    scaled = positions()
-    check("gizmo: a corner drag edits the strokes", scaled != before)
-    undo()
-    yield 0.4
-    check("gizmo: Ctrl+Z gives back the strokes before the drag", positions() == before)
-    redo()
-    yield 0.4
-    check("gizmo: Redo repeats the drag", positions() == scaled)
-
-    x, y = _gizmo_part(gizmo.ROTATE)
-    yield from drag(x, y, x + 120, y - 40)
-    rotated = positions()
-    check("gizmo: the rotate handle turns the strokes", rotated != scaled)
-
-    # A drag cancelled with a right click is no Undo step.
-    x, y = _gizmo_part(gizmo.CORNER)
-    move(x - 3, y)
-    yield 0.15
-    move(x, y)
-    yield 0.15
-    x_button(1, True)
-    yield 0.15
-    move(x - 50, y - 50)
-    yield 0.2
-    x_button(3, True)
-    yield 0.1
-    x_button(3, False)
-    yield 0.2
-    x_button(1, False)
-    yield 0.4
-    check("gizmo: a right click cancels the drag", positions() == rotated)
-    undo()
-    yield 0.4
-    check("gizmo: Ctrl+Z after a cancelled drag undoes the rotation", positions() == scaled)
-    undo()
-    yield 0.4
-    check("gizmo: the next Ctrl+Z undoes the corner drag", positions() == before)
-    redo()
-    yield 0.3
-    redo()
-    yield 0.4
-    check("gizmo: Redo twice gives back the turned strokes", positions() == rotated)
-
-    # A header field: Blender sets the property, then pushes one Undo step.
-    settings = bpy.context.scene.fbp_gp_shape_tool
-    with override():
-        settings.gizmo_location = (settings.gizmo_location[0] + 0.5, settings.gizmo_location[1])
-    push("Location")
-    yield 0.4
-    check("gizmo header: Location moves the strokes", positions() != rotated)
-    undo()
-    yield 0.4
-    check("gizmo header: Ctrl+Z puts them back", positions() == rotated)
-
-    x, y = _gizmo_part(gizmo.CORNER + 2)
-    yield from drag(x, y, x + 40, y + 40)
-    check("gizmo: a drag after Undo works", positions() != rotated)
-    undo()
-    yield 0.4
-    check("gizmo: ...and is undone in one step", positions() == rotated)
-
-
-def case_quick_shape():
-    yield from gp_draw_setup("builtin.brush")
-    tool_settings = bpy.context.scene.tool_settings
-    tool_settings.use_gpencil_automerge_strokes = True
-    push("Ready")
-    yield 0.3
-    _window, _area, region = view3d()
-    cx, cy = region.width // 2, region.height // 2
-    move(cx - 200, cy)
-    yield 0.15
-    x_button(1, True)
-    yield 0.1
-    for i in range(1, 21):
-        move(cx - 200 + 20 * i, cy + (3 if i % 2 else -3))
-        yield 0.03
-    yield 1.2  # The pen rests: Quick Shape takes over.
-    move(cx + 205, cy)
-    yield 0.2
-    x_button(1, False)
-    yield 1.0
-    operators = [op.bl_idname for op in bpy.context.window_manager.operators]
-    shape = strokes()
-    check("quick shape: the line becomes a shape", "FBP_OT_gp_quick_shape_apply" in operators and len(shape) == 1, (operators, shape))
-    undo()
-    yield 0.4
-    freehand = strokes()
-    check("quick shape: Ctrl+Z gives back the hand-drawn line", len(freehand) == 1 and freehand[0][0] > shape[0][0], (freehand, shape))
-    undo()
-    yield 0.4
-    check("quick shape: the next Ctrl+Z removes the line", strokes() == [], strokes())
-    check("quick shape: Automerge stays on through Undo", bpy.context.scene.tool_settings.use_gpencil_automerge_strokes)
-    redo()
-    yield 0.3
-    redo()
-    yield 0.4
-    check("quick shape: Redo gives the shape back", strokes() == shape, strokes())
-    check("quick shape: Automerge stays on through Redo", bpy.context.scene.tool_settings.use_gpencil_automerge_strokes)
-
-
 def case_groups():
     groups = module("plane_groups")
 
@@ -689,9 +520,6 @@ def case_redo():
 
 
 CASES = (
-    ("pen", case_pen),
-    ("shape_gizmo", case_shape_gizmo),
-    ("quick_shape", case_quick_shape),
     ("groups", case_groups),
     ("tab", case_tab),
     ("cage", case_cage),

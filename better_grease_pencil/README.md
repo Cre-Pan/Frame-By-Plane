@@ -1,0 +1,40 @@
+# Better Grease Pencil
+
+Drawing tools for Grease Pencil, split out of Frame By Plane 9.1.
+
+* **Quick Shape**: rest the pen at the end of a line, arc, ellipse or rectangle and the stroke
+  becomes a clean shape. Ctrl snaps the angle, the settings are in the add-on preferences.
+* **Shape tools** (Draw mode toolbar): Line, Polyline, Arc, Rectangle, Ellipse, Polygon, Star,
+  Arrow and Smooth, with the **Shape Gizmo** to edit the last shape (move, extrude, insert and
+  delete points, handle types).
+* **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.
+* **Stroke and Fill colors**: separate Stroke and Fill colors for Draw and Vertex Paint (N panel >
+  Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke.
+* **Flat Strokes**: draws the strokes of a Grease Pencil object flat on a plane or on a surface
+  instead of facing the camera, with the same materials, limited to a layer, a layer group or a
+  material if you want.
+* **Clipping Mask** (layer list): clips the active layer or group on the one directly below it,
+  with a native Grease Pencil mask.
+
+Blender 5.2 and 5.3. Interface in English and Italian; Spanish, French, German, Japanese and
+Simplified Chinese cover the strings that came from Frame By Plane, the rest is still English.
+
+## Coming from Frame By Plane
+
+Frame By Plane 9.1 no longer has these tools. Enable Better Grease Pencil while Frame By Plane is
+enabled and it copies your Quick Shape settings once. Shapes drawn with Frame By Plane keep their
+data (`fbp_shape_*` stroke attributes), so the Shape Gizmo still edits them.
+
+## Development
+
+`_shared/` is a generated copy of the repository's `shared/` folder: edit `shared/`, then run
+`python tools/sync_shared.py`. Tests (Better Grease Pencil installed as an extension):
+
+```bash
+for test in better_grease_pencil/tests/*_regression.py; do
+    [ "$(basename "$test")" = interactive_regression.py ] && continue
+    blender -b --factory-startup --python-exit-code 1 --python "$test" || break
+done
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
+    --python better_grease_pencil/tests/interactive_regression.py
+```

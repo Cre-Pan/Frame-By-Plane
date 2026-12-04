@@ -19,8 +19,11 @@ from bpy.props import EnumProperty, FloatProperty, IntProperty
 from bpy.types import Operator
 from bpy_extras import view3d_utils
 from mathutils import Vector
+from ._shared.errors import DATA_ERRORS
+from ._shared.log import warn_once
+from ._shared.registration import register_classes, unregister_classes
 
-from .gp_quick_shape import (
+from .quick_shape import (
     CORNER_TYPE_ITEMS,
     MAX_CORNER_POINTS,
     _HANDLE_ALIGN,
@@ -31,8 +34,6 @@ from .gp_quick_shape import (
     _curve_point_range,
     _mix,
 )
-from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 
 _ADDON_KEYMAPS = []
 _HANDLE_NAMES = ("position", "handle_left", "handle_right", "handle_type_left", "handle_type_right")
@@ -127,7 +128,7 @@ def write_stroke(drawing, index, stroke):
                 continue
             try:
                 setattr(attribute.data[i], field, value)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         if stroke["bezier"]:
             attributes["handle_left"].data[i].vector = point["left"]
@@ -328,10 +329,10 @@ def _editable_drawings(context):
     return result
 
 
-class FBP_OT_GPRoundCorners(Operator):
+class BGP_OT_GPRoundCorners(Operator):
     """Round the selected points of the strokes, like Bevel does for mesh vertices"""
 
-    bl_idname = "fbp.gp_round_corners"
+    bl_idname = "bgp.round_corners"
     bl_label = "Round Corners"
     bl_options = {"REGISTER", "UNDO", "BLOCKING"}
 
@@ -398,8 +399,8 @@ class FBP_OT_GPRoundCorners(Operator):
                 self.report({"WARNING"}, "Select points of a stroke to round")
                 return {"CANCELLED"}
             self._apply(targets)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_round_corners.execute", "Round Corners could not change the strokes", exc)
+        except DATA_ERRORS as exc:
+            warn_once("round_corners.execute", "Round Corners could not change the strokes", exc)
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -408,8 +409,8 @@ class FBP_OT_GPRoundCorners(Operator):
             return self.execute(context)
         try:
             self._targets = self._collect(context)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_round_corners.invoke", "Round Corners could not read the strokes", exc)
+        except DATA_ERRORS as exc:
+            warn_once("round_corners.invoke", "Round Corners could not read the strokes", exc)
             return {"CANCELLED"}
         if not self._targets:
             self.report({"WARNING"}, "Select points of a stroke to round")
@@ -439,8 +440,8 @@ class FBP_OT_GPRoundCorners(Operator):
     def _update(self, context):
         try:
             self._apply(self._targets)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("gp_round_corners.modal", "Round Corners could not change the strokes", exc)
+        except DATA_ERRORS as exc:
+            warn_once("round_corners.modal", "Round Corners could not change the strokes", exc)
         tip = bpy.app.translations.pgettext_iface
         text = "{}: {} · {} {:.3f}".format(tip("Round Corners"), tip(self.corner_type.title()), tip("Width"), self.width)
         if self.corner_type == "ROUND":
@@ -453,7 +454,7 @@ class FBP_OT_GPRoundCorners(Operator):
         for drawing, index, stroke, _corners in self._targets:
             try:
                 write_stroke(drawing, index, stroke)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
 
     def modal(self, context, event):
@@ -489,10 +490,10 @@ class FBP_OT_GPRoundCorners(Operator):
 
 
 def draw_menu(self, _context):
-    self.layout.operator(FBP_OT_GPRoundCorners.bl_idname, icon="MOD_BEVEL")
+    self.layout.operator(BGP_OT_GPRoundCorners.bl_idname, icon="MOD_BEVEL")
 
 
-classes = (FBP_OT_GPRoundCorners,)
+classes = (BGP_OT_GPRoundCorners,)
 _MENUS = ("VIEW3D_MT_edit_greasepencil_point", "VIEW3D_MT_greasepencil_edit_context_menu")
 
 
@@ -504,11 +505,11 @@ def _register_keymaps():
         return
     try:
         keymap = keyconfig.keymaps.new(name="Grease Pencil Edit Mode", space_type="EMPTY", region_type="WINDOW")
-        item = keymap.keymap_items.new(FBP_OT_GPRoundCorners.bl_idname, "B", "PRESS", ctrl=True)
+        item = keymap.keymap_items.new(BGP_OT_GPRoundCorners.bl_idname, "B", "PRESS", ctrl=True)
         _ADDON_KEYMAPS.append((keymap, item))
-    except FBP_DATA_ERRORS as exc:
+    except DATA_ERRORS as exc:
         _unregister_keymaps()
-        fbp_warn_once("gp_round_corners.keymap", "Could not register the Round Corners shortcut", exc)
+        warn_once("round_corners.keymap", "Could not register the Round Corners shortcut", exc)
 
 
 def _unregister_keymaps():
@@ -516,7 +517,7 @@ def _unregister_keymaps():
         keymap, item = _ADDON_KEYMAPS.pop()
         try:
             keymap.keymap_items.remove(item)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
 

@@ -14,8 +14,7 @@ from bpy.types import AddonPreferences
 
 from ._shared import ADDON_PACKAGE
 from ._shared.errors import DATA_ERRORS
-from ._shared.log import warn
-from ._shared.prefs import find_addon_preferences, get_addon_preferences
+from ._shared.prefs import import_settings
 
 
 def _redraw_cb(_self, context):
@@ -495,47 +494,9 @@ MIGRATED_PROPERTIES = tuple(
 )
 
 
-def _stored_value(source, name):
-    """Read one setting from Frame By Plane's preferences, ``None`` when absent.
-
-    Python cannot read add-on preferences that the add-on no longer defines,
-    so Frame By Plane keeps these properties (hidden) until users had a release
-    to move over.
-    """
-    try:
-        if name not in type(source).bl_rna.properties:
-            return None
-        return getattr(source, name)
-    except DATA_ERRORS:
-        return None
-
-
 def migrate_from_frame_by_plane() -> int:
     """Copy the user's Scrub Bar and playback settings from Frame By Plane once."""
-    preferences = get_addon_preferences()
-    if preferences is None or preferences.migrated_from_frame_by_plane:
-        return 0
-    source = find_addon_preferences("frame_by_plane")
-    if source is None:
-        return 0
-    copied = 0
-    for name in MIGRATED_PROPERTIES:
-        value = _stored_value(source, name)
-        if value is None:
-            continue
-        rna = preferences.bl_rna.properties[name]
-        try:
-            if rna.type == 'ENUM' and isinstance(value, int):
-                items = [item.identifier for item in rna.enum_items]
-                value = items[value] if 0 <= value < len(items) else rna.default
-            elif getattr(rna, "array_length", 0):
-                value = tuple(value)
-            setattr(preferences, name, value)
-            copied += 1
-        except DATA_ERRORS + (IndexError,) as exc:
-            warn(f"Could not import the Frame By Plane setting {name}", exc)
-    preferences.migrated_from_frame_by_plane = True
-    return copied
+    return import_settings("frame_by_plane", MIGRATED_PROPERTIES, "migrated_from_frame_by_plane")
 
 
 def register():

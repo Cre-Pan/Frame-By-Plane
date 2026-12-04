@@ -1079,7 +1079,8 @@ def _draw_paint_context(context: bpy.types.Context):
             return None, None, None, None
     except FBP_DATA_ERRORS:
         return None, None, None, None
-    state = getattr(obj, "fbp_gp_vertex_color_state", None)
+    # Separate Stroke/Fill colors come from Better Grease Pencil.
+    state = getattr(obj, "bgp_gp_vertex_color_state", None)
     try:
         paint = context.scene.tool_settings.gpencil_paint
         brush = paint.brush
@@ -1142,15 +1143,31 @@ def _detect_draw_both(context: bpy.types.Context, state: TutorialState) -> bool:
         return False
 
 
+def _native_draw_colors(paint: Any):
+    """Brush colors Blender itself stores (no Better Grease Pencil installed)."""
+    brush = getattr(paint, "brush", None)
+    if brush is None:
+        return None
+    return (
+        tuple(round(float(value), 4) for value in brush.color),
+        tuple(round(float(value), 4) for value in brush.secondary_color),
+    )
+
+
 def _detect_draw_colors(context: bpy.types.Context, state: TutorialState) -> bool:
-    obj, color_state, _paint, _settings = _draw_paint_context(context)
-    if obj is None or color_state is None:
+    obj, color_state, paint, _settings = _draw_paint_context(context)
+    if obj is None:
         return False
     try:
-        colors = (
-            tuple(round(float(value), 4) for value in color_state.stroke_color),
-            tuple(round(float(value), 4) for value in color_state.fill_color),
-        )
+        if color_state is not None:
+            colors = (
+                tuple(round(float(value), 4) for value in color_state.stroke_color),
+                tuple(round(float(value), 4) for value in color_state.fill_color),
+            )
+        else:
+            colors = _native_draw_colors(paint)
+            if colors is None:
+                return False
     except FBP_DATA_ERRORS:
         return False
     return _changed_since_anchor(state, f"draw_colors:{obj.as_pointer()}", colors)

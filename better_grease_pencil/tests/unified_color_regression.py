@@ -8,20 +8,17 @@ the brush's own colors, or the header shows one pair while strokes get another.
 
 import importlib
 import os
-import sys
 import traceback
-from pathlib import Path
 
 import bpy
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 
 
@@ -43,11 +40,11 @@ def check_mode(module, obj, mode, paint_name, use_unified):
         paint.unified_paint_settings.use_unified_color = use_unified
     else:
         brush.use_unified_color = use_unified
-    module.fbp_gp_brush_color_timer()
-    state = obj.fbp_gp_vertex_color_state
+    module.bgp_gp_brush_color_timer()
+    state = obj.bgp_gp_vertex_color_state
     state.stroke_color = RED
     state.fill_color = BLUE
-    module.fbp_gp_brush_color_timer()
+    module.bgp_gp_brush_color_timer()
     unified = paint.unified_paint_settings
     painted = unified if use_unified else brush
     _kind, _paint, _brush, owner, _settings, target = module._semantic_brush_context(bpy.context)
@@ -59,7 +56,7 @@ def check_mode(module, obj, mode, paint_name, use_unified):
     )
     # Native X swaps the colors Blender paints with; Stroke/Fill follow.
     painted.color, painted.secondary_color = tuple(painted.secondary_color), tuple(painted.color)
-    module.fbp_gp_brush_color_timer()
+    module.bgp_gp_brush_color_timer()
     assert close_color(state.stroke_color, BLUE), (mode, use_unified, tuple(state.stroke_color))
     assert close_color(state.fill_color, RED), (mode, use_unified, tuple(state.fill_color))
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -68,7 +65,7 @@ def check_mode(module, obj, mode, paint_name, use_unified):
 if not INSTALLED_PACKAGE:
     addon.register()
 try:
-    module = addon.gp_vertex_colors
+    module = addon.vertex_colors
     bpy.ops.object.grease_pencil_add(type="STROKE")
     obj = bpy.context.object
     for use_unified in (True, False):

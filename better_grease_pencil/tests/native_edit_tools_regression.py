@@ -7,7 +7,6 @@ selected stroke is closed.
 
 import importlib
 import os
-import sys
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,13 +14,12 @@ from types import SimpleNamespace
 import bpy
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 
 
@@ -44,7 +42,7 @@ class FakeLayout:
 if not INSTALLED_PACKAGE:
     addon.register()
 try:
-    module = addon.gp_vertex_colors
+    module = addon.vertex_colors
     if not module.native_cyclic_stroke():
         print("FBPTEST gp_native_edit_tools: SKIP (Blender without native Cyclic)")
     else:
@@ -76,9 +74,9 @@ try:
         arrange_kwargs = [kwargs for _op, kwargs, _props in layout.operators[4:]]
         # Custom icons load in the UI; background runs fall back to Blender's.
         assert all(kwargs.get("icon_value") or kwargs.get("icon") for kwargs in arrange_kwargs)
-        icons_dir = Path(module.__file__).resolve().parent / "assets" / "icons"
-        for name in ("Top", "Up", "Down", "Bottom"):
-            assert (icons_dir / f"icon_GreasePencil_Arrange_{name}.png").is_file(), name
+        icons_dir = Path(module.__file__).resolve().parent / "icons"
+        for name in ("top", "up", "down", "bottom"):
+            assert (icons_dir / f"gp_arrange_{name}.png").is_file(), name
         cyclic_kwargs = layout.operators[3][1]
         assert cyclic_kwargs["icon"] == "GP_CYCLIC_STROKE"
         assert cyclic_kwargs["depress"] is False

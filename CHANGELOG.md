@@ -13,6 +13,14 @@ All notable public changes to Frame By Plane are documented here.
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
 
+### Better Grease Pencil (new add-on)
+
+- **Quick Shape, the shape tools and Shape Gizmo, Round Corners and the separate Stroke/Fill colors moved to a separate add-on, Better Grease Pencil** (`better_grease_pencil/` in this repository). Frame By Plane no longer registers them; a note in its Preferences says where they went. With both add-ons enabled, Better Grease Pencil copies the Quick Shape settings once. Shapes drawn with Frame By Plane keep their stroke data, so the Shape Gizmo still edits them.
+- Better Grease Pencil also brings **Flat Strokes** (strokes drawn flat on a plane or a surface, limited to a layer, group or material) and **Clipping Masks** in the layer list, which were never released in Frame By Plane.
+- Its operators are `bgp.*`; the shortcuts stay the same (`Ctrl+B` Round Corners, `Shift+X` sample a stroke color, hold the pen for Quick Shape).
+- The Live Tutorial reads the Draw colors from Blender's own brush when Better Grease Pencil is not enabled.
+- CI runs Better Grease Pencil's background and Xvfb tests on Blender 5.2 and 5.3.
+
 ### Release
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.

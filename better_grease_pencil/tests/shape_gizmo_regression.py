@@ -5,7 +5,7 @@ Blender session; this test drives the same code the drags use.
 
 Run with Blender 5.3:
     blender -b --factory-startup --python-exit-code 1 \
-        --python frame_by_plane/tests/gp_shape_gizmo_regression.py
+        --python better_grease_pencil/tests/shape_gizmo_regression.py
 """
 
 import importlib
@@ -13,19 +13,17 @@ import math
 import os
 import sys
 import traceback
-from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 if not INSTALLED_PACKAGE:
     addon.register()
@@ -36,8 +34,8 @@ def near(a, b, tolerance=1.0e-5):
 
 
 try:
-    tools = importlib.import_module(PACKAGE_NAME + ".gp_shape_tools")
-    gizmo = importlib.import_module(PACKAGE_NAME + ".gp_shape_gizmo")
+    tools = importlib.import_module(PACKAGE_NAME + ".shape_tools")
+    gizmo = importlib.import_module(PACKAGE_NAME + ".shape_gizmo")
 
     # 1. Homographies: four points to four points, and back.
     source = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]

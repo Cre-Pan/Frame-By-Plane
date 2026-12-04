@@ -33,6 +33,14 @@ and Sequencer, Scene Strip frame sync, configurable playback buttons and Apply S
 the Graph Editor. With both add-ons enabled, Better Timeline imports your Scrub Bar settings
 from Frame By Plane once.
 
+## Moved to Better Grease Pencil
+
+Quick Shape, the shape tools with the Shape Gizmo, Round Corners and the separate Stroke/Fill
+colors are now in **Better Grease Pencil** (folder `better_grease_pencil/`), together with the
+new Flat Strokes and Clipping Masks. With both add-ons enabled, Better Grease Pencil imports
+your Quick Shape settings from Frame By Plane once; shapes drawn with Frame By Plane can still
+be edited with the Shape Gizmo.
+
 ## Layer and effect workflow
 
 - Layer List folders, visibility, solo, locking, selection and color tags

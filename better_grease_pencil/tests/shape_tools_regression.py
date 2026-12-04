@@ -5,7 +5,7 @@ and are checked in an interactive Blender session.
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
-        --python frame_by_plane/tests/gp_shape_tools_regression.py
+        --python better_grease_pencil/tests/shape_tools_regression.py
 """
 
 import importlib
@@ -13,25 +13,23 @@ import math
 import os
 import sys
 import traceback
-from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
 
 
-INSTALLED_PACKAGE = os.environ.get("FBP_TEST_INSTALLED") == "1"
-PACKAGE_NAME = os.environ.get(
-    "FBP_TEST_PACKAGE",
-    "bl_ext.fbp_audit.frame_by_plane" if INSTALLED_PACKAGE else "frame_by_plane",
-)
-if not INSTALLED_PACKAGE:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Better Grease Pencil installed as an extension (see tests/README.md).
+INSTALLED_PACKAGE = True
+PACKAGE_NAME = os.environ.get("BGP_TEST_PACKAGE", "bl_ext.user_default.better_grease_pencil")
+import addon_utils  # noqa: E402
+
+addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 addon = importlib.import_module(PACKAGE_NAME)
 if not INSTALLED_PACKAGE:
     addon.register()
 
 try:
-    tools = importlib.import_module(PACKAGE_NAME + ".gp_shape_tools")
+    tools = importlib.import_module(PACKAGE_NAME + ".shape_tools")
     params = {"rx": 2.0, "ry": 1.0, "points": 24, "angle": math.radians(90.0), "head": 0.25}
 
     # 1. Every shape stays inside its box, with its own points.
@@ -81,7 +79,7 @@ try:
     assert max(radii) - min(radii) > 0.05, radii
     # An open polyline: a corner reaches the line's end, not half the side;
     # two corners stop where they touch.
-    quick = importlib.import_module(PACKAGE_NAME + ".gp_quick_shape")
+    quick = importlib.import_module(PACKAGE_NAME + ".quick_shape")
     reach = quick.corner_reach([(0, 0), (1, 0), (1, 4)], False)
     assert set(reach) == {1} and abs(reach[1] - 0.98) < 1.0e-9, reach
     reach = quick.corner_reach([(0, 0), (4, 0), (4, 1), (8, 1)], False)
@@ -158,7 +156,7 @@ try:
     assert tools.read_shape(drawing, star_index)["params"]["edited"]
 
     # 4. The gizmo reads the selected shape in its own frame.
-    gizmo = importlib.import_module(PACKAGE_NAME + ".gp_shape_gizmo")
+    gizmo = importlib.import_module(PACKAGE_NAME + ".shape_gizmo")
     bpy.context.view_layer.objects.active = obj
     rect_id = tools._next_shape_id(drawing)
     rect = tools.place_shape(drawing, tools.RECT, params, frame, style, None, rect_id)

@@ -1,0 +1,29 @@
+schema_version = "1.0.0"
+
+id = "better_grease_pencil"
+version = "1.0.0"
+name = "Better Grease Pencil"
+tagline = "Shape tools, Quick Shape, Stroke/Fill colors and clipping"
+maintainer = "Alessandro Pannoli <pannoli312@gmail.com>"
+type = "add-on"
+
+tags = ["Grease Pencil", "3D View"]
+blender_version_min = "5.2.0"
+blender_version_max = "5.4.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+copyright = [
+  "2026 Alessandro Pannoli",
+]
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/tests/",
+  "README.md",
+  "*.pyc",
+  "translations/messages.json",
+]

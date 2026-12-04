@@ -33,7 +33,6 @@ def main():
     builtin = importlib.import_module(f"{BASE}.builtin_effects")
     registry = importlib.import_module(f"{BASE}.effects_registry")
     bridge = importlib.import_module(f"{BASE}.grease_pencil_bridge")
-    gp_colors = importlib.import_module(f"{BASE}.gp_vertex_colors")
     ui = importlib.import_module(f"{BASE}.ui")
     operator_import = importlib.import_module(f"{BASE}.operator_import")
 
@@ -42,16 +41,14 @@ def main():
     assert hasattr(bpy.ops.fbp, "create_color_plane_from_hex")
 
     scene = bpy.context.scene
-    gp_dual_color_contract = bool(
-        hasattr(bpy.types.Object, "fbp_gp_vertex_color_state")
-        and hasattr(bpy.types, gp_colors.FBP_PT_GPVertexColors.bl_idname)
-        and hasattr(bpy.ops.fbp, "swap_gp_vertex_colors")
-        and hasattr(bpy.ops.fbp, "sample_gp_stroke_color")
-        and "toggle_gp_close_gap" not in dir(bpy.ops.fbp)
-        and gp_colors._HEADER_REGISTERED
-        and len(gp_colors._ADDON_KEYMAPS) == 2
+    # Shape tools, Quick Shape and the Stroke/Fill colors moved to Better Grease Pencil.
+    gp_moved_contract = bool(
+        not hasattr(bpy.types, "FBP_PT_GPVertexColors")
+        and not hasattr(bpy.types, "FBP_OT_SwapGPVertexColors")
+        and not hasattr(bpy.types.Object, "fbp_gp_vertex_color_state")
+        and not any(name.startswith("FBP_OT_GPQuickShape") for name in dir(bpy.types))
     )
-    assert gp_dual_color_contract
+    assert gp_moved_contract
     compositor_opt_in_contract = bool(
         hasattr(bpy.types.Scene, "fbp_compositor_render_enabled")
         and scene.fbp_compositor_render_enabled is False
@@ -173,7 +170,7 @@ def main():
         "felt_fuzz_contract": felt_contract,
         "felt_fuzz_inputs": sorted(felt_inputs),
         "gp_removed_tools_contract": gp_removed_tools_contract,
-        "gp_dual_color_contract": gp_dual_color_contract,
+        "gp_moved_contract": gp_moved_contract,
         "compositor_opt_in_contract": compositor_opt_in_contract,
         "image_properties_contract": image_properties_contract,
         "stale_import_scene_contract": stale_import_scene_contract,
