@@ -74,6 +74,10 @@ All notable public changes to Frame By Plane are documented here.
 - Selecting with **Select All Layers**, a **Project Doctor** problem or a **Performance** row, **Show Layer Effects** and **Choose Images** in the setup list are Undo steps, as selections in Blender.
 - New interactive regression test with real mouse and keyboard input for the Pen, shape tools and Shape Gizmo, Quick Shape, plane groups, Tab, the layer transform box and the layer operators (Undo and Redo).
 
+### Graph Editor
+
+- **Apply Stepped:** a button above the Stepped modifier in the Graph Editor sidebar (Modifiers tab) turns it into keyframes: a key with Constant interpolation on the first frame of every step, then the modifier is removed. The curve looks the same on every frame, Step Size, Offset and the Start/End limits included, and Ctrl+Z brings the modifier back. With several curves selected, **All Selected** applies on each of them; the same command is in **Channel > Apply Stepped Modifiers**. Modifiers above Stepped in the stack (Noise, Cycles...) are applied with it, the ones below stay.
+
 ### Plane effects fixes
 
 - **Seed works again** in Felt Fuzz, Fiber Tufts, Paper Shards, Broken Glass, Knit & Crochet and Text Matrix, and **Stepped** in Wind. The Animate section of their modifier had an input with the same name, so the effect's own one stopped receiving the value. The Animate inputs are now called **Animate Seed** and **Animate Stepped**.

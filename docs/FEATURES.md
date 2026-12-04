@@ -18,6 +18,7 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 - Viewport Scrub Bar with bookmarks and Preview Range: hold < to scrub, exact on the bar and faster further away, then glide back to the start frame on release
 - Compact Timeline playback controls with configurable endpoint, keyframe and delta jumps
 - Synchronized time controls across Timeline, Dope Sheet, Graph Editor, NLA and Sequencer
+- Apply Stepped in the Graph Editor: turn the Stepped F-Curve modifier into Constant keyframes, one per step, in one click
 - Bidirectional Scene Strip frame synchronization while keeping the editor's current Scene
 - Grease Pencil timing (Plane → GP, GP → Plane, Offset, Auto Sync) and onion skin tools
 - Independent Grease Pencil Stroke and Fill colors in Draw, Vertex Paint and Edit modes
