@@ -43,3 +43,24 @@ def restore_modal_cursor(context) -> bool:
         return True
     except DATA_ERRORS:
         return False
+
+
+_DATA_UNAVAILABLE = object()
+
+
+def main_data_collection(name, default=None):
+    """One ``bpy.data`` collection, or ``default`` while Blender restricts ``bpy.data``.
+
+    During extension registration and file loading ``bpy.data`` is a proxy that
+    raises on attribute access; timers and startup callbacks use this instead.
+    """
+    import bpy
+
+    data = getattr(bpy, "data", None)
+    if data is None:
+        return default
+    try:
+        value = getattr(data, str(name), _DATA_UNAVAILABLE)
+    except (AttributeError, RuntimeError):
+        return default
+    return default if value is _DATA_UNAVAILABLE else value

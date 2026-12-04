@@ -63,7 +63,8 @@ def _stored_value(source, name):
 def import_settings(source_module: str, names, flag: str) -> int:
     """Copy ``names`` from another add-on's preferences into ours, once.
 
-    ``flag`` is a BoolProperty of our preferences that records the import. The
+    ``names`` is a sequence of names both add-ons share, or a mapping of our
+    name to the other add-on's name. ``flag`` is a BoolProperty of our preferences that records the import. The
     import only happens while the other add-on is enabled.
     """
     from .log import warn
@@ -75,8 +76,9 @@ def import_settings(source_module: str, names, flag: str) -> int:
     if source is None:
         return 0
     copied = 0
-    for name in names:
-        value = _stored_value(source, name)
+    pairs = names.items() if isinstance(names, dict) else ((name, name) for name in names)
+    for name, source_name in pairs:
+        value = _stored_value(source, source_name)
         if value is None:
             continue
         rna = preferences.bl_rna.properties[name]

@@ -35,7 +35,7 @@ jobs:
         run: python tools/sync_shared.py --check
 
       - name: Compile the Better add-ons
-        run: python -m compileall -q shared better_timeline better_grease_pencil
+        run: python -m compileall -q shared better_timeline better_grease_pencil better_image_editor
 
       - name: Check the Better add-ons for undefined names
-        run: ruff check --no-cache --isolated --select F821,F822,F823 shared better_timeline better_grease_pencil
+        run: ruff check --no-cache --isolated --select F821,F822,F823 shared better_timeline better_grease_pencil better_image_editor

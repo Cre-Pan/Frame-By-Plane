@@ -21,6 +21,12 @@ All notable public changes to Frame By Plane are documented here.
 - The Live Tutorial reads the Draw colors from Blender's own brush when Better Grease Pencil is not enabled.
 - CI runs Better Grease Pencil's background and Xvfb tests on Blender 5.2 and 5.3.
 
+### Better Image Editor (new add-on)
+
+- **Better Image Editor** (`better_image_editor/` in this repository) brings to the Image Editor's Paint mode: the Tool Settings bar and toolbar shown once when an editor starts painting, an **Erase** tool right below Paint, **Randomize** in the Stroke popover, **shape tools** (Line, Arrow, Arc, Rectangle, Ellipse, Polygon, Star) and **Quick Shape**, and **pixel selection** (Box, Ellipse, Lasso) with copy, cut, paste (also from the system clipboard), duplicate, move with a gizmo and delete. These were developed for Frame By Plane and are released only here.
+- Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
+- CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
+
 ### Release
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.

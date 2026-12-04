@@ -41,6 +41,12 @@ new Flat Strokes and Clipping Masks. With both add-ons enabled, Better Grease Pe
 your Quick Shape settings from Frame By Plane once; shapes drawn with Frame By Plane can still
 be edited with the Shape Gizmo.
 
+## Better Image Editor
+
+Painting tools for the Image Editor are a separate add-on, **Better Image Editor** (folder
+`better_image_editor/`): paint bars shown once, an Erase tool, Randomize, shape tools and
+Quick Shape, and pixel selection with copy, paste, duplicate and move.
+
 ## Layer and effect workflow
 
 - Layer List folders, visibility, solo, locking, selection and color tags

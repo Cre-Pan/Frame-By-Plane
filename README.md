@@ -86,7 +86,9 @@ others:
   Timelines, playback buttons and Apply Stepped in the Graph Editor.
 * **Better Grease Pencil** (`better_grease_pencil/`): Quick Shape, the shape tools and Shape
   Gizmo, Round Corners, separate Stroke/Fill colors, Flat Strokes and Clipping Masks.
-* **Better Image Editor**: coming next.
+* **Better Image Editor** (`better_image_editor/`): Erase tool, paint bars and Randomize,
+  shape tools and Quick Shape, and pixel selection with copy, paste, duplicate and move in
+  the Image Editor's Paint mode.
 
 Enable each Better add-on next to Frame By Plane once: it imports your settings.
 
