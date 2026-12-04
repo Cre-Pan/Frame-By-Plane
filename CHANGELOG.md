@@ -51,6 +51,14 @@ All notable public changes to Frame By Plane are documented here.
 - **Project Doctor: Rebuild Scene.** One button regenerates every layer in place (rig, plane mesh with Crop / Extend, materials, image playback, effects, masks, viewport controls and layer relations) to fix visual errors. Positions, keyframes, constraints and layer settings are kept and checked afterwards. A copy of the file (`<name>_before_rebuild_<date>.blend`) is saved next to it first, and Ctrl+Z undoes the whole rebuild. Custom rig shapes are left as they are.
 - Blender 5.3 no longer reports "Optional Blender 5.2 capability unavailable: Geometry Nodes modifier panels": no Frame By Plane feature uses it.
 
+### Plane groups in the Layer List
+
+- **Right-click on a Layer List row works again:** the Frame By Plane entries (Rename, Select, Move, Duplicate, Delete...) were added to a menu Blender 5 no longer has, so the right-click menu showed only Blender's own two entries.
+- **Select a group from the Layer List:** a click on a group's name selects the group as a click in the viewport does: its controller when it has one (so G, R, S and I move the whole group, and Layer Settings shows Group Opacity, Ungroup and Duplicate), otherwise all its layers. The group's Select box shows the selection at once; it used to stay off until the pointer moved, and a click on it then deselected the group.
+- **Color a group:** a click on the group's color icon in the Layer List, or Color in its right-click menu, colors the group's row and its rig. The layers keep their own color.
+- **Duplicate Group** in the right-click menu, in the Layer Options menu with a group row active, and next to Ungroup in Layer Settings: copies the group with its layers, inner groups and controller next to the original, and selects the copy.
+- **Group rig after Origin to 3D Cursor:** the group's rig stays on its planes. It moved to the depth of the 3D cursor (where the layer origins went), and Add Group Controller put the controller on the cursor instead of in the middle of the planes.
+
 ### Masks
 
 - **Clipping Mask in the Grease Pencil layer list:** the Layers list in Object Data Properties (and the Layers popover in the top bar) has a Clipping Mask button under the move arrows. It clips the active layer or group on the layer or group directly below it with a native Grease Pencil mask, which stays visible and editable in the Masks panel. A group below masks with all its layers; a clipped group masks all its layers. The button is greyed out when nothing is below. Moving a layer re-links it to its new neighbour, and turning it off removes only the masks it made. Example: Clean on Rough, Rough on Fill, Fill cannot clip.

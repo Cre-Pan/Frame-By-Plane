@@ -582,10 +582,26 @@ def _rect_corners(rig, depsgraph):
         return None
     center, size = rect
     world = rig.matrix_world
+    # The box sits on the plane, not on the layer origin: after Set Layer
+    # Origin > Origin to 3D Cursor the origin can be far in front of or
+    # behind the plane (the plane keeps its depth inside the layer).
+    depth = _plane_depth(rig, center.z)
     return [
-        world @ Vector((center.x + dx * size.x * 0.5, center.y + dy * size.y * 0.5, center.z))
+        world @ Vector((center.x + dx * size.x * 0.5, center.y + dy * size.y * 0.5, depth))
         for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
     ]
+
+
+def _plane_depth(rig, fallback=0.0):
+    """Depth of the layer's plane in rig space (rig Z)."""
+    plane = getattr(rig, "fbp_plane_target", None)
+    if plane is None:
+        return fallback
+    try:
+        relation = rig.matrix_world.inverted_safe() @ plane.matrix_world
+        return float(relation.translation.z)
+    except FBP_DATA_ERRORS:
+        return fallback
 
 
 GROUP_RIG_STYLE_ITEMS = (
