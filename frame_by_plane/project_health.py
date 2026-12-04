@@ -697,14 +697,14 @@ def scan_project_health(scene, *, repair=False):
                 stats["native_contract_issues"] += 1
                 _append_unique(
                     issues,
-                    _issue("ERROR", "NATIVE_SEQUENCE", message, object_name=getattr(rig, "name", ""), repair_hint="Run Deep Audit Repair or rebuild the source"),
+                    _issue("ERROR", "NATIVE_SEQUENCE", message, object_name=getattr(rig, "name", ""), repair_hint="Use Rebuild Playback; if it fails, re-import the source"),
                     seen,
                 )
         cache_result = fbp_native_media_cache_report(repair=False)
         for key, value in (cache_result.get("stats", {}) or {}).items():
             stats[key] += int(value or 0)
         for message in cache_result.get("issues", ()) or ():
-            _append_unique(issues, _issue("ERROR", "NATIVE_CACHE", message, repair_hint="Run Deep Audit Repair"), seen)
+            _append_unique(issues, _issue("ERROR", "NATIVE_CACHE", message, repair_hint="Use the fix button on this issue"), seen)
         for message in cache_result.get("warnings", ()) or ():
             _append_unique(issues, _issue("WARNING", "NATIVE_CACHE", message), seen)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
@@ -730,7 +730,7 @@ def scan_project_health(scene, *, repair=False):
                     modifier = fbp_find_effect_modifier(rig, effect_id)
                     if modifier is None or getattr(modifier, "node_group", None) is None:
                         stats["missing_effect_groups"] += 1
-                        _append_unique(issues, _issue("ERROR", "MISSING_EFFECT_GROUP", f"{effect_id} has no valid Geometry Nodes group", object_name=rig_name, repair_hint="Run Deep Audit Repair"), seen)
+                        _append_unique(issues, _issue("ERROR", "MISSING_EFFECT_GROUP", f"{effect_id} has no valid Geometry Nodes group", object_name=rig_name, repair_hint="Use the fix button on this issue"), seen)
                     else:
                         try:
                             execution_ms = max(0.0, float(getattr(modifier, "execution_time", 0.0) or 0.0) * 1000.0)
@@ -774,7 +774,7 @@ def scan_project_health(scene, *, repair=False):
                                     "GEOMETRY_NODES_52",
                                     f"{effect_id}: {message}",
                                     object_name=rig_name,
-                                    repair_hint="Rebuild the effect or run Deep Audit Repair",
+                                    repair_hint="Use Rebuild Effect on this issue",
                                 ),
                                 seen,
                             )
@@ -804,7 +804,7 @@ def scan_project_health(scene, *, repair=False):
             for key, value in (local_mask_result.get("stats", {}) or {}).items():
                 stats[key] += int(value or 0)
             for message in local_mask_result.get("issues", ()) or ():
-                _append_unique(issues, _issue("ERROR", "MASK_TARGET", message, object_name=rig_name, repair_hint="Run Deep Audit Repair"), seen)
+                _append_unique(issues, _issue("ERROR", "MASK_TARGET", message, object_name=rig_name, repair_hint="Use the fix button on this issue"), seen)
             for message in local_mask_result.get("warnings", ()) or ():
                 _append_unique(issues, _issue("WARNING", "MASK_TARGET", message, object_name=rig_name), seen)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:

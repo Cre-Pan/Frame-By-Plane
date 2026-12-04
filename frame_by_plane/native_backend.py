@@ -2559,6 +2559,34 @@ def fbp_native_rig_contract_issues(
     return issues
 
 
+_FBP_NATIVE_REFRESHABLE_CONTRACT_ISSUES = frozenset((
+    "native playback metadata is stale",
+    "native Image/ImageUser/F-Curve contract is invalid",
+))
+
+_FBP_EXTEND_MODES = frozenset(('EDGE', 'TRANSPARENT', 'REPEAT', 'MIRROR'))
+
+
+def fbp_native_adopt_saved_extension_mode(rig, mat):
+    """Keep the border look an older file was built with.
+
+    Extend Mode used to default to Edge Pixel and now defaults to Repeat
+    Flipped. A layer that never changed it has no saved value, so it reads the
+    new default and its playback signature no longer matches the material.
+    The material still records the mode it was built with: adopt that one so a
+    refresh keeps the saved look instead of switching the border to mirrored.
+    """
+    try:
+        if not rig or not mat or rig.is_property_set("fbp_extend_mode"):
+            return False
+        saved = str(mat.get("fbp_native_extension_mode", "") or "").upper()
+        if saved not in _FBP_EXTEND_MODES:
+            return False
+        return bool(fbp_set_rna_property_silent(rig, "fbp_extend_mode", saved))
+    except FBP_DATA_ERRORS:
+        return False
+
+
 def fbp_native_rig_render_ready(
     rig, *, check_files=True, material_owner_counts=None
 ):
@@ -4204,6 +4232,7 @@ def fbp_repair_native_sequence_timing_scene(scene=None):
         return 0
 
     repaired = 0
+    material_owner_counts = None
     try:
         objects = tuple(getattr(scene, "objects", ()) or ())
     except FBP_DATA_ERRORS:
@@ -4264,8 +4293,27 @@ def fbp_repair_native_sequence_timing_scene(scene=None):
             runtime_directory, runtime_files = _runtime_sequence_from_material(mat)
             del runtime_directory
             expected_base = _native_sequence_frame_base(runtime_files)
+            # Files saved by an earlier version can carry current timing but a
+            # playback signature or node state that today's contract rejects
+            # (the health report then lists "metadata is stale" and "contract
+            # is invalid" for every layer). Refresh those once on load instead
+            # of leaving them to a final-render repair.
+            fbp_native_adopt_saved_extension_mode(rig, mat)
+            if material_owner_counts is None:
+                material_owner_counts = fbp_native_material_owner_counts()
+            contract_is_stale = bool(
+                set(
+                    fbp_native_rig_contract_issues(
+                        rig,
+                        check_files=False,
+                        material_owner_counts=material_owner_counts,
+                    )
+                )
+                & _FBP_NATIVE_REFRESHABLE_CONTRACT_ISSUES
+            )
             if (
-                stored_timing_revision >= FBP_NATIVE_TIMING_REVISION
+                not contract_is_stale
+                and stored_timing_revision >= FBP_NATIVE_TIMING_REVISION
                 and coverage_is_current
                 and not bool(getattr(node.image_user, "use_cyclic", False))
                 and _material_frame_number_base(mat) == expected_base
@@ -4287,7 +4335,7 @@ def fbp_repair_native_sequence_timing_scene(scene=None):
                     hold_end=actual_end,
                 )
             )
-            if timing_is_current:
+            if timing_is_current and not contract_is_stale:
                 mat["fbp_native_timing_revision"] = FBP_NATIVE_TIMING_REVISION
                 continue
             if fbp_refresh_native_sequence_from_rig(rig):
