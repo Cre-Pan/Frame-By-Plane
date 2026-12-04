@@ -1685,7 +1685,12 @@ def fbp_schedule_layer_tree_rebuild(context, *, tree_cache=None, force=False):
                 else:
                     # Structural identity is unchanged, but collection state may
                     # have changed through the Outliner, viewport or shortcuts.
-                    fbp_refresh_layer_tree_group_snapshots(current_context)
+                    # The rows are written after the draw that asked for
+                    # them: redraw, or a group's Select box stays off until
+                    # the pointer moves (and a click on it then deselects).
+                    if fbp_refresh_layer_tree_group_snapshots(current_context):
+                        from .core import fbp_tag_view3d_ui_redraw
+                        fbp_tag_view3d_ui_redraw()
             except Exception as exc:
                 fbp_warn("Layer tree scheduled rebuild failed", exc)
             return None
