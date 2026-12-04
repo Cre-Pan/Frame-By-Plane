@@ -8,6 +8,13 @@ All notable public changes to Frame By Plane are documented here.
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 
+### Duplicated layers and the Graph Editor
+
+- **A duplicated plane moves on its own:** Duplicate (Layer List, Shift+D, Duplicate Group) and Split to New Layer gave the copy the original's animation (the same Action), so moving or keying one moved the other too. The copy now gets its own animation.
+- **Graph Editor pin:** the copy of a pinned layer was pinned as well, sharing the original's curves: unpinning or deselecting the original left the same curves in the Graph Editor. The copy is no longer pinned.
+- **Files saved with shared animation are repaired on load:** the original layer keeps its animation and pin, every copy gets its own animation and loses the inherited pin.
+- New duplicate_own_animation_regression.py (in the 7.2 feature gate).
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.

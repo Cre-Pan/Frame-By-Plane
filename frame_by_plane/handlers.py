@@ -1226,9 +1226,20 @@ def _fbp_migrate_rig_shapes():
         pass
 
 
+def _fbp_split_shared_layer_actions():
+    # Layers duplicated before 9.1.0 shared the original's Action: moving
+    # one moved the other, and the Graph Editor pin stayed on the copy.
+    try:
+        from .layer_animation import split_shared_layer_actions
+        split_shared_layer_actions()
+    except (ImportError, *FBP_DATA_ERRORS):
+        pass
+
+
 def fbp_deferred_load_post_rebuild():
     """Rebuild loaded-file services only after Blender exposes an idle Main."""
     _fbp_migrate_rig_shapes()
+    _fbp_split_shared_layer_actions()
     # Retire pre-load Python runtime from the ordinary idle loop, never from
     # load_pre while Eevee or Blender's Main replacement may still be active.
     try:

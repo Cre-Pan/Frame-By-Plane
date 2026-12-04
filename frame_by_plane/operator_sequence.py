@@ -2226,10 +2226,6 @@ class FBP_OT_DuplicateSelectedLayers(Operator):
                     try:
                         import uuid
                         new_rig["fbp_drawing_uuid"] = uuid.uuid4().hex
-                        animation_data = getattr(new_rig, "animation_data", None)
-                        action = getattr(animation_data, "action", None) if animation_data else None
-                        if action is not None:
-                            animation_data.action = action.copy()
                     except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError, KeyError):
                         pass
 
@@ -2244,6 +2240,10 @@ class FBP_OT_DuplicateSelectedLayers(Operator):
                     new_plane.data = plane.data.copy()
                 new_plane.name = plane.name + "_Copy"
                 new_plane.is_fbp_plane = True
+                # rig.copy() keeps the original's Action: the copy would move
+                # with the original (and stay pinned in the Graph Editor).
+                from .layer_animation import give_layer_own_animation
+                give_layer_own_animation(new_rig, new_plane)
                 try:
                     if getattr(new_plane, "data", None) is not None:
                         new_plane.data["fbp_plane_mesh"] = True
@@ -2491,6 +2491,8 @@ class FBP_OT_SplitSelectedImagesToNewPlane(Operator):
                 new_plane.data = plane.data.copy()
             new_plane.name = plane.name + "_Split"
             new_plane.is_fbp_plane = True
+            from .layer_animation import give_layer_own_animation
+            give_layer_own_animation(new_rig, new_plane)
             try:
                 if getattr(new_plane, "data", None) is not None:
                     new_plane.data["fbp_plane_mesh"] = True
