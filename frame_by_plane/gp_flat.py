@@ -1,8 +1,9 @@
 """Flat Grease Pencil: strokes drawn as flat geometry lying on a plane or a
 surface, instead of the camera-facing ribbons Grease Pencil draws.
 
-An icon in the tool header of the 3D Viewport (and the Flat Strokes panel in
-the Frame By Plane sidebar) turns it on per object. A Geometry Nodes modifier,
+An icon in the tool header of the 3D Viewport turns it on per object; its
+settings (Surface, Normal, Offset and the Influence) are in the panel of its
+modifier in the Modifiers tab. A Geometry Nodes modifier,
 with one node group per object, turns the strokes into mesh:
 
 - LINE materials: a flat ribbon as wide as the point radius, with round caps;
@@ -743,6 +744,8 @@ def enable(obj, on=True):
         if mod is None:
             mod = obj.modifiers.new(MOD_NAME, 'NODES')
             _move_last(obj, mod)
+            if hasattr(mod, "show_group_selector"):
+                mod.show_group_selector = False     # the node group is generated: nothing to pick
         mod.node_group = tree
         mod.show_viewport = mod.show_render = True
     elif mod is not None:
@@ -893,58 +896,6 @@ class FBP_OT_GPFlatRebuild(Operator):
         return {'FINISHED'}
 
 
-class FBP_OT_GPFlatSurface(Operator):
-    bl_idname = "fbp.gp_flat_surface"
-    bl_label = "Use Selected Mesh"
-    bl_description = "Lay the flat strokes on the selected mesh: each point takes the normal of the nearest surface"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        return modifier(_gp_object(context)) is not None and \
-            any(o.type == 'MESH' for o in context.selected_objects)
-
-    def execute(self, context):
-        obj = _gp_object(context)
-        mesh = next(o for o in context.selected_objects if o.type == 'MESH')
-        _set_input(modifier(obj), SOCKET_SURFACE, mesh)
-        obj.update_tag()
-        return {'FINISHED'}
-
-
-class FBP_OT_GPFlatRemove(Operator):
-    bl_idname = "fbp.gp_flat_remove"
-    bl_label = "Remove Flat Strokes"
-    bl_description = "Remove the flat strokes modifier and its node group from this object"
-    bl_options = {'REGISTER', 'UNDO'}
-
-    @classmethod
-    def poll(cls, context):
-        return modifier(_gp_object(context)) is not None
-
-    def execute(self, context):
-        remove(_gp_object(context))
-        return {'FINISHED'}
-
-
-def _input(mod, name):
-    """The modifier's value holder for one node group input (Blender 5.2+: ``properties.inputs``)."""
-    tree = getattr(mod, "node_group", None)
-    inputs = getattr(getattr(mod, "properties", None), "inputs", None)
-    if tree is None or inputs is None:
-        return None
-    for item in tree.interface.items_tree:
-        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name:
-            return getattr(inputs, item.identifier, None)
-    return None
-
-
-def _set_input(mod, name, value):
-    handle = _input(mod, name)
-    if handle is not None:
-        handle.value = value
-
-
 # ---------------------------------------------------------------- UI
 def draw_influence(layout, obj):
     settings = obj.fbp_gp_flat
@@ -976,82 +927,66 @@ def draw_influence(layout, obj):
     sub.prop(settings, "invert_material_pass_filter", text="", icon='ARROW_LEFTRIGHT')
 
 
-def draw_settings(layout, obj):
-    mod = modifier(obj)
-    if not is_on(obj) or mod is None:
-        layout.label(text="Strokes lying on a plane or a wall, with the same materials", icon='INFO')
-        return
-    col = layout.column()
-    col.use_property_split = True
-    col.use_property_decorate = False
-    for name in (SOCKET_SURFACE, SOCKET_NORMAL, SOCKET_OFFSET):
-        handle = _input(mod, name)
-        if handle is not None:
-            col.prop(handle, "value", text=name)
-    row = layout.row(align=True)
-    row.operator(FBP_OT_GPFlatSurface.bl_idname, icon='EYEDROPPER')
-    row.operator(FBP_OT_GPFlatRebuild.bl_idname, text="", icon='FILE_REFRESH')
-    row.operator(FBP_OT_GPFlatRemove.bl_idname, text="", icon='TRASH')
-    box = layout.box()
-    box.label(text="Influence", icon='FILTER')
-    draw_influence(box, obj)
+def _flat_modifier_of(context, panel):
+    """The Flat Strokes modifier a child panel of a Geometry Nodes modifier panel belongs to."""
+    mod = getattr(panel, "custom_data", None)
+    obj = _gp_object(context)
+    if obj is None or mod is None or getattr(mod, "type", "") != 'NODES':
+        return None, None
+    tree = getattr(mod, "node_group", None)
+    if mod.name != MOD_NAME and not (tree is not None and tree.get(_TREE_KEY)):
+        return None, None
+    return obj, mod
 
 
-class FBP_PT_GPFlat(Panel):
-    bl_idname = "FBP_PT_gp_flat"
+class FBP_PT_GPFlatModifier(Panel):
+    """Influence of Flat Strokes, under the inputs of its own modifier in the Modifiers tab."""
+
     bl_label = "Flat Strokes"
-    bl_description = "Grease Pencil strokes lying flat on a plane or a surface instead of facing the camera"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "UI"
-    bl_category = "Frame By Plane"
-    bl_order = 5
+    bl_idname = "FBP_PT_gp_flat_modifier"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "modifier"
+    bl_parent_id = "MOD_PT_GeometryNodes"
+    # No header: the rows read as the last ones of the modifier itself.
+    bl_options = {"HIDE_HEADER"}
 
     @classmethod
     def poll(cls, context):
-        return _gp_object(context) is not None
-
-    def draw_header(self, context):
-        self.layout.prop(context.object.fbp_gp_flat, "enabled", text="", icon=ICON)
-
-    def draw(self, context):
-        draw_settings(self.layout, context.object)
-
-
-class FBP_PT_GPFlatPopover(Panel):
-    bl_idname = "FBP_PT_gp_flat_popover"
-    bl_label = "Flat Strokes"
-    bl_space_type = "VIEW_3D"
-    bl_region_type = "HEADER"
-    bl_ui_units_x = 14
-
-    @classmethod
-    def poll(cls, context):
-        return _gp_object(context) is not None
+        # The modifier is only known in draw(): poll filters by object.
+        obj = _gp_object(context)
+        return obj is not None and modifier(obj) is not None
 
     def draw(self, context):
-        self.layout.prop(context.object.fbp_gp_flat, "enabled", icon=ICON)
-        draw_settings(self.layout, context.object)
+        obj, mod = _flat_modifier_of(context, self)
+        if obj is None:
+            return
+        layout = self.layout
+        header, body = layout.panel("fbp_gp_flat_influence", default_closed=False)
+        header.label(text="Influence")
+        if body is not None:
+            draw_influence(body, obj)
+        row = layout.row()
+        row.operator(FBP_OT_GPFlatRebuild.bl_idname, icon='FILE_REFRESH')
 
 
 def draw_header_toggle(self, context):
-    """Tool header of the 3D Viewport: one icon on/off, and the options next to it while on."""
+    """Tool header of the 3D Viewport: one icon on/off. The settings are in the Modifiers tab."""
     obj = _gp_object(context)
     if obj is None or not hasattr(obj, "fbp_gp_flat"):
         return
-    row = self.layout.row(align=True)
-    row.prop(obj.fbp_gp_flat, "enabled", text="", icon=ICON)
-    if is_on(obj):
-        row.popover(FBP_PT_GPFlatPopover.bl_idname, text="")
+    self.layout.prop(obj.fbp_gp_flat, "enabled", text="", icon=ICON)
 
 
-CLASSES = (
-    FBP_GPFlatSettings, FBP_OT_GPFlatRebuild, FBP_OT_GPFlatSurface, FBP_OT_GPFlatRemove,
-    FBP_PT_GPFlat, FBP_PT_GPFlatPopover,
-)
+CLASSES = (FBP_GPFlatSettings, FBP_OT_GPFlatRebuild)
+# A background process draws no panel: only the interactive one gets it.
+UI_CLASSES = (FBP_PT_GPFlatModifier,)
 
 
 def register():
     register_classes(CLASSES)
+    if not bpy.app.background:
+        register_classes(UI_CLASSES)
     bpy.types.Object.fbp_gp_flat = PointerProperty(type=FBP_GPFlatSettings)
     append_handler_once(bpy.app.handlers.depsgraph_update_post, fbp_gp_flat_depsgraph)
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
@@ -1070,4 +1005,6 @@ def unregister():
     fbp_unregister_managed_timer(_sync_timer)
     if hasattr(bpy.types.Object, "fbp_gp_flat"):
         del bpy.types.Object.fbp_gp_flat
+    if not bpy.app.background:
+        unregister_classes(UI_CLASSES)
     unregister_classes(CLASSES)
