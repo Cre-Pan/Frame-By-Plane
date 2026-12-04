@@ -37,6 +37,12 @@ All notable public changes to Frame By Plane are documented here.
 - **Retouch** enters Texture Paint on the plane with a live preview; the painted layer or mask is saved when the drawing changes and when retouching ends.
 - Folders starting with `+` are skipped by imports, like `_` and `.`.
 
+### Flat Grease Pencil strokes
+
+- **Flat Strokes:** a new icon in the 3D Viewport tool header draws the strokes of a Grease Pencil object flat on a plane or on a mesh surface, instead of facing the camera, with the same materials (colour, texture, vertex colour, opacity, hardness, Dots/Squares placement, alignment and randomization, fills). Its settings are in the panel of its modifier in the Modifiers tab: Surface, Normal and Offset set where the strokes lie, and Influence (below) picks which strokes.
+- **Influence** like the Grease Pencil modifiers: a layer or a layer group (nested layers included), a layer pass index, a material and a material pass index, each with Invert. The strokes outside the influence stay ordinary Grease Pencil strokes.
+- The node tree is rebuilt only when materials, layers or the influence change, from a short timer instead of the depsgraph handler; a duplicated object gets its own node tree.
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
