@@ -8089,5 +8089,15 @@
 "Select Last Shape": "Seleziona ultima forma",
 "When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Quando passi a uno strumento di selezione, la forma appena disegnata viene selezionata, con il suo gizmo",
 "Delete Selected": "Elimina selezionati",
-"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati"
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati",
+"Apply Stepped": "Applica Stepped",
+"Apply Stepped Modifiers": "Applica modificatori Stepped",
+"All Selected": "Tutte le selezionate",
+"Only Active": "Solo attiva",
+"Apply only on the active F-Curve; off: on every selected F-Curve": "Applica solo sulla F-Curve attiva; spento: su tutte le F-Curve selezionate",
+"Turn the Stepped modifier into keyframes: a key with Constant interpolation on the first frame of every step, then the modifier is removed. The curve looks the same. Modifiers above it in the stack are applied with it": "Trasforma il modificatore Stepped in keyframe: una chiave con interpolazione Costante sul primo frame di ogni scalino, poi il modificatore viene rimosso. La curva resta identica. I modificatori sopra di esso nella pila vengono applicati insieme",
+"Works in the Graph Editor": "Funziona nel Graph Editor",
+"No Stepped modifier on the active or selected F-Curves": "Nessun modificatore Stepped sulle F-Curve attive o selezionate",
+"No Stepped modifier to apply": "Nessun modificatore Stepped da applicare",
+"Nothing applied: the Stepped modifier is muted or its frame range is empty": "Niente applicato: il modificatore Stepped è disattivato o il suo intervallo di frame è vuoto"
 }

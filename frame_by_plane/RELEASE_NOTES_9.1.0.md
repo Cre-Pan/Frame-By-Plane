@@ -16,6 +16,10 @@ Frame By Plane 9.1.0 makes **masks faster**, gives **Ctrl+Z** the steps you expe
 - 👥 **Plane groups:** Undo or Redo after leaving a group no longer fades the planes outside it again.
 - ✅ Selecting with Select All Layers, Project Doctor, Performance rows, Show Layer Effects and Choose Images are Undo steps.
 
+## 📈 Graph Editor
+
+- 🪜 **Apply Stepped:** one click above the Stepped modifier (sidebar, Modifiers tab) turns it into keyframes with Constant interpolation, one on each step, and removes the modifier. The curve stays the same and Ctrl+Z brings the modifier back. Also in **Channel > Apply Stepped Modifiers** for every selected curve.
+
 ## 🛠️ Plane effects fixed
 
 - 🌫️ **Gaussian, Directional and Depth Blur stay clean at large radii:** no more ghost copies, stripes or rings. Lower **Samples** thin the blur instead of shrinking it. Saved files switch to the new blurs when opened.
