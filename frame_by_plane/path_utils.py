@@ -156,6 +156,7 @@ def is_hidden_import_name(name):
     """Ignore private/export-helper entries before project scanning.
 
     Underscore-prefixed folders are intentionally skipped by Frame by Plane.
+    ``+`` marks retouch layer folders (``+Livelli``), read by paint_layers.
     Dot-prefixed files also include macOS ``._`` resource forks and common
     hidden project folders, which must never become image layers. Folder scans
     hit this helper for every directory entry, so keep a deterministic cache.
@@ -166,7 +167,7 @@ def is_hidden_import_name(name):
         return bool(cached)
     base = os.path.basename(key)
     return _bounded_cache_set(
-        _HIDDEN_IMPORT_NAME_CACHE, key, base.startswith(('_', '.')), _HIDDEN_IMPORT_NAME_CACHE_LIMIT
+        _HIDDEN_IMPORT_NAME_CACHE, key, base.startswith(('_', '.', '+')), _HIDDEN_IMPORT_NAME_CACHE_LIMIT
     )
 
 
