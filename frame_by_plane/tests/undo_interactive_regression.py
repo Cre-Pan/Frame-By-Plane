@@ -10,6 +10,9 @@ Ctrl+Z and Redo give back exactly what the user expects:
   the planes outside it again.
 - tab: Tab on a layer enters Edit Mode as an Undo step, as Blender's Tab.
 - cage: the layer transform box (move, scale, cancelled drag).
+- shape_mask: the Square Mask knob turns the mask (one Undo step, a
+  cancelled turn puts it back); editing the shape and pressing Ctrl+Z in
+  Edit Mode keeps Blender running and the mask image in step with the cage.
 - redo: clipping mask, blend mode, effect, opacity, solo, holdout give the
   same scene after Undo + Redo.
 
@@ -618,6 +621,149 @@ def case_cage():
     check("cage: Ctrl+Z after a cancelled drag undoes the move", matrix(name) == start)
 
 
+def _mask_knob(helper_name, seconds=6.0):
+    """Screen position of the knob; after Undo the mask's dots come back
+    once the add-on's timers resume, so wait for them."""
+    overlay = module("handle_overlay")
+    waited = 0.0
+    while True:
+        window, area, region = view3d()
+        with bpy.context.temp_override(window=window, area=area, region=region, screen=window.screen):
+            for item in overlay.mask_rotate_knobs(bpy.context):
+                if item["helper"] == helper_name:
+                    return int(round(item["screen"].x)), int(round(item["screen"].y))
+        if waited >= seconds:
+            raise AssertionError("Shape Mask rotation knob not shown")
+        yield 0.25
+        waited += 0.25
+
+
+def _mask_in_step(helper):
+    masks = module("object_masks")
+    points = masks._ordered_polygon_points(helper)
+    signature = f"v{masks.FBP_OBJECT_MASK_SCHEMA_VERSION}|{masks._geometry_signature(points)}"
+    image = masks.object_mask_image(helper)
+    written = masks._OBJECT_MASK_IMAGE_PIXEL_SIGNATURES.get(masks._image_pixel_key(image)) if image else None
+    return written == signature, (written, signature)
+
+
+def _wait_mask_in_step(helper_name, seconds=8.0):
+    """The SDF refresh is deferred until Undo settles: give it time."""
+    waited = 0.0
+    while True:
+        helper = bpy.data.objects.get(helper_name)
+        ok, detail = _mask_in_step(helper) if helper is not None else (False, None)
+        if ok or waited >= seconds:
+            return ok, detail
+        yield 0.25
+        waited += 0.25
+
+
+def case_shape_mask():
+    yield from make_layers(1)
+    name = layer_names()[0]
+    select_only(name)
+    with override():
+        bpy.ops.view3d.view_camera()
+        bpy.ops.view3d.view_center_camera()
+        bpy.ops.fbp.add_effect("EXEC_DEFAULT", True, effect_id="SQUARE_MASK")
+    yield 2.0
+    helper = bpy.data.objects[name].fbp_square_mask_object
+    check("shape mask: the Square Mask has its cage", helper is not None)
+    helper_name = helper.name
+    select_only(name)
+    push("Ready")
+    yield 1.0
+
+    def turn():
+        return round(bpy.data.objects[helper_name].rotation_euler.z, 4)
+
+    def place():
+        obj = bpy.data.objects[helper_name]
+        return (round(obj.location.x, 4), round(obj.location.y, 4))
+
+    start_turn, start_place = turn(), place()
+    x, y = yield from _mask_knob(helper_name)
+    yield from drag(x, y, x + 120, y - 60)
+    turned = turn()
+    check("shape mask: dragging the knob turns the mask", abs(turned - start_turn) > 0.05, (start_turn, turned))
+    undo()
+    yield 0.8
+    check("shape mask: Ctrl+Z puts the turn back in one step", turn() == start_turn and place() == start_place, (turn(), place()))
+    redo()
+    yield 0.8
+    check("shape mask: Redo turns it again", turn() == turned, (turn(), turned))
+    undo()
+    yield 2.0
+    x, y = yield from _mask_knob(helper_name)
+    move(x - 3, y)
+    yield 0.15
+    move(x, y)
+    yield 0.15
+    x_button(1, True)
+    yield 0.15
+    move(x + 80, y - 40)
+    yield 0.2
+    x_button(3, True)
+    yield 0.05
+    x_button(3, False)
+    yield 0.2
+    x_button(1, False)
+    yield 0.5
+    check("shape mask: a cancelled turn leaves the mask", turn() == start_turn and place() == start_place, (turn(), place()))
+
+    # Edit the shape, then Ctrl+Z in Edit Mode: Blender 5.3 crashed here.
+    with override():
+        bpy.ops.fbp.edit_object_mask_helper("EXEC_DEFAULT", True, rig_name=name, shape="SQUARE")
+    yield 1.5
+    check("shape mask: Edit Shape enters Edit Mode", bpy.context.mode == "EDIT_MESH", bpy.context.mode)
+    _window, _area, region = view3d()
+    cx, cy = region.width // 2, region.height // 2
+    for step in range(3):
+        move(cx, cy)
+        yield 0.2
+        tap("g")
+        yield 0.2
+        for i in range(8):
+            move(cx + 6 * i, cy + 3 * i)
+            yield 0.05
+        x_button(1, True)
+        yield 0.05
+        x_button(1, False)
+        yield 0.8
+        tap("z", modifiers=("Control_L",))
+        yield 0.6
+    ok, detail = yield from _wait_mask_in_step(helper_name)
+    check("shape mask: after Ctrl+Z in Edit Mode the mask follows the cage", ok, detail)
+    # Move the shape for good, leave Edit Mode, reset it with Perfect Shape,
+    # then Ctrl+Z: the edited cage comes back and so must its mask image.
+    move(cx, cy)
+    yield 0.2
+    tap("g")
+    yield 0.2
+    for i in range(8):
+        move(cx + 6 * i, cy + 3 * i)
+        yield 0.05
+    x_button(1, True)
+    yield 0.05
+    x_button(1, False)
+    yield 0.8
+    tap("Tab")
+    yield 1.5
+    check("shape mask: Tab leaves Edit Mode", bpy.context.mode == "OBJECT", bpy.context.mode)
+    edited = module("object_masks")._ordered_polygon_points(bpy.data.objects[helper_name])
+    with override():
+        bpy.ops.fbp.perfect_object_mask_shape("EXEC_DEFAULT", True, rig_name=name, shape="SQUARE")
+    yield 1.5
+    undo()
+    yield 3.0
+    helper = bpy.data.objects.get(helper_name)
+    check("shape mask: Ctrl+Z of Perfect Shape gives the edited cage back",
+          helper is not None and module("object_masks")._ordered_polygon_points(helper) == edited)
+    ok, detail = yield from _wait_mask_in_step(helper_name)
+    check("shape mask: ...and the mask image follows it", ok, detail)
+
+
 def _scene_fingerprint():
     result = {}
     for obj in sorted(bpy.data.objects, key=lambda item: item.name):
@@ -695,6 +841,7 @@ CASES = (
     ("groups", case_groups),
     ("tab", case_tab),
     ("cage", case_cage),
+    ("shape_mask", case_shape_mask),
     ("redo", case_redo),
 )
 

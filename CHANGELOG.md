@@ -60,6 +60,11 @@ All notable public changes to Frame By Plane are documented here.
 - Choosing the operation a mask already uses in the Mask Stack no longer reports a change or adds an Undo step.
 - **Grease Pencil mask Threshold** (not shown in the panel yet) now moves the soft edge smoothly: below 0.5 the edge grows, above 0.5 it is trimmed. It used to jump from no change at 0.5 to a strong trim at 0.49, and its tooltip belonged to another option.
 
+### Shape Masks (Square, Circle, Triangle)
+
+- **Rotation knob:** a round knob on a short stem above the mask turns it around the centre of its bounds, like the layer transform box. Ctrl turns in 15 degree steps, Esc or right click puts it back, and each turn is one Undo step. A mask that follows a Null turns on the spot.
+- **Fixed a crash** on Ctrl+Z while editing the mask shape in Edit Mode. Each edit used to make a new mask image and swap it into the material, and the next Ctrl+Z made Blender 5.3 crash. While the shape is in Edit Mode the image is now rewritten in place, and after Undo or Redo it is redrawn whenever it no longer matches the cage.
+
 ### Undo (Ctrl+Z)
 
 - **Pen:** each new line is one Undo step. The first Ctrl+Z after a new line used to only take away the brush's style and show the line in Blender's default style.

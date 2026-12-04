@@ -1498,6 +1498,13 @@ def _draw_handles():
         if near:
             for triangles, rim, _center in frame["sides"]:
                 shapes.append(([(triangles[part], HANDLE_COLOR) for part in triangles], rim))
+    if any(_bounds_role(obj) is not None for obj in handles):
+        try:
+            stems, knob_shapes = _knob_drawing(context, region, hover_color, selected_color)
+        except (ImportError, *FBP_DATA_ERRORS):
+            stems, knob_shapes = [], []
+        guides.extend(stems)
+        shapes.extend(knob_shapes)
     crop_lines, crop_fills = [], []
     if crop_handles:
         try:
@@ -3070,12 +3077,339 @@ class FBP_GGT_mask_move(bpy.types.GizmoGroup):
             self.gizmos.new(FBP_GT_mask_move.bl_idname)
 
 
+# --- Shape Mask rotation knob -------------------------------------------------
+#
+# Square, Circle and Triangle masks get the same round knob as the layer
+# transform box: it sits on a short stem above the middle of the mask's top
+# side and keeps one size on screen. Drag it to turn the mask around the
+# centre of its bounds (Ctrl: 15 degree steps); Esc or right click puts it
+# back. One Undo step per turn.
+
+_KNOB_OFFSET_PX = 18.0
+_KNOB_RADIUS_PX = 5.0
+_KNOB_PICK_PX = 9.0
+_KNOB_DEADZONE_PX = 12.0
+_KNOB_SNAP = math.radians(15.0)
+_KNOB_STATE = {"hover": "", "active": ""}
+
+
+def _set_knob_state(context, key, name):
+    if _KNOB_STATE.get(key) != name:
+        _KNOB_STATE[key] = name
+        try:
+            context.region.tag_redraw()
+        except FBP_DATA_ERRORS:
+            pass
+
+
+def mask_rotate_knobs(context):
+    """Rotation knob of every Shape Mask whose dots show in this view.
+
+    Each item is a dict: ``helper`` (its name), ``top`` (the middle of the
+    top side) and ``knob`` in world space, ``screen`` (the knob in region
+    pixels) and ``normal`` (the mask's plane).
+    """
+    region = getattr(context, "region", None)
+    region_data = getattr(context, "region_data", None)
+    if region is None or region_data is None:
+        return []
+    try:
+        from .object_masks import KEY_HANDLE_ROLE, find_object_mask_controller_helper
+        from .common import edge_on, view_axes, world_per_pixel
+    except ImportError:
+        return []
+    sides = {}
+    for handle in _visible_handles(context):
+        if not _mask_bounds_handle(handle):
+            continue
+        try:
+            role = str(handle.get(KEY_HANDLE_ROLE, "") or "").upper()
+            if role not in {"TOP", "BOTTOM"}:
+                continue
+            helper = find_object_mask_controller_helper(handle)
+            if helper is None:
+                continue
+            sides.setdefault(helper.name, {})[role] = handle.matrix_world.translation.copy()
+        except FBP_DATA_ERRORS:
+            continue
+    knobs = []
+    right, up, _toward = view_axes(region_data)
+    for name, points in sides.items():
+        top, bottom = points.get("TOP"), points.get("BOTTOM")
+        helper = bpy.data.objects.get(name)
+        if top is None or bottom is None or helper is None:
+            continue
+        try:
+            normal = helper.matrix_world.col[2].xyz
+        except FBP_DATA_ERRORS:
+            continue
+        if normal.length <= 1.0e-9 or edge_on(region_data, top, normal.normalized()):
+            continue
+        normal = normal.normalized()
+        a = location_3d_to_region_2d(region, region_data, bottom)
+        b = location_3d_to_region_2d(region, region_data, top)
+        unit = world_per_pixel(region, region_data, top)
+        if a is None or b is None or unit is None:
+            continue
+        along = b - a
+        if along.length <= 1.0e-6:
+            # A mask squashed to a line: put the knob straight up on screen.
+            along = Vector((0.0, 1.0))
+        along.normalize()
+        knob = top + (right * along.x + up * along.y) * (_KNOB_OFFSET_PX * _ui_scale(context) * unit)
+        screen = location_3d_to_region_2d(region, region_data, knob)
+        if screen is None:
+            continue
+        knobs.append({"helper": name, "top": top, "knob": knob, "screen": screen, "normal": normal})
+    return knobs
+
+
+def _knob_drawing(context, region, hover_color, selected_color):
+    """``(stems, shapes)`` of the rotation knobs, ready for ``_draw_handles``."""
+    try:
+        from .common import view_axes, world_per_pixel
+    except ImportError:
+        return [], []
+    right, up, _toward = view_axes(context.region_data)
+    scale = _ui_scale(context)
+    stems, shapes = [], []
+    active = _KNOB_STATE.get("active", "")
+    for item in mask_rotate_knobs(context):
+        unit = world_per_pixel(region, context.region_data, item["knob"])
+        if unit is None:
+            continue
+        name = item["helper"]
+        if active and name != active:
+            continue
+        color = (
+            selected_color if name == active
+            else hover_color if name == _KNOB_STATE.get("hover", "")
+            else HANDLE_COLOR
+        )
+        stems.extend((item["top"], item["knob"]))
+        radius = _KNOB_RADIUS_PX * scale * unit
+        center = item["knob"]
+        ring = [
+            center + (right * math.cos(index / 24 * math.tau) + up * math.sin(index / 24 * math.tau)) * radius
+            for index in range(24)
+        ]
+        triangles = []
+        rim = []
+        for index in range(24):
+            following = ring[(index + 1) % 24]
+            triangles.extend((center, ring[index], following))
+            rim.extend((ring[index], following))
+        shapes.append(([(triangles, color)], rim))
+    return stems, shapes
+
+
+def _mask_knob_under_cursor(context, location):
+    radius = _KNOB_PICK_PX * _ui_scale(context)
+    best = None
+    for item in mask_rotate_knobs(context):
+        distance = (item["screen"] - Vector((float(location[0]), float(location[1])))).length
+        if distance <= radius and (best is None or distance < best[0]):
+            best = (distance, item)
+    return best[1] if best is not None else None
+
+
+class FBP_GT_mask_rotate(bpy.types.Gizmo):
+    """Drag the round knob above a Shape Mask to turn it."""
+
+    bl_idname = "FBP_GT_mask_rotate"
+    __slots__ = (
+        "fbp_helper_name", "fbp_initial", "fbp_turn", "fbp_hit", "fbp_normal",
+        "fbp_to_local", "fbp_pivot", "fbp_move_origin",
+    )
+
+    def setup(self):
+        self.fbp_helper_name = ""
+        self.fbp_initial = None
+        self.fbp_turn = None
+        self.use_draw_hover = False
+
+    def draw(self, context):
+        del context
+
+    def test_select(self, context, location):
+        if self.is_modal:
+            return 0
+        item = _mask_knob_under_cursor(context, location)
+        self.fbp_helper_name = item["helper"] if item is not None else ""
+        _set_knob_state(context, "hover", self.fbp_helper_name)
+        return 0 if item is not None else -1
+
+    def _helper(self):
+        try:
+            from .object_masks import is_object_mask_helper
+        except ImportError:
+            return None
+        obj = bpy.data.objects.get(self.fbp_helper_name or "")
+        return obj if is_object_mask_helper(obj) else None
+
+    def _local_angle(self, context, coord):
+        hit = _plane_hit(
+            context.region, context.region_data, coord,
+            Vector(self.fbp_hit), Vector(self.fbp_normal),
+        )
+        if hit is None:
+            return None
+        local = Matrix(self.fbp_to_local) @ hit
+        offset = Vector((local.x - self.fbp_pivot[0], local.y - self.fbp_pivot[1]))
+        if offset.length <= 1.0e-9:
+            return None
+        return math.atan2(offset.y, offset.x)
+
+    def invoke(self, context, event):
+        helper = self._helper()
+        if helper is None:
+            return {"CANCELLED"}
+        try:
+            from .object_masks import (
+                find_object_mask_owner, object_mask_controller_shape,
+                object_mask_external_null_property, object_mask_bounds_center,
+            )
+            world = helper.matrix_world.copy()
+            normal = world.col[2].xyz
+            if normal.length <= 1.0e-9:
+                return {"CANCELLED"}
+            self.fbp_normal = tuple(normal.normalized())
+            press = (event.mouse_region_x, event.mouse_region_y)
+            hit = _plane_hit(
+                context.region, context.region_data, press,
+                world.translation.copy(), Vector(self.fbp_normal),
+            )
+            if hit is None:
+                return {"CANCELLED"}
+            self.fbp_hit = tuple(hit)
+            # Angles are read in the space the cage's own location and Z
+            # rotation live in, so screen side and mirroring never flip them.
+            space = world @ helper.matrix_basis.inverted_safe()
+            self.fbp_to_local = [tuple(row) for row in space.inverted_safe()]
+            owner = find_object_mask_owner(helper)
+            shape = object_mask_controller_shape(helper)
+            tracked = owner is not None and getattr(
+                owner, object_mask_external_null_property(shape), None
+            ) is not None
+            # A mask that follows a Null turns on the spot: the Null owns
+            # its position.
+            self.fbp_move_origin = not tracked
+            self.fbp_pivot = (
+                tuple(object_mask_bounds_center(helper)) if self.fbp_move_origin
+                else (float(helper.location.x), float(helper.location.y))
+            )
+            self.fbp_initial = (
+                float(helper.rotation_euler.z),
+                float(helper.location.x), float(helper.location.y),
+            )
+        except (ImportError,) + FBP_DATA_ERRORS:
+            return {"CANCELLED"}
+        start = self._local_angle(context, press)
+        if start is None:
+            return {"CANCELLED"}
+        self.fbp_turn = [start, 0.0]
+        _set_knob_state(context, "active", helper.name)
+        return {"RUNNING_MODAL"}
+
+    def _apply(self, helper, delta):
+        rotation, x, y = self.fbp_initial
+        helper.rotation_euler.z = rotation + delta
+        if self.fbp_move_origin:
+            px, py = self.fbp_pivot
+            cos_delta, sin_delta = math.cos(delta), math.sin(delta)
+            dx, dy = x - px, y - py
+            helper.location.x = px + dx * cos_delta - dy * sin_delta
+            helper.location.y = py + dx * sin_delta + dy * cos_delta
+        try:
+            from .object_masks import (
+                store_object_mask_helper_rest, sync_object_mask_bounds_handles,
+            )
+            sync_object_mask_bounds_handles(helper)
+            store_object_mask_helper_rest(helper)
+        except (ImportError,) + FBP_DATA_ERRORS:
+            pass
+
+    def modal(self, context, event, tweak):
+        helper = self._helper()
+        if helper is None or self.fbp_initial is None or not self.fbp_turn:
+            return {"RUNNING_MODAL"}
+        coord = (event.mouse_region_x, event.mouse_region_y)
+        pivot_world = Matrix(self.fbp_to_local).inverted_safe() @ Vector(
+            (self.fbp_pivot[0], self.fbp_pivot[1], 0.0)
+        )
+        pivot_screen = location_3d_to_region_2d(context.region, context.region_data, pivot_world)
+        # Near the pivot the angle swings wildly with each pixel: hold it.
+        if pivot_screen is not None and (
+            Vector(coord) - pivot_screen
+        ).length < _KNOB_DEADZONE_PX * _ui_scale(context):
+            return {"RUNNING_MODAL"}
+        angle = self._local_angle(context, coord)
+        if angle is None:
+            return {"RUNNING_MODAL"}
+        last, total = self.fbp_turn
+        step = angle - last
+        # Add up the change since the last move: no jump at 180 degrees.
+        total += math.atan2(math.sin(step), math.cos(step))
+        self.fbp_turn = [angle, total]
+        delta = total
+        if "SNAP" in tweak or event.ctrl:
+            delta = round(delta / _KNOB_SNAP) * _KNOB_SNAP
+        self._apply(helper, delta)
+        try:
+            context.area.header_text_set(
+                f"Rotate Mask: {math.degrees(delta):.1f}°   Ctrl: 15° steps"
+            )
+            context.area.tag_redraw()
+        except FBP_DATA_ERRORS:
+            pass
+        return {"RUNNING_MODAL"}
+
+    def exit(self, context, cancel):
+        helper = self._helper()
+        if helper is not None and self.fbp_initial is not None:
+            if cancel:
+                self._apply(helper, 0.0)
+            elif abs(float(helper.rotation_euler.z) - self.fbp_initial[0]) > 1.0e-7:
+                _undo_push("Rotate Mask")
+        self.fbp_initial = None
+        self.fbp_turn = None
+        _set_knob_state(context, "active", "")
+        try:
+            context.area.header_text_set(None)
+            context.area.tag_redraw()
+        except FBP_DATA_ERRORS:
+            pass
+
+
+class FBP_GGT_mask_rotate(bpy.types.GizmoGroup):
+    bl_idname = "FBP_GGT_mask_rotate"
+    bl_label = "Frame By Plane Shape Mask Rotate"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "WINDOW"
+    bl_options = {"3D", "PERSISTENT"}
+
+    @classmethod
+    def poll(cls, context):
+        try:
+            if context.mode != "OBJECT" or not context.space_data.overlay.show_overlays:
+                return False
+        except FBP_DATA_ERRORS:
+            return False
+        return any(_mask_bounds_handle(obj) for obj in _visible_handles(context))
+
+    def setup(self, context):
+        del context
+        if not self.gizmos:
+            self.gizmos.new(FBP_GT_mask_rotate.bl_idname)
+
+
 _GIZMO_CLASSES = (
     FBP_GT_gradient_stop, FBP_OT_gradient_stop_color, FBP_GGT_gradient_stops,
     FBP_GT_gradient_drag, FBP_GGT_gradient_lines,
     FBP_GT_color_plane_grip, FBP_GGT_color_plane_gradient,
     FBP_GT_bounds_drag, FBP_GGT_bounds_drag,
     FBP_GT_mask_move, FBP_GGT_mask_move,
+    FBP_GT_mask_rotate, FBP_GGT_mask_rotate,
 )
 
 
