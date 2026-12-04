@@ -22,6 +22,7 @@ TESTS = (
     "gp_round_corners_regression.py",
     "gp_shape_tools_regression.py",
     "gp_shape_gizmo_regression.py",
+    "gp_layer_clipping_regression.py",
     "live_tutorial_regression.py",
     "split_sequence_planes_regression.py",
     "transparent_frame_runtime_regression.py",
