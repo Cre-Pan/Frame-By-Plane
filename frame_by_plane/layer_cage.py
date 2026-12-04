@@ -149,7 +149,11 @@ def layer_cage_rect(rig, depsgraph=None):
     size = Vector((max(xs) - min(xs), max(ys) - min(ys)))
     if size.x <= 1.0e-6 or size.y <= 1.0e-6:
         return None
-    center = Vector(((max(xs) + min(xs)) * 0.5, (max(ys) + min(ys)) * 0.5, 0.0))
+    # The box sits on the plane, not at the layer origin's depth: after Set
+    # Layer Origin > Origin to 3D Cursor (on the camera, say) the origin can
+    # be far in front of or behind the plane.
+    depth = sum(corner.z for corner in corners) / len(corners)
+    center = Vector(((max(xs) + min(xs)) * 0.5, (max(ys) + min(ys)) * 0.5, depth))
     return center, size
 
 

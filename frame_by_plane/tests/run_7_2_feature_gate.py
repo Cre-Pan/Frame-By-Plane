@@ -49,6 +49,7 @@ TESTS = (
     "mask_stack_operation_regression.py",
     "group_rig_options_regression.py",
     "plane_group_list_regression.py",
+    "nested_group_rig_regression.py",
 )
 
 
