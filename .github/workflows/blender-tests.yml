@@ -156,6 +156,7 @@ jobs:
           set -euo pipefail
           python tools/sync_shared.py --check
           blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
           "$blender" --command extension build --source-dir better_timeline --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_timeline-*.zip
 
@@ -233,6 +234,7 @@ jobs:
           set -euo pipefail
           python tools/sync_shared.py --check
           blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
           "$blender" --command extension build --source-dir better_grease_pencil --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_grease_pencil-*.zip
 
@@ -312,6 +314,7 @@ jobs:
           set -euo pipefail
           python tools/sync_shared.py --check
           blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
           "$blender" --command extension build --source-dir better_image_editor --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_image_editor-*.zip
 
