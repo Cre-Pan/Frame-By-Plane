@@ -40,6 +40,8 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 
 - Shape, color, luminance, channel, gradient, noise and imported masks
 - Grease Pencil masks with live preview and baked output
+- One Grease Pencil mask shared by several layers, projected onto each plane; its keys shown in the Timeline
+- Imported Layer Mask lists the masks of the other layers, with preview and settings
 - Blender-native compositor groups with artist-node preservation and explicit render opt-in
 - Safe Repair snapshots and rollback-aware project health checks
 

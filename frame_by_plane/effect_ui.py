@@ -2999,11 +2999,13 @@ def _draw_gp_mask_settings(box, rig, effect_id, definition, labels, context, ins
             gp_mask_slot_contract,
             is_gp_mask_canvas,
             draw_gp_mask_settings_ui,
+            draw_mask_library_ui,
         )
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         gp_mask_slot_contract = None
         is_gp_mask_canvas = lambda _canvas: False
         draw_gp_mask_settings_ui = None
+        draw_mask_library_ui = None
     contract = gp_mask_slot_contract(effect_id) if gp_mask_slot_contract else {}
     source_prop = contract.get("source_type", "fbp_imported_mask_source_type")
     canvas_prop = contract.get("canvas", "fbp_gp_mask_canvas")
@@ -3036,6 +3038,13 @@ def _draw_gp_mask_settings(box, rig, effect_id, definition, labels, context, ins
         row = box.row(align=True)
         row.prop(rig, factor_prop, text="Factor", slider=True)
         row.prop(rig, invert_prop, text="Invert", toggle=True, icon=ui_icon("action.invert"))
+    # Imported Layer Mask also offers the masks made on the other layers:
+    # clicking one uses it here and shows its settings above.
+    if effect_id == FBP_EFFECT_IMPORTED_MASK and draw_mask_library_ui is not None:
+        try:
+            draw_mask_library_ui(box, context, rig, effect_id)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+            pass
 
 
 def _draw_layer_blend_settings(box, rig, effect_id, definition, labels, context, instance_id):
