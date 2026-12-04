@@ -19,7 +19,7 @@ Its roots are in the layered tradition of animation: Lotte Reiniger's silhouette
 * Frame List to reorder, duplicate, reverse, split and merge frames
 * Loop, Ping-Pong and One Shot playback with custom FPS, offset and first/last frame holds
 * 60+ image effects, 15+ masks and 25+ Geometry Nodes mesh effects
-* Grease Pencil Drawing Planes, Grease Pencil masks and a Magnetic Scrub Bar
+* Grease Pencil Drawing Planes and Grease Pencil masks
 * Multiplane setups with generated camera, depth distribution and parallax
 * Blender-native compositor layers, Project Doctor and Performance Dashboard
 * `Z` Pie Menu, Live Tutorial and an interface in six languages
@@ -73,6 +73,20 @@ Your own Shader or Geometry Nodes groups can be registered as **custom effects**
 ## ✏️ Grease Pencil
 
 ![Grease Pencil](docs/images/description/4-grease-pencil.jpg)
+
+---
+
+## ➕ The Better add-ons
+
+Tools that work in any Blender project, not only on Frame By Plane layers, are moving
+into separate add-ons from this repository, so each one can change without touching the
+others:
+
+* **Better Timeline** (`better_timeline/`): Scrub Bar (hold `<` in the Viewport), Link
+  Timelines, playback buttons and Apply Stepped in the Graph Editor.
+* **Better Grease Pencil** and **Better Image Editor**: coming next.
+
+Enable Better Timeline next to Frame By Plane once: it imports your Scrub Bar settings.
 
 ---
 
@@ -227,6 +241,8 @@ Bug reports should include Blender version, operating system, reproduction steps
 
 ```text
 frame_by_plane/       Blender extension source, tests, assets and bundled wheels
+better_timeline/      Better Timeline add-on (Scrub Bar, Link Timelines, playback buttons)
+shared/               Helpers shared by the Better add-ons, copied into each as _shared/
 .github/              Issue templates and validation workflow
 docs/                 Installation, features, troubleshooting and release docs
 tools/                Repository validation and platform build scripts
@@ -253,6 +269,14 @@ python frame_by_plane/tests/run_blender_lts.py \
 ```
 
 Windows users can run `tools/build_release.ps1`; macOS and Linux users can run `tools/build_release.sh`.
+
+A Better add-on is one ZIP for every platform (no wheels). After editing `shared/`, copy it
+into the add-ons first:
+
+```bash
+python tools/sync_shared.py
+blender --command extension build --source-dir ./better_timeline --output-dir ./dist
+```
 
 ## Contributing and license
 

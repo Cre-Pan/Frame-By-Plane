@@ -4,6 +4,15 @@ All notable public changes to Frame By Plane are documented here.
 
 ## [9.1.0] - Unreleased
 
+### Better Timeline (new add-on)
+
+- **Scrub Bar, Link Timelines and the playback buttons moved to a separate add-on, Better Timeline** (`better_timeline/` in this repository), together with **Apply Stepped** for the Graph Editor. Frame By Plane no longer registers them; a note in Preferences > Timing and Playback says where they went. With both add-ons enabled, Better Timeline copies the Scrub Bar and playback button settings once; Scrub Bar bookmarks saved in `.blend` files keep working.
+- Better Timeline has its own operators (`btl.*`), shortcuts (hold `<`), preferences and Italian, Spanish, French, German, Japanese and Simplified Chinese translations, and is one ZIP for every platform.
+- Undo/Redo still keeps the frame chosen with the Scrub Bar: Better Timeline now does it with its own handlers.
+- Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
+- The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
+- New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+
 ### Release
 
 - Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.

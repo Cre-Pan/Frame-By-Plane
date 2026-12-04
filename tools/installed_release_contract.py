@@ -29,7 +29,6 @@ def _group_socket_names(group, in_out):
 
 def main():
     constants = importlib.import_module(f"{BASE}.constants")
-    scrub = importlib.import_module(f"{BASE}.grease_pencil_scrub")
     geometry = importlib.import_module(f"{BASE}.geometry_nodes")
     builtin = importlib.import_module(f"{BASE}.builtin_effects")
     registry = importlib.import_module(f"{BASE}.effects_registry")
@@ -41,25 +40,6 @@ def main():
     assert constants.FBP_VERSION_STRING == "9.1.0"
     assert hasattr(bpy.ops.fbp, "import_folder_multiplane")
     assert hasattr(bpy.ops.fbp, "create_color_plane_from_hex")
-
-    items = {
-        identifier: {
-            "label": label,
-            "description": description,
-            "icon": icon,
-            "index": index,
-        }
-        for identifier, label, description, icon, index in scrub._BOOKMARK_COLOR_ITEMS
-    }
-    assert items["NONE"]["label"] == "None"
-    assert items["NONE"]["icon"] == "SNAP_FACE"
-    assert items["GREY"]["icon"] == "STRIP_COLOR_09"
-    assert "WHITE" not in items
-    assert "BLUE" not in items
-    assert items["CYAN"]["label"] == "Cyan"
-    assert scrub._bookmark_color_tag("WHITE") == "NONE"
-    assert scrub._bookmark_color_tag("BLUE") == "CYAN"
-    assert scrub._bookmark_color_tag("CYAN") == "CYAN"
 
     scene = bpy.context.scene
     gp_dual_color_contract = bool(
@@ -83,19 +63,13 @@ def main():
         and not getattr(ui.FBP_PT_ImagePlaneData, "bl_parent_id", "")
     )
     assert image_properties_contract
-    marker = scene.timeline_markers.new("\u2726 - Legacy Blue", frame=24)
-    marker.select = True
-    scene["_fbp_scrub_bookmarks_v1"] = json.dumps([
-        {
-            "uid": "legacy-blue-installed-contract",
-            "label": "Legacy Blue",
-            "color_tag": "BLUE",
-            "marker_name": marker.name,
-            "frame": marker.frame,
-        }
-    ])
-    record = scrub.scrub_bookmark_records(scene)[0]
-    assert record["color_tag"] == "CYAN", record
+    # Scrub Bar, Link Timelines and the playback buttons moved to Better Timeline.
+    timeline_moved_contract = bool(
+        not hasattr(bpy.types, "FBP_OT_GreasePencilFrameScrub")
+        and not hasattr(bpy.types.WindowManager, "fbp_link_timelines")
+        and not hasattr(bpy.types, "FBP_OT_SetRangeToCurrentFrame")
+    )
+    assert timeline_moved_contract
 
     felt_definition = registry.FBP_EFFECT_REGISTRY["FELT_FUZZ"]
     felt_group = geometry._fbp_load_effect_group("FELT_FUZZ")
@@ -193,11 +167,7 @@ def main():
     payload = {
         "blender": bpy.app.version_string,
         "addon_version": constants.FBP_VERSION_STRING,
-        "bookmark_palette_migrated": bool(
-            record["color_tag"] == "CYAN"
-            and scrub._bookmark_color_tag("WHITE") == "NONE"
-        ),
-        "palette": items,
+        "timeline_moved_contract": timeline_moved_contract,
         "folder_clipboard_operator": hasattr(bpy.ops.fbp, "import_folder_multiplane"),
         "hex_color_operator": hasattr(bpy.ops.fbp, "create_color_plane_from_hex"),
         "felt_fuzz_contract": felt_contract,

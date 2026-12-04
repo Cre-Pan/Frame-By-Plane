@@ -15,10 +15,6 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 
 - Loop, Ping-Pong and One Shot playback
 - Frame offsets, holds and sequence controls
-- Viewport Scrub Bar with bookmarks and Preview Range: hold < to scrub, exact on the bar and faster further away, then glide back to the start frame on release
-- Compact Timeline playback controls with configurable endpoint, keyframe and delta jumps
-- Synchronized time controls across Timeline, Dope Sheet, Graph Editor, NLA and Sequencer
-- Bidirectional Scene Strip frame synchronization while keeping the editor's current Scene
 - Grease Pencil timing (Plane → GP, GP → Plane, Offset, Auto Sync) and onion skin tools
 - Independent Grease Pencil Stroke and Fill colors in Draw, Vertex Paint and Edit modes
 - Stroke, Fill and Both drawing targets, mixed-selection swatches, X swap and Stroke-only Shift+X sampling
@@ -27,6 +23,15 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 - Grease Pencil Round Corners: Ctrl+B in Edit Mode rounds the selected points (Squircle or Round, Width, Corner Points; 0 points = bevel cut), with Bezier segments split exactly
 - Grease Pencil Quick Shape: rest the pen at the end of a line, arc, ellipse, rectangle, polyline or polygon to get a clean shape with only its own points; mouse wheel for the point count, Shift for precision, Ctrl to snap, Points, Curve Type and Corner Type (Squircle/Round) in Adjust Last Operation, on/off button in the 3D Viewport header
 - Camera-facing layers, projectors and 2.5D depth controls
+
+## Moved to Better Timeline
+
+The Scrub Bar, Link Timelines and the playback buttons are now a separate add-on,
+**Better Timeline** (folder `better_timeline/` in this repository): hold < to scrub in the
+Viewport with bookmarks and Preview Range, linked Timeline, Dope Sheet, Graph Editor, NLA
+and Sequencer, Scene Strip frame sync, configurable playback buttons and Apply Stepped in
+the Graph Editor. With both add-ons enabled, Better Timeline imports your Scrub Bar settings
+from Frame By Plane once.
 
 ## Layer and effect workflow
 

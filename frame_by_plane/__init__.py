@@ -25,23 +25,22 @@ _MODULE_NAMES = (
     "safe_tasks", "transactions", "generation_transaction", "project_schema", "fbp_dirty", "lifecycle", "effect_schema", "effect_instances", "object_masks",
     # Register Object properties before the Effects UI/handler. On unregister
     # the reverse order removes the frame handler before deleting its RNA props.
-    "camera_output", "properties", "i18n", "layer_tree_snapshot", "shortcut_runtime", "motion_runtime", "grease_pencil_scrub", "grease_pencil_bridge", "gp_vertex_colors", "gp_quick_shape", "gp_round_corners", "gp_shape_tools", "gp_shape_gizmo", "layer_sets", "grease_pencil_workflow", "feedback", "custom_effects", "effects_registry", "geometry_nodes", "mask_stack", "effect_stack_presets", "effect_controls", "effect_shells", "handle_overlay", "layer_cage", "pose_handles", "materials", "layers", "layer_filters", "visibility_snapshots", "compositor", "compositor_sets", "projector", "tutorial_motion", "live_tutorial", "solo_overlay", "scene_sync", "persistence",
+    "camera_output", "properties", "i18n", "layer_tree_snapshot", "shortcut_runtime", "motion_runtime", "grease_pencil_bridge", "gp_vertex_colors", "gp_quick_shape", "gp_round_corners", "gp_shape_tools", "gp_shape_gizmo", "layer_sets", "grease_pencil_workflow", "feedback", "custom_effects", "effects_registry", "geometry_nodes", "mask_stack", "effect_stack_presets", "effect_controls", "effect_shells", "handle_overlay", "layer_cage", "pose_handles", "materials", "layers", "layer_filters", "visibility_snapshots", "compositor", "compositor_sets", "projector", "tutorial_motion", "live_tutorial", "solo_overlay", "scene_sync", "persistence",
     "native_backend", "builder", "procreate_import", "layered_import", "importer", "core", "drawing_plane", "handlers", "rig_alpha_follow",
     "operator_common", "operator_layers", "operator_import",
     "operator_sequence", "operator_render", "render_finish_sound", "operator_procedural", "effect_bake",
-    "performance_dashboard", "playback_cache", "playback_buttons", "project_health", "actionable_issues", "operator_project", "operators", "layer_origin", "plane_groups", "group_controller", "ui_icons", "ui_layout", "ui", "row_hover_preview", "compositor_layer_node", "viewport_pie", "tooltips", "native_modifiers", "native_effect_panel", "layer_transform_panel", "solid_mask_view", "timeline_link",
-)
+    "performance_dashboard", "playback_cache", "project_health", "actionable_issues", "operator_project", "operators", "layer_origin", "plane_groups", "group_controller", "ui_icons", "ui_layout", "ui", "row_hover_preview", "compositor_layer_node", "viewport_pie", "tooltips", "native_modifiers", "native_effect_panel", "layer_transform_panel", "solid_mask_view", )
 if _IS_BACKGROUND:
     # Purely interactive modules are neither imported nor registered in a
     # background process. The dedicated FBP render child goes further and omits
     # authoring and import modules; operator_render registers only
     # its lightweight render-state validator in that process.
-    _BACKGROUND_SKIP_MODULES = {"feedback", "gp_quick_shape", "tutorial_motion", "live_tutorial", "solo_overlay", "handle_overlay", "layer_cage", "pose_handles", "grease_pencil_scrub", "ui", "row_hover_preview", "viewport_pie", "tooltips", "native_effect_panel", "layer_transform_panel", "render_finish_sound", "timeline_link"}
+    _BACKGROUND_SKIP_MODULES = {"feedback", "gp_quick_shape", "tutorial_motion", "live_tutorial", "solo_overlay", "handle_overlay", "layer_cage", "pose_handles", "ui", "row_hover_preview", "viewport_pie", "tooltips", "native_effect_panel", "layer_transform_panel", "render_finish_sound"}
     if _IS_FBP_RENDER_CHILD:
         _BACKGROUND_SKIP_MODULES.update({
             "procreate_import", "layered_import", "importer",
             "operator_layers", "operator_import", "operator_sequence",
-            "operator_procedural", "performance_dashboard", "playback_cache", "playback_buttons", "project_health", "actionable_issues", "operator_project", "compositor_layer_node",
+            "operator_procedural", "performance_dashboard", "playback_cache", "project_health", "actionable_issues", "operator_project", "compositor_layer_node",
             "operators", "layer_origin",
         })
     _MODULE_NAMES = tuple(name for name in _MODULE_NAMES if name not in _BACKGROUND_SKIP_MODULES)
@@ -141,7 +140,6 @@ def _quiesce_deferred_runtime():
         ("runtime scheduler", globals().get("runtime_scheduler"), "quiesce_scheduler"),
         ("safe tasks", globals().get("safe_tasks"), "bump_task_epoch"),
         ("managed timers", globals().get("managed_timers"), "fbp_bump_timer_epoch"),
-        ("Scrub Bar modal", globals().get("grease_pencil_scrub"), "quiesce_scrub_runtime"),
         ("Live Tutorial modal", globals().get("live_tutorial"), "quiesce_live_tutorial"),
         ("feedback popup", globals().get("feedback"), "quiesce_feedback_runtime"),
         ("generation modal", globals().get("operator_common"), "quiesce_generation_runtime"),

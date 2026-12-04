@@ -1667,333 +1667,6 @@ def test_undo_redo(_module):
     }
 
 
-def test_scrub_bar_regressions(_module):
-    scrub = importlib.import_module(f"{PACKAGE}.grease_pencil_scrub")
-    bridge = importlib.import_module(f"{PACKAGE}.grease_pencil_bridge")
-    icons = importlib.import_module(f"{PACKAGE}.ui_icons")
-
-    vertical = scrub.scrub_overlay_layout(
-        900,
-        600,
-        position="LEFT",
-        ui_scale=1.0,
-        length_ratio=0.5,
-        edge_offset=180.0,
-    )
-    base_x = float(vertical["x"])
-    assert scrub.magnetic_scrub_axis_offset(
-        base_x + 150.0,
-        300.0,
-        vertical,
-        capture_px=96.0,
-    ) == 0.0
-    assert math.isclose(
-        scrub.magnetic_scrub_axis_offset(
-            base_x + 24.0,
-            300.0,
-            vertical,
-            capture_px=96.0,
-        ),
-        24.0,
-        abs_tol=1.0e-6,
-    )
-    outer = scrub.magnetic_scrub_axis_offset(
-        base_x + 72.0,
-        300.0,
-        vertical,
-        capture_px=96.0,
-    )
-    assert 0.0 < outer < 72.0
-    assert scrub.magnetic_scrub_axis_offset(
-        base_x + 24.0,
-        800.0,
-        vertical,
-        capture_px=96.0,
-    ) == 0.0
-
-    assert not scrub.scrub_magnet_should_release(
-        "TIMER",
-        event_in_window=False,
-        cursor_in_owned_window=True,
-    )
-    assert scrub.scrub_magnet_should_release(
-        "TIMER",
-        event_in_window=True,
-        cursor_in_owned_window=False,
-    )
-    assert scrub.scrub_magnet_should_release(
-        "MOUSEMOVE",
-        event_in_window=False,
-        cursor_in_owned_window=True,
-    )
-
-    horizontal = scrub.scrub_overlay_layout(
-        900,
-        600,
-        position="BOTTOM",
-        ui_scale=1.0,
-        length_ratio=0.5,
-        edge_offset=120.0,
-    )
-    direct = scrub.direct_scrub_mapping_factor(
-        (horizontal["x0"] + horizontal["x1"]) * 0.5,
-        horizontal["y"],
-        horizontal,
-        capture_px=96.0,
-        inner_px=12.0,
-        strength=1.0,
-    )
-    transition = scrub.direct_scrub_mapping_factor(
-        (horizontal["x0"] + horizontal["x1"]) * 0.5,
-        horizontal["y"] + 48.0,
-        horizontal,
-        capture_px=96.0,
-        inner_px=12.0,
-        strength=1.0,
-    )
-    relative = scrub.direct_scrub_mapping_factor(
-        (horizontal["x0"] + horizontal["x1"]) * 0.5,
-        horizontal["y"] + 120.0,
-        horizontal,
-        capture_px=96.0,
-        inner_px=12.0,
-        strength=1.0,
-    )
-    assert direct == 1.0
-    assert 0.0 < transition < 1.0
-    assert relative == 0.0
-
-    class RangeScene:
-        frame_start = 1
-        frame_end = 250
-        use_preview_range = False
-
-    for center, count, expected in (
-        (50, 50, (25, 74)),
-        (1, 50, (1, 50)),
-        (250, 50, (201, 250)),
-    ):
-        display = scrub.scrub_display_range(RangeScene(), center, count)
-        assert display == expected, (center, count, display)
-        assert display[1] - display[0] + 1 == count
-
-    # Relative scrubbing is exact at the magnet range and speeds up with the
-    # pointer's distance from the bar, reaching the far speed after the ramp.
-    assert scrub.scrub_distance_gain(40.0, 96.0, 320.0, 2.0) == 1.0
-    halfway = scrub.scrub_distance_gain(96.0 + 160.0, 96.0, 320.0, 2.0)
-    assert 1.0 < halfway < 2.0, halfway
-    assert math.isclose(scrub.scrub_distance_gain(2000.0, 96.0, 320.0, 2.0), 2.0)
-    assert scrub.scrub_distance_gain(97.0, 96.0, 0.0, 3.0) == 3.0
-
-    # Releasing < glides back with ease-in-out and lands exactly on the start.
-    # Scrubbing writes the frame like the Timeline when Audio Scrubbing is on.
-    audio_scene = bpy.context.scene
-    audio_previous = (bool(audio_scene.use_audio_scrub), int(audio_scene.frame_current))
-    for audio_on, frame in ((True, 7), (False, 9)):
-        audio_scene.use_audio_scrub = audio_on
-        scrub.scrub_scene_frame(audio_scene, frame)
-        assert audio_scene.frame_current == frame
-    # Without Allow Negative Frames the playhead stops at 0, like Blender's own scrubbing.
-    edit_prefs = bpy.context.preferences.edit
-    negative_previous = bool(edit_prefs.use_negative_frames)
-    try:
-        edit_prefs.use_negative_frames = False
-        scrub.scrub_scene_frame(audio_scene, -5)
-        assert audio_scene.frame_current == 0, audio_scene.frame_current
-        edit_prefs.use_negative_frames = True
-        scrub.scrub_scene_frame(audio_scene, -5)
-        assert audio_scene.frame_current == -5, audio_scene.frame_current
-    finally:
-        edit_prefs.use_negative_frames = negative_previous
-    audio_scene.use_audio_scrub, audio_scene.frame_current = audio_previous
-    assert scrub.FBP_OT_TimelineHoldScrub in scrub._classes
-
-    # While drawing, the bar shows only the active layer's keys.
-    layered_data = bpy.data.grease_pencils.new("FBP Scrub Layers")
-    layered = bpy.data.objects.new("FBP Scrub Layers", layered_data)
-    bpy.context.scene.collection.objects.link(layered)
-    previous_active = bpy.context.view_layer.objects.active
-    bpy.context.view_layer.objects.active = layered
-    back = layered_data.layers.new("Back")
-    back.frames.new(3)
-    front = layered_data.layers.new("Front", set_active=True)
-    front.frames.new(8)
-    try:
-        assert [record[0] for record in scrub.grease_pencil_keyframe_records(layered)] == [3, 8]
-        bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
-        assert [record[0] for record in scrub.grease_pencil_keyframe_records(layered)] == [8]
-        assert [frame.frame_number for _layer, frame in scrub.grease_pencil_editable_frames(layered)] == [8]
-        bpy.ops.object.mode_set(mode="OBJECT")
-    finally:
-        bpy.context.view_layer.objects.active = previous_active
-        bpy.data.objects.remove(layered)
-        bpy.data.grease_pencils.remove(layered_data)
-    assert {"DOPESHEET_EDITOR", "GRAPH_EDITOR", "NLA_EDITOR", "SEQUENCE_EDITOR"} <= scrub._TIMELINE_SCRUB_AREAS
-    assert scrub.scrub_return_frame(30, 10, 0.0, 0.35) == (30, False)
-    middle, finished = scrub.scrub_return_frame(30, 10, 0.175, 0.35)
-    assert middle == 20 and not finished, middle
-    early, _finished = scrub.scrub_return_frame(30, 10, 0.05, 0.35)
-    assert early > 28, early  # eases in: slow start
-    assert scrub.scrub_return_frame(30, 10, 0.5, 0.35) == (10, True)
-
-    # With a bounce the playhead passes the start frame, then settles on it.
-    assert scrub.scrub_return_overshoot(30, 29, 0.1) == 0.0
-    assert math.isclose(scrub.scrub_return_overshoot(30, 10, 0.1), 2.0 / 20.0)
-    assert math.isclose(scrub.scrub_return_overshoot(14, 10, 0.1), 1.0 / 4.0)
-    assert math.isclose(scrub.scrub_return_overshoot(110, 10, 0.5), 3.0 / 100.0)
-    frames = [
-        scrub.scrub_return_frame(30, 10, step * 0.01, 0.45, 0.1)[0]
-        for step in range(46)
-    ]
-    assert min(frames) == 8, frames
-    assert frames[-1] == 10, frames
-    assert frames.index(8) < len(frames) - 1
-    assert scrub.scrub_return_frame(30, 10, 0.5, 0.45, 0.1) == (10, True)
-    assert math.isclose(scrub.scrub_return_curve(0.0, 0.1), 0.0)
-    assert math.isclose(scrub.scrub_return_curve(1.0, 0.1), 1.0)
-    assert math.isclose(scrub.scrub_return_curve(scrub._RETURN_BOUNCE_PEAK, 0.1), 1.1)
-
-    # A tap no longer pins the bar unless the preference asks for it.
-    assert scrub.scrub_release_action(0.05, False, False, tap_toggles=False) == "FINISH_MOMENTARY"
-    assert scrub.scrub_release_action(0.05, False, True, tap_toggles=False) == "KEEP_PERSISTENT"
-    assert scrub.scrub_release_action(0.05, False, False, tap_toggles=True) == "ENABLE_PERSISTENT"
-
-    # Leaving the exact direct zone must be distinguishable from the outer
-    # transition so the modal operator can re-anchor at the exit position.
-    assert scrub.direct_scrub_mapping_factor(
-        (horizontal["x0"] + horizontal["x1"]) * 0.5,
-        horizontal["y"],
-        horizontal,
-        capture_px=96.0,
-        inner_px=12.0,
-        strength=1.0,
-    ) == 1.0
-    assert scrub._bookmark_native_name("Shot A") == "✦ - Shot A"
-    assert scrub._bookmark_label_from_name("✦ - Shot A") == "Shot A"
-    assert len(scrub._BOOKMARK_COLOR_ITEMS) == 9
-    assert {
-        identifier: icon
-        for identifier, _label, _description, icon, _index in scrub._BOOKMARK_COLOR_ITEMS
-    } == {
-        "NONE": "SNAP_FACE",
-        "GREY": "STRIP_COLOR_09",
-        "RED": "STRIP_COLOR_01",
-        "ORANGE": "STRIP_COLOR_02",
-        "YELLOW": "STRIP_COLOR_03",
-        "GREEN": "STRIP_COLOR_04",
-        "CYAN": "STRIP_COLOR_05",
-        "PURPLE": "STRIP_COLOR_06",
-        "MAGENTA": "STRIP_COLOR_07",
-    }
-    assert scrub._bookmark_color_tag("WHITE") == "NONE"
-    assert scrub._bookmark_color_tag("BLUE") == "CYAN"
-    assert scrub._bookmark_color_tag("CYAN") == "CYAN"
-    assert scrub._bookmark_color_tag("unknown") == "NONE"
-    assert scrub._bookmark_color("BLUE") == scrub._BOOKMARK_COLORS["CYAN"]
-    assert scrub._bookmark_color("CYAN") == scrub._BOOKMARK_COLORS["CYAN"]
-    adaptive_none = scrub._bookmark_color(
-        "NONE",
-        none_color=(0.12, 0.34, 0.56, 1.0),
-    )
-    assert adaptive_none == (0.12, 0.34, 0.56, 0.88), adaptive_none
-    class FakeScrubInk:
-        pass
-
-    original_background_color = scrub.viewport_background_color
-    try:
-        scrub.viewport_background_color = lambda _context: (0.90, 0.80, 0.70)
-        fake_scrub_ink = FakeScrubInk()
-        scrub._apply_inverted_scrub_ink(fake_scrub_ink, bpy.context)
-        assert fake_scrub_ink._bookmark_none_color[:3] == (0.035, 0.035, 0.035)
-        scrub.viewport_background_color = lambda _context: (0.10, 0.12, 0.15)
-        scrub._apply_inverted_scrub_ink(fake_scrub_ink, bpy.context)
-        assert fake_scrub_ink._bookmark_none_color[:3] == (0.97, 0.97, 0.97)
-    finally:
-        scrub.viewport_background_color = original_background_color
-
-    class FakeKeyframe:
-        def __init__(self, keyframe_type):
-            self.keyframe_type = keyframe_type
-
-    assert scrub.selected_keyframe_type_icon(()) == "KEYFRAME"
-    assert scrub.selected_keyframe_type_icon(((None, FakeKeyframe("EXTREME")),)) == "KEYTYPE_EXTREME_VEC"
-    assert scrub.selected_keyframe_type_icon((
-        (None, FakeKeyframe("EXTREME")),
-        (None, FakeKeyframe("BREAKDOWN")),
-    )) == "KEYFRAME"
-
-    # Blender 5.3 no longer extends VIEW3D_HT_header before add-ons do, so
-    # make sure the dynamic draw wrapper exists before taking the reference.
-    bpy.types.VIEW3D_HT_header._dyn_ui_initialize()
-    native_header_draw = bpy.types.VIEW3D_HT_header.draw
-    assert not bool(getattr(native_header_draw, "_fbp_scrub_header_patch", False))
-    from bl_ui import space_view3d as native_view3d
-
-    native_gp_layer_draw = getattr(
-        native_view3d.draw_topbar_grease_pencil_layer_panel,
-        "_fbp_original_draw",
-        native_view3d.draw_topbar_grease_pencil_layer_panel,
-    )
-    scrub._unregister_header()
-    assert bpy.types.VIEW3D_HT_header.draw is native_header_draw
-    assert native_view3d.draw_topbar_grease_pencil_layer_panel is native_gp_layer_draw
-    scrub._register_header()
-    assert bpy.types.VIEW3D_HT_header.draw is native_header_draw
-    assert native_view3d.draw_topbar_grease_pencil_layer_panel is native_gp_layer_draw
-    assert sum(bool(getattr(callback, "_fbp_scrub_center_patch", False))
-               for callback in native_header_draw._draw_funcs) == 1
-
-    # The root spacer, rather than mode-specific controls, defines the start
-    # of the centered lane. Insert exactly once and preserve both spacers.
-    events = []
-
-    class HeaderLayout:
-        def separator_spacer(self):
-            events.append("spacer")
-
-    original_control = scrub._draw_scrub_header_control
-    try:
-        scrub._draw_scrub_header_control = lambda _layout, _context: events.append("scrub")
-        layout = scrub._ScrubCenterLayoutProxy(HeaderLayout(), bpy.context)
-        layout.separator_spacer()
-        events.append("native_center_controls")
-        layout.separator_spacer()
-        assert events == ["spacer", "scrub", "native_center_controls", "spacer"]
-    finally:
-        scrub._draw_scrub_header_control = original_control
-
-    keys = (10, 20, 30, 40, 60, 70)
-    assert scrub._onion_endpoint_frame(50, 2, "BEFORE", "RELATIVE", keys) == 30
-    assert scrub._onion_endpoint_frame(50, 2, "AFTER", "RELATIVE", keys) == 70
-    assert scrub._onion_amount_from_frame(50, 25, "BEFORE", "RELATIVE", keys) == 2
-    assert scrub._onion_amount_from_frame(50, 65, "AFTER", "RELATIVE", keys) == 1
-
-    value = 0.0
-    for _index in range(40):
-        value = scrub.smooth_scrub_magnet_offset(
-            value,
-            24.0,
-            0.22,
-            0.04,
-        )
-    assert math.isclose(value, 24.0, abs_tol=0.05), value
-
-    class SceneZero:
-        frame_current = 0
-
-    assert bridge._scene_current_frame_number(SceneZero(), 1) == 0
-    assert icons._FBP_CUSTOM_ICON_UI_KEYS.get("settings.scrub_slider") == "floating_timeline"
-    icon_path = SOURCE / "assets" / "icons" / "icon_FLOATINGTIMELINE_paste.png"
-    assert icon_path.is_file(), icon_path
-    return {
-        "magnet_outer_offset": outer,
-        "direct_scrub_factor": direct,
-        "range_50": scrub.scrub_display_range(RangeScene(), 50, 50),
-        "frame_zero": bridge._scene_current_frame_number(SceneZero(), 1),
-        "preferences_icon": icon_path.name,
-    }
-
-
 def test_gp_support(_module):
     """Removed Grease Pencil tools must stay unregistered."""
     bridge = importlib.import_module(f"{PACKAGE}.grease_pencil_bridge")
@@ -4081,14 +3754,7 @@ def test_audited_operator_tooltips(_module):
         "fbp.uilist_column_drag", "fbp.uilist_columns_reset",
         "fbp.uilist_label_alignment", "fbp.move_layer_filter_preset",
         "fbp.safe_gp_mask_shrink_fatten",
-        "fbp.copy_grease_pencil_scrub_keyframes",
-        "fbp.paste_grease_pencil_scrub_keyframes",
-        "fbp.duplicate_grease_pencil_scrub_keyframes",
-        "fbp.delete_grease_pencil_scrub_keyframes",
-        "fbp.select_all_grease_pencil_scrub_keyframes",
-        "fbp.mirror_grease_pencil_scrub_keyframes",
-        "fbp.set_grease_pencil_scrub_keyframe_type",
-        "fbp.set_grease_pencil_scrub_position", "fbp.set_quick_mask_slot",
+        "fbp.set_quick_mask_slot",
         "fbp.reset_quick_mask_slots", "fbp.quick_mask_library_popup",
         "fbp.quick_effect_library_popup", "fbp.gradient_controller",
         "fbp.apply_layer_set", "fbp.motion_select_row",
@@ -4102,7 +3768,7 @@ def test_audited_operator_tooltips(_module):
         "fbp.compositor_effect_select_row", "fbp.compositor_sync",
         "fbp.move_effect_stack_preset", "fbp.gradient_light_controller",
     )
-    assert len(audited) == 40 and len(set(audited)) == 40, audited
+    assert len(audited) == 32 and len(set(audited)) == 32, audited
     missing = [item for item in audited if not tooltips.EXACT_TOOLTIPS.get(item)]
     assert not missing, missing
     # Tooltips stay short: one or two plain sentences on a single line.
@@ -5731,104 +5397,6 @@ def test_frame_path_lookup_contract(_module):
                     pass
 
 
-def test_playback_buttons_contract(_module):
-    """Show Buttons switches hide transport buttons in Blender's own header."""
-    import importlib as _importlib
-    from types import SimpleNamespace
-
-    buttons = importlib.import_module(f"{PACKAGE}.playback_buttons")
-    properties = importlib.import_module(f"{PACKAGE}.properties")
-    rna = properties.FBP_AddonPreferences.bl_rna.properties
-    names = [prop for prop, _idname in buttons.FBP_PLAYBACK_BUTTON_PREFS]
-    assert [rna[name].default for name in names] == [True, False, False]
-    assert rna["playback_show_play_reverse"].default is True
-    # Direct-source registration has no enabled extension entry in Preferences.
-    prefs = SimpleNamespace(playback_show_play_reverse=True, **{name: False for name in names})
-    original_get_prefs = buttons.fbp_get_addon_preferences
-    buttons.fbp_get_addon_preferences = lambda _context=None: prefs
-    for module_name in ("space_time", "space_dopesheet", "space_graph", "space_nla", "space_sequencer"):
-        module = _importlib.import_module(f"bl_ui.{module_name}")
-        assert getattr(module.playback_controls, "_fbp_original", None) is not None, module_name
-    panel = next(
-        getattr(bpy.types, name) for name in ("TIME_PT_playback_options", "TIME_PT_jump")
-        if getattr(bpy.types, name, None) is not None
-    )
-    assert buttons.fbp_draw_playback_button_options in getattr(panel.draw, "_draw_funcs", ()), panel
-
-    class Recorder:
-        def __init__(self, calls):
-            self.calls = calls
-        def __getattr__(self, _name):
-            return lambda *args, **kwargs: None
-        def __setattr__(self, name, value):
-            object.__setattr__(self, name, value)
-        def row(self, **_kwargs):
-            return Recorder(self.calls)
-        column = row
-        def operator(self, identifier, **kwargs):
-            self.calls.append((identifier, kwargs.get("icon", "")))
-            return SimpleNamespace()
-
-    scene = bpy.context.scene
-    context = SimpleNamespace(
-        space_data=SimpleNamespace(type="DOPESHEET_EDITOR", mode="TIMELINE", view_type="SEQUENCER"),
-        scene=scene,
-        sequencer_scene=scene,
-        screen=SimpleNamespace(is_animation_playing=False),
-        workspace=bpy.context.workspace,
-        preferences=bpy.context.preferences,
-    )
-    space_time = _importlib.import_module("bl_ui.space_time")
-    try:
-        for name in names:
-            setattr(prefs, name, False)
-        prefs.playback_show_play_reverse = True
-        calls = []
-        space_time.playback_controls(Recorder(calls), context)
-        idnames = {idname for idname, _icon in calls}
-        assert not idnames & {"screen.frame_jump", "screen.keyframe_jump", "screen.time_jump"}, calls
-        assert ("screen.animation_play", "PLAY") in calls and ("screen.animation_play", "PLAY_REVERSE") in calls, calls
-
-        for name in names:
-            setattr(prefs, name, True)
-        prefs.playback_show_play_reverse = False
-        calls = []
-        space_time.playback_controls(Recorder(calls), context)
-        idnames = {idname for idname, _icon in calls}
-        assert {"screen.frame_jump", "screen.keyframe_jump", "screen.time_jump"} <= idnames, calls
-        assert ("screen.animation_play", "PLAY_REVERSE") not in calls, calls
-        picks = [call for call in calls if call[0] == "fbp.set_range_to_current_frame"]
-        assert picks == [("fbp.set_range_to_current_frame", "PASTEDOWN")] * 2, calls
-    finally:
-        buttons.fbp_get_addon_preferences = original_get_prefs
-
-    saved = (scene.frame_current, scene.frame_start, scene.frame_end, scene.use_preview_range,
-             scene.frame_preview_start, scene.frame_preview_end)
-    try:
-        scene.use_preview_range = False
-        scene.frame_start, scene.frame_end = 1, 100
-        scene.frame_set(40)
-        assert bpy.ops.fbp.set_range_to_current_frame(end=False) == {"FINISHED"}
-        assert (scene.frame_start, scene.frame_end) == (40, 100)
-        scene.frame_set(60)
-        assert bpy.ops.fbp.set_range_to_current_frame(end=True) == {"FINISHED"}
-        assert (scene.frame_start, scene.frame_end) == (40, 60)
-        scene.frame_set(20)
-        assert bpy.ops.fbp.set_range_to_current_frame(end=True) == {"FINISHED"}
-        assert (scene.frame_start, scene.frame_end) == (20, 20)
-        scene.use_preview_range = True
-        scene.frame_preview_start, scene.frame_preview_end = 1, 50
-        scene.frame_set(30)
-        assert bpy.ops.fbp.set_range_to_current_frame(end=False) == {"FINISHED"}
-        assert (scene.frame_preview_start, scene.frame_preview_end) == (30, 50)
-        assert (scene.frame_start, scene.frame_end) == (20, 20)
-    finally:
-        scene.frame_start, scene.frame_end = saved[1], saved[2]
-        scene.use_preview_range = saved[3]
-        scene.frame_preview_start, scene.frame_preview_end = saved[4], saved[5]
-        scene.frame_set(saved[0])
-
-
 def test_playback_cache_contract(_module):
     """The Playback popover's cache check counts the frames a sequence shows.
 
@@ -7192,8 +6760,8 @@ def test_icon_rebuild_skips_thumbnail_cache(_module):
     icons = importlib.import_module(f"{PACKAGE}.ui_icons")
     import bpy.utils.previews
 
-    path = icons._fbp_existing_icon_path("floating_timeline")
-    assert path, "Scrub Bar icon file is missing"
+    path = icons._fbp_existing_icon_path("gp_arrange_top")
+    assert path, "Arrange icon file is missing"
     pcoll = bpy.utils.previews.new()
     try:
         broken = pcoll.load("broken", path + ".missing.png", "IMAGE")
@@ -7345,38 +6913,6 @@ def test_interactive_generation_lock_windows(_module):
     }
 
 
-def test_interactive_scrub_header_contract(_module):
-    """Keep the native header draw intact while using its centered lane."""
-    if bpy.app.background:
-        raise SkipTest("Interactive UI required")
-    header = bpy.types.VIEW3D_HT_header
-    assert not bool(getattr(header.draw, "_fbp_scrub_header_patch", False))
-    callbacks = [callback for callback in header.draw._draw_funcs
-                 if bool(getattr(callback, "_fbp_scrub_center_patch", False))]
-    assert len(callbacks) == 1
-    assert callable(callbacks[0]._fbp_original_draw)
-    viewports = []
-    for window in tuple(bpy.context.window_manager.windows):
-        screen = getattr(window, "screen", None)
-        for area in tuple(getattr(screen, "areas", ()) or ()):
-            if area.type != "VIEW_3D":
-                continue
-            headers = [
-                (int(region.width), int(region.height))
-                for region in area.regions
-                if region.type == "HEADER"
-            ]
-            assert headers, "View3D has no header region"
-            assert all(width > 0 and height >= 20 for width, height in headers), headers
-            viewports.append(headers)
-    assert viewports, "Interactive test has no View3D area"
-    return {
-        "native_draw_preserved": True,
-        "centered_first_spacer_hook": True,
-        "viewports": len(viewports),
-    }
-
-
 def test_interactive_reload_and_splash(module):
     if bpy.app.background:
         raise SkipTest("Interactive UI required")
@@ -7435,7 +6971,6 @@ def test_interactive_reload_and_splash(module):
     assert feedback._try_show_whats_new_prompt() == feedback.FBP_AUTO_PROMPT_PREFERENCES_POLL_SECONDS
     module.unregister()
     module.register()
-    test_interactive_scrub_header_contract(module)
     feedback = importlib.import_module(f"{PACKAGE}.feedback")
     safe_tasks = importlib.import_module(f"{PACKAGE}.safe_tasks")
     scheduled = feedback.fbp_schedule_whats_new_prompt(delay=0.05)
@@ -7543,7 +7078,6 @@ def run_background():
             ("scheduler_rna_capture_guard", test_scheduler_rna_capture),
             ("collections_and_layer_tree", test_collections),
             ("undo_redo", test_undo_redo),
-            ("scrub_bar_regressions", test_scrub_bar_regressions),
             ("gp_effect_support", test_gp_support),
             ("gp_runtime_cache_cleanup", test_gp_runtime_cache_cleanup),
             ("felt_fuzz_canonical_contract", test_felt_fuzz_canonical_contract),
@@ -7598,7 +7132,6 @@ def run_background():
             ("blur_samples_skip_disabled_taps", test_blur_samples_skip_disabled_taps),
             ("ui_draw_pass_contract", test_ui_draw_pass_contract),
             ("frame_path_lookup_contract", test_frame_path_lookup_contract),
-            ("playback_buttons_contract", test_playback_buttons_contract),
             ("playback_cache_contract", test_playback_cache_contract),
             ("color_key_merges_chroma_key", test_color_key_merges_chroma_key),
             ("print_paint_and_edge_distance_cycles", test_print_paint_and_edge_distance_cycles),
@@ -7644,7 +7177,6 @@ def run_interactive():
             record("undo_redo_20_cycles", lambda: test_undo_redo(module))
             record("icon_runtime_contract", lambda: test_icon_runtime_contract(module))
             record("generation_lock_two_windows", lambda: test_interactive_generation_lock_windows(module))
-            record("scrub_header_native_center_contract", lambda: test_interactive_scrub_header_contract(module))
             record("layer_tree_gp_redraw_stress", lambda: test_interactive_layer_tree_gp(module))
             record("preferences_reload_and_splash", lambda: test_interactive_reload_and_splash(module))
         finish(module)

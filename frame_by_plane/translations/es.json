@@ -7755,5 +7755,7 @@
 "Select Last Shape": "Seleccionar última forma",
 "When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Al cambiar a una herramienta de selección, se selecciona la forma que acabas de dibujar, con su gizmo",
 "Delete Selected": "Eliminar seleccionados",
-"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con una herramienta de selección en el modo Dibujo, X o Supr eliminan los puntos y trazos seleccionados"
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con una herramienta de selección en el modo Dibujo, X o Supr eliminan los puntos y trazos seleccionados",
+"Hold < comes with the Better Timeline add-on.": "Mantener < viene con el add-on Better Timeline.",
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Link Timelines y los botones de reproducción ahora están en el add-on Better Timeline."
 }

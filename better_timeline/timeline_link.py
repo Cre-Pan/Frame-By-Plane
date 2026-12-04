@@ -37,13 +37,14 @@ from __future__ import annotations
 import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty
+from ._shared.errors import DATA_ERRORS
+from ._shared.log import warn_once
+from ._shared.registration import append_handler_once, remove_handlers_by_name
+from ._shared.tasks import cancel, schedule
 
-from .managed_timers import fbp_register_timer_once, fbp_unregister_managed_timer
-from .registration import append_handler_once, remove_handlers_by_name
-from .runtime import FBP_DATA_ERRORS, fbp_warn_once
 
 
-LINK_PROPERTY = "fbp_link_timelines"
+LINK_PROPERTY = "btl_link_timelines"
 _TIME_SPACE_TYPES = frozenset({"DOPESHEET_EDITOR", "GRAPH_EDITOR", "NLA_EDITOR", "SEQUENCE_EDITOR"})
 # The redraw of a time editor triggers the alignment at once (see
 # ``_on_time_region_draw``); the timer is only the safety net for changes that
@@ -311,8 +312,8 @@ def _apply_range(window, area, region, first, last):
                     result = bpy.ops.view2d.pan(deltax=offset, deltay=0)
                     if "FINISHED" not in result:
                         return
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("timeline_link.zoom", "Could not align a linked timeline", exc)
+        except DATA_ERRORS as exc:
+            warn_once("timeline_link.zoom", "Could not align a linked timeline", exc)
             return
 
 
@@ -321,7 +322,7 @@ def _disable_native_lock(area):
     if bool(getattr(space, "show_locked_time", False)):
         try:
             space.show_locked_time = False
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
 
@@ -340,7 +341,7 @@ def _enable_scene_time_sync(window):
     if hasattr(workspace, "use_scene_time_sync") and not workspace.use_scene_time_sync:
         try:
             workspace.use_scene_time_sync = True
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
 
@@ -478,8 +479,8 @@ def sync_scene_clips():
                 if (left, right) == old[2:4]:
                     shift = old[4]
                 _fit_strip(strip, start, shift)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn_once("timeline_link.clip", "Could not match a scene clip to its scene range", exc)
+        except DATA_ERRORS as exc:
+            warn_once("timeline_link.clip", "Could not match a scene clip to its scene range", exc)
             continue
         _CLIPS[key] = _clip_state(strip) or state
         changed = True
@@ -546,27 +547,27 @@ def sync_playheads():
 
 
 @persistent
-def fbp_timeline_link_frame_change(*_args):
+def btl_timeline_link_frame_change(*_args):
     """Move the other playhead in the same redraw while scrubbing or playing."""
     wm = getattr(bpy.context, "window_manager", None)
     if wm is None or not link_enabled(wm):
         return
     try:
         sync_playheads()
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
 
 
 def sync_linked_timelines():
     """Align every linked time editor to the leader. Return True if any moved."""
     try:
         sync_scene_clips()
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("timeline_link.clips", "Could not match the scene clips to their scenes", exc)
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.clips", "Could not match the scene clips to their scenes", exc)
     try:
         sync_playheads()
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.playhead", "Could not keep the linked playheads together", exc)
     entries = list(_time_regions())
     if not entries:
         _STATES.clear()
@@ -577,7 +578,7 @@ def sync_linked_timelines():
         _disable_native_lock(area)
         try:
             shift = _frame_shift(window, area)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             shift = 0.0
         current[key] = _measure(region, shift)
     for _key, window, _area, _region in entries:
@@ -659,8 +660,8 @@ def _fast_sync():
         return None
     try:
         sync_linked_timelines()
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("timeline_link.sync", "Could not keep the linked timelines aligned", exc)
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.sync", "Could not keep the linked timelines aligned", exc)
         _STATES.clear()
     return None
 
@@ -683,7 +684,7 @@ def _on_time_region_draw():
         if not _space_is_time_editor(context.space_data):
             return
         current = _raw_view(region)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return
     old = _RAW.get(int(region.as_pointer()))
     if old is not None and old[:2] == current[:2]:
@@ -736,16 +737,16 @@ def _link_timer():
         return _TICK_IDLE
     try:
         sync_linked_timelines()
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn_once("timeline_link.sync", "Could not keep the linked timelines aligned", exc)
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.sync", "Could not keep the linked timelines aligned", exc)
         _STATES.clear()
     return _TICK_ACTIVE
 
 
 def _ensure_timer():
     try:
-        fbp_register_timer_once(_link_timer, 0.1, persistent=True)
-    except FBP_DATA_ERRORS:
+        schedule("timeline_link.timer", _link_timer, first_interval=0.1, persistent=True)
+    except DATA_ERRORS:
         pass
 
 
@@ -801,7 +802,7 @@ def _unregister_headers():
 
 
 @persistent
-def fbp_timeline_link_load_post(*_args):
+def btl_timeline_link_load_post(*_args):
     _STATES.clear()
     _CLIPS.clear()
     _PLAYHEADS.clear()
@@ -811,7 +812,7 @@ def fbp_timeline_link_load_post(*_args):
 
 
 def register():
-    bpy.types.WindowManager.fbp_link_timelines = BoolProperty(
+    bpy.types.WindowManager.btl_link_timelines = BoolProperty(
         name="Link Timelines",
         description=(
             "Link every timeline (Timeline, Dope Sheet, Graph Editor, NLA, Sequencer): "
@@ -824,15 +825,15 @@ def register():
     )
     _register_headers()
     _register_draw_handlers()
-    append_handler_once(bpy.app.handlers.load_post, fbp_timeline_link_load_post)
-    append_handler_once(bpy.app.handlers.frame_change_post, fbp_timeline_link_frame_change)
+    append_handler_once(bpy.app.handlers.load_post, btl_timeline_link_load_post)
+    append_handler_once(bpy.app.handlers.frame_change_post, btl_timeline_link_frame_change)
     _ensure_timer()
 
 
 def unregister():
-    remove_handlers_by_name(bpy.app.handlers.load_post, fbp_timeline_link_load_post.__name__)
-    remove_handlers_by_name(bpy.app.handlers.frame_change_post, fbp_timeline_link_frame_change.__name__)
-    fbp_unregister_managed_timer(_link_timer)
+    remove_handlers_by_name(bpy.app.handlers.load_post, btl_timeline_link_load_post.__name__)
+    remove_handlers_by_name(bpy.app.handlers.frame_change_post, btl_timeline_link_frame_change.__name__)
+    cancel("timeline_link.timer")
     _unregister_draw_handlers()
     _unregister_headers()
     _STATES.clear()
@@ -842,7 +843,7 @@ def unregister():
     _LEADER[0] = None
     _LEADER_HINT[0] = None
     try:
-        del bpy.types.WindowManager.fbp_link_timelines
+        del bpy.types.WindowManager.btl_link_timelines
     except (AttributeError, RuntimeError):
         pass
 

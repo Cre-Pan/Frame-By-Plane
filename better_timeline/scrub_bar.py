@@ -1,4 +1,4 @@
-"""Interactive Grease Pencil scrub timeline for Blender 5.2.
+"""Scrub Bar: an interactive timeline drawn in the 3D Viewport.
 
 The overlay mirrors Blender's Timeline/Dope Sheet playhead snapping, navigation
 and keyframe editing while remaining a lightweight View3D GPU drawing.
@@ -13,28 +13,21 @@ from bisect import bisect_left, bisect_right
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy.types import Menu, Operator, Panel
-
-from .interface_preferences import fbp_get_addon_preferences
-from .registration import register_interactive_classes, unregister_classes
-from .runtime import (
-    FBP_DATA_ERRORS,
-    fbp_action_fcurves,
-    fbp_warn,
-    fbp_warn_once,
+from ._shared.errors import DATA_ERRORS
+from ._shared.keymaps import addon_keymap, native_keymap_names, primary_modifier_pressed, remove_matching_keymap_items, shortcut_enabled, unregister_keymap_items
+from ._shared.log import warn, warn_once
+from ._shared.prefs import get_addon_preferences
+from ._shared.registration import (
+    append_handler_once,
+    register_interactive_classes,
+    remove_handlers_by_name,
+    unregister_classes,
 )
-from .safe_tasks import cancel_scheduled_prefixes, schedule_once
-from .shortcut_runtime import (
-    addon_keymap,
-    native_keymap_names,
-    primary_modifier_pressed,
-    refresh_keymap_registration,
-    remove_matching_keymap_items,
-    shortcut_enabled,
-    unregister_keymap_items,
-)
-from .ui_context import restore_modal_cursor
-from .ui_icons import floating_timeline_icon_kwargs
-from .common import rna_pointer as _rna_pointer
+from ._shared.rna import action_fcurves, restore_modal_cursor, rna_pointer
+from ._shared.tasks import cancel_prefixes, schedule
+from ._shared.events import emit
+from ._shared.icons import icon_kwargs
+_rna_pointer = rna_pointer
 
 
 _PREVIOUS_ACTIVE_OPERATOR = globals().get("_ACTIVE_OPERATOR")
@@ -51,14 +44,14 @@ def _retire_previous_scrub_runtime_early():
         try:
             active._cleanup(bpy.context)
             retired += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
     handle = _PREVIOUS_PREVIEW_DRAW_HANDLE
     if handle is not None:
         try:
             bpy.types.SpaceView3D.draw_handler_remove(handle, "WINDOW")
             retired += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
     for callback in (_PREVIOUS_UNREGISTER_HEADER, _PREVIOUS_UNREGISTER_KEYMAPS):
         if not callable(callback):
@@ -66,7 +59,7 @@ def _retire_previous_scrub_runtime_early():
         try:
             callback()
             retired += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     return retired
 
@@ -233,7 +226,7 @@ def _theme_color(owners, names, fallback, *, alpha=None):
         for name in names:
             try:
                 value = getattr(owner, name, None)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 value = None
             if value is not None:
                 return _rgba(value, fallback, alpha=alpha)
@@ -242,7 +235,7 @@ def _theme_color(owners, names, fallback, *, alpha=None):
 
 def scrub_preferences(context=None):
     """Return validated overlay, appearance and motion preferences."""
-    preferences = fbp_get_addon_preferences(context)
+    preferences = get_addon_preferences(context)
     maximum = _safe_int(getattr(preferences, "gp_scrub_max_range", 50), 50, 1, 240)
     position = str(getattr(preferences, "gp_scrub_position", "LEFT") or "LEFT").upper()
     if position not in {"TOP", "BOTTOM", "LEFT", "RIGHT"}:
@@ -350,7 +343,7 @@ def _scrub_history_scene_name(scene):
         return ""
     try:
         return str(getattr(scene, "name_full", "") or getattr(scene, "name", "") or "")
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ""
 
 
@@ -382,7 +375,7 @@ def prepare_scrub_history_restore(scene):
             _scrub_history_scene_name(scene),
             getattr(scene, "frame_current", None),
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         target = None
     if target is None:
         # A native Timeline/Dope Sheet frame change happened after the last
@@ -412,10 +405,10 @@ def restore_scrub_history_frame(scene):
     if current != target:
         try:
             scene.frame_set(target)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             try:
                 scene.frame_current = target
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 return False
     active = _ACTIVE_OPERATOR
     if active is not None:
@@ -522,7 +515,7 @@ def preview_range_signature(scene):
         else:
             minimum = int(scene.frame_start)
             maximum = int(scene.frame_end)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False, _FRAME_NUMBER_MIN, _FRAME_NUMBER_MAX
     if maximum < minimum:
         minimum, maximum = maximum, minimum
@@ -592,7 +585,7 @@ def _event_matches_keymap_item(item, event):
         if direction != "ANY" and event_direction not in {"ANY", direction}:
             return False
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -606,7 +599,7 @@ def native_view2d_navigation_action(window_manager, event):
             continue
         try:
             keymap = keyconfig.keymaps.get("View2D")
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             keymap = None
         if keymap is None:
             continue
@@ -654,7 +647,7 @@ def playhead_snap_settings(scene):
     """Read Timeline playhead snapping and the animation-editor magnet state."""
     try:
         settings = scene.tool_settings
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         settings = None
     if settings is None:
         return {
@@ -667,11 +660,11 @@ def playhead_snap_settings(scene):
 
     try:
         playhead_enabled = bool(getattr(settings, "use_snap_playhead", False))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         playhead_enabled = False
     try:
         animation_enabled = bool(getattr(settings, "use_snap_anim", False))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         animation_enabled = False
     enabled = bool(playhead_enabled or animation_enabled)
 
@@ -689,7 +682,7 @@ def playhead_snap_settings(scene):
                 "snap_playhead_element",
                 getattr(settings, "snap_anim_element", "FRAME"),
             )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         raw_targets = "FRAME"
     targets = normalize_playhead_snap_targets(raw_targets)
     if not targets:
@@ -731,7 +724,7 @@ def scene_fps(scene):
         if not math.isfinite(fps) or not math.isfinite(base) or base == 0.0:
             raise ValueError
         return max(0.001, fps / base)
-    except FBP_DATA_ERRORS + (OverflowError,):
+    except DATA_ERRORS + (OverflowError,):
         return 24.0
 
 
@@ -757,7 +750,7 @@ def _scrub_shows_active_layer_only(obj):
     """While drawing, the Scrub Bar shows and edits only the active layer."""
     try:
         return str(getattr(obj, "mode", "") or "") == "PAINT_GREASE_PENCIL"
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -787,7 +780,7 @@ def grease_pencil_keyframe_records(obj):
             try:
                 if bool(getattr(layer, "hide", False)):
                     continue
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             is_active = bool(active_pointer and _rna_pointer(layer) == active_pointer)
             for frame in tuple(getattr(layer, "frames", ()) or ()):
@@ -797,7 +790,7 @@ def grease_pencil_keyframe_records(obj):
                 previous = records.get(number)
                 if previous is None or is_active:
                     records[number] = (number, key_type, is_active, selected)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return tuple(records[number] for number in sorted(records))
 
@@ -813,11 +806,11 @@ def grease_pencil_editable_frames(obj, *, visible_only=True):
                         getattr(layer, "lock", False)
                     ):
                         continue
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
             for frame in tuple(getattr(layer, "frames", ()) or ()):
                 result.append((layer, frame))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ()
     return tuple(result)
 
@@ -861,7 +854,7 @@ def select_grease_pencil_frame_number(obj, frame_number, *, extend=False, toggle
             if bool(frame.select) != bool(desired):
                 frame.select = bool(desired)
                 changed += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     return changed
 
@@ -873,7 +866,7 @@ def select_all_grease_pencil_frames(obj, selected=True):
             if bool(frame.select) != bool(selected):
                 frame.select = bool(selected)
                 changed += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     return changed
 
@@ -886,7 +879,7 @@ def set_selected_grease_pencil_keyframe_type(obj, keyframe_type):
             if str(frame.keyframe_type) != target_type:
                 frame.keyframe_type = target_type
                 changed += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     return changed
 
@@ -902,7 +895,7 @@ def delete_selected_grease_pencil_frames(obj):
         try:
             layer.frames.remove(frame_number)
             deleted += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     return deleted
 
@@ -918,7 +911,7 @@ def _grease_pencil_frame_at(layer, frame_number):
             ),
             None,
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -938,7 +931,7 @@ def _grease_pencil_layer_at(data, layer_index, layer_name):
             ),
             None,
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -948,7 +941,7 @@ def _remove_grease_pencil_data(data):
     try:
         if getattr(data, "users", 0) == 0:
             bpy.data.grease_pencils.remove(data)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
 
 
@@ -993,7 +986,7 @@ def _copy_frame_from_data(
         )
         created.select = bool(selected)
         return created
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
 
 
@@ -1077,7 +1070,7 @@ def blender_theme_palette(context, background_rgb=None):
                 fallback["selected"],
             )
             palette["keyframe_types"][key_id] = {"passive": passive, "selected": selected}
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     regular = palette["keyframe_types"].get("KEYFRAME", _DEFAULT_BLENDER_KEYFRAME_COLORS["KEYFRAME"])
     palette["keyframe_passive"] = regular["passive"]
@@ -1123,7 +1116,7 @@ def viewport_background_color(context):
         high = _rgb(getattr(gradients, "high_gradient", (0.12, 0.12, 0.12)))
         low = _rgb(getattr(gradients, "low_gradient", high), high)
         return tuple((high[index] + low[index]) * 0.5 for index in range(3))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return (0.12, 0.12, 0.12)
 
 
@@ -1416,7 +1409,7 @@ def _grease_pencil_onion_settings(context, obj, keyframe_numbers=()):
         after = max(0, min(120, int(getattr(data, "ghost_after_range", 0))))
         opacity = max(0.05, min(0.65, float(getattr(data, "onion_factor", 0.5)) * 0.72))
         custom = bool(getattr(data, "use_ghost_custom_colors", False))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
     if custom:
         before_color = _rgba(getattr(data, "before_color", (0.15, 0.42, 0.14)), (0.15, 0.42, 0.14, opacity), alpha=opacity)
@@ -1427,7 +1420,7 @@ def _grease_pencil_onion_settings(context, obj, keyframe_numbers=()):
             themes = getattr(getattr(context, "preferences", None), "themes", None)
             theme = themes[0] if themes else None
             theme_view = getattr(theme, "view_3d", None)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             theme_view = None
         before_color = _theme_color(theme_view, ("before_current_frame",), (0.15, 0.42, 0.14, opacity), alpha=opacity)
         after_color = _theme_color(theme_view, ("after_current_frame",), (0.13, 0.08, 0.53, opacity), alpha=opacity)
@@ -1477,7 +1470,7 @@ def _onion_amount_from_frame(current_frame, target_frame, side, mode, keyframes)
 def _marker_pointer(marker):
     try:
         return int(marker.as_pointer())
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return 0
 
 
@@ -1547,7 +1540,7 @@ def _load_bookmark_state(scene):
         return []
     try:
         raw = scene.get(_BOOKMARK_STATE_KEY, "")
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         raw = ""
     if not raw:
         return []
@@ -1598,15 +1591,15 @@ def _save_bookmark_state(scene, entries):
     try:
         scene[_BOOKMARK_STATE_KEY] = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         return True
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn("Could not save Scrub Bar bookmark metadata", exc)
+    except DATA_ERRORS as exc:
+        warn("Could not save Scrub Bar bookmark metadata", exc)
         return False
 
 
 def _marker_name_has_bookmark_prefix(marker):
     try:
         name = str(getattr(marker, "name", "") or "").strip()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
     return any(name.startswith(prefix) for prefix in _LEGACY_BOOKMARK_PREFIXES)
 
@@ -1624,10 +1617,10 @@ def _new_bookmark_entry(marker, *, label=None, color_tag=_BOOKMARK_DEFAULT_COLOR
 
 
 def reconcile_scrub_bookmarks(scene):
-    """Synchronize durable FBP bookmark metadata with native Timeline markers.
+    """Synchronize durable Scrub Bar bookmark metadata with native Timeline markers.
 
     Native Timeline rename/move/duplicate/delete operations remain authoritative.
-    The metadata stores only the FBP color tag and durable identity; the visible
+    The metadata stores only the bookmark color tag and durable identity; the visible
     marker name is normalized back to ``✦ - Name`` after native renaming.
     """
     markers = tuple(getattr(scene, "timeline_markers", ()) or ()) if scene is not None else ()
@@ -1683,7 +1676,7 @@ def reconcile_scrub_bookmarks(scene):
         try:
             if str(marker.name) != desired_name:
                 marker.name = desired_name
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         frame = int(getattr(marker, "frame", 0) or 0)
         if entry.get("marker_name") != desired_name or int(entry.get("frame", 0)) != frame:
@@ -1702,7 +1695,7 @@ def reconcile_scrub_bookmarks(scene):
         desired_name = _bookmark_native_name(entry["label"])
         try:
             marker.name = desired_name
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         entry["marker_name"] = desired_name
         _BOOKMARK_POINTER_UIDS[pointer] = entry["uid"]
@@ -1748,7 +1741,7 @@ def scrub_native_marker_records(scene):
                 "name": str(getattr(marker, "name", "") or ""),
                 "selected": bool(getattr(marker, "select", False)),
             })
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ()
     return tuple(sorted(records, key=lambda item: (item["frame"], item["name"].casefold())))
 
@@ -1792,7 +1785,7 @@ def _delete_bookmark_records(scene, records):
         try:
             markers.remove(marker)
             removed += 1
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
     reconcile_scrub_bookmarks(scene)
     return removed
@@ -1888,7 +1881,7 @@ def marker_snap_frames(scene):
     try:
         for marker in tuple(getattr(scene, "timeline_markers", ()) or ()):
             frames.add(float(getattr(marker, "frame", 0.0)))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return tuple(sorted(frames))
 
@@ -1909,7 +1902,7 @@ def strip_snap_frames(scene, obj=None):
                 value = getattr(strip, name, None)
                 if value is not None:
                     frames.add(float(value))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     try:
         animation_data = getattr(obj, "animation_data", None)
@@ -1917,7 +1910,7 @@ def strip_snap_frames(scene, obj=None):
             for strip in tuple(getattr(track, "strips", ()) or ()):
                 frames.add(float(getattr(strip, "frame_start", 0.0)))
                 frames.add(float(getattr(strip, "frame_end", 0.0)))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return tuple(sorted(frames))
 
@@ -1927,7 +1920,7 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
 
     The floating timeline remains useful with no Grease Pencil object, so KEY
     snapping cannot be limited to drawings on one GP layer. Blender 5.2 stores
-    Action curves in channel bags; ``fbp_action_fcurves`` resolves those safely.
+    Action curves in channel bags; ``action_fcurves`` resolves those safely.
     """
     frames = set()
     if _is_live_grease_pencil_object(grease_pencil_object):
@@ -1938,7 +1931,7 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
                     grease_pencil_object
                 )
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     owners = []
@@ -1949,7 +1942,7 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
             return
         try:
             key = int(owner.as_pointer())
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             key = id(owner)
         if key in seen:
             return
@@ -1960,7 +1953,7 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
     add_owner(getattr(scene, "world", None) if scene is not None else None)
     try:
         objects = tuple(getattr(scene, "objects", ()) or ())
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         objects = ()
     for obj in objects:
         add_owner(obj)
@@ -1973,13 +1966,13 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
             ):
                 add_owner(material)
                 add_owner(getattr(material, "node_tree", None))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     for owner in owners:
         try:
-            curves = tuple(fbp_action_fcurves(owner) or ())
-        except FBP_DATA_ERRORS:
+            curves = tuple(action_fcurves(owner) or ())
+        except DATA_ERRORS:
             curves = ()
         for curve in curves:
             try:
@@ -1989,7 +1982,7 @@ def timeline_keyframe_frames(scene, grease_pencil_object=None):
                         getattr(curve, "keyframe_points", ()) or ()
                     )
                 )
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
     return tuple(sorted(frames))
 
@@ -2146,7 +2139,7 @@ def _is_live_grease_pencil_object(obj):
             str(getattr(obj, "type", "") or "") == "GREASEPENCIL"
             and getattr(obj, "data", None) is not None
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -2158,7 +2151,7 @@ def _is_view3d_context(context, *, require_window_region=False):
         if not require_window_region:
             return True
         return str(getattr(getattr(context, "region", None), "type", "") or "") == "WINDOW"
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -2169,7 +2162,7 @@ def _scene_contains_object(scene, obj):
         objects = getattr(scene, "objects", None)
         name = str(getattr(obj, "name", "") or "")
         return bool(objects is not None and name and objects.get(name) is obj)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -2177,7 +2170,7 @@ def _scrub_area_pointer(context):
     try:
         area = getattr(context, "area", None)
         return int(area.as_pointer()) if area is not None else 0
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return 0
 
 
@@ -2185,7 +2178,7 @@ def _scrub_binding_scene_name(context):
     try:
         scene = getattr(context, "scene", None)
         return str(getattr(scene, "name", "") or "") if scene is not None else ""
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return ""
 
 
@@ -2221,7 +2214,7 @@ def _remember_persistent_scrub_binding(context, obj, *, area_pointer=0):
             str(getattr(obj, "name", "") or ""),
             str(getattr(getattr(obj, "data", None), "name", "") or ""),
         )
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
     for key in keys:
         _PERSISTENT_SCRUB_BINDINGS.pop(key, None)
@@ -2237,7 +2230,7 @@ def _resolve_saved_scrub_binding(context):
     scene = getattr(context, "scene", None)
     try:
         objects = tuple(getattr(scene, "objects", ()) or ())
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return None
     for binding_key in keys:
         binding = _PERSISTENT_SCRUB_BINDINGS.get(binding_key)
@@ -2258,7 +2251,7 @@ def _resolve_saved_scrub_binding(context):
                     and str(getattr(getattr(candidate, "data", None), "name", "") or "") == data_name
                 ):
                     data_candidate = candidate
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
         if data_candidate is not None:
             _remember_persistent_scrub_binding(context, data_candidate)
@@ -2273,7 +2266,7 @@ def _resolve_scrub_target_object(context, *, explicit_name=""):
     if explicit_name:
         try:
             candidate = bpy.data.objects.get(explicit_name)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             candidate = None
         if _scene_contains_object(scene, candidate):
             return candidate
@@ -2285,7 +2278,7 @@ def _resolve_scrub_target_object(context, *, explicit_name=""):
         return saved
     try:
         selected = tuple(getattr(context, "selected_objects", ()) or ())
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         selected = ()
     for candidate in selected:
         if _scene_contains_object(scene, candidate):
@@ -2294,7 +2287,7 @@ def _resolve_scrub_target_object(context, *, explicit_name=""):
         for candidate in tuple(getattr(scene, "objects", ()) or ()):
             if _is_live_grease_pencil_object(candidate):
                 return candidate
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
     return None
 
@@ -2308,7 +2301,7 @@ def _scrub_target_object(context):
                 and _scene_contains_object(getattr(context, "scene", None), getattr(active, "_object", None))
             ):
                 return active._object
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
     return _resolve_scrub_target_object(context)
 
@@ -2322,7 +2315,7 @@ def is_persistent_scrub_active(context=None):
     try:
         area = getattr(context, "area", None)
         return bool(area is not None and int(area.as_pointer()) == int(active._area_pointer))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
 
 
@@ -2350,7 +2343,7 @@ def _tag_all_view3d_redraw():
             for area in tuple(getattr(screen, "areas", ()) or ()):
                 if str(getattr(area, "type", "") or "") == "VIEW_3D":
                     area.tag_redraw()
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
 
 
@@ -2360,7 +2353,7 @@ def _draw_text(blf, text, x, y, size=13, color=(1.0, 1.0, 1.0, 1.0)):
         blf.color(0, *color)
         blf.position(0, float(x), float(y), 0.0)
         blf.draw(0, str(text))
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         pass
 
 
@@ -2462,10 +2455,10 @@ def keyframe_radius(key_type, ui_scale, theme_scale):
     return max(2.0, 5.0 * scale * float(definition[5]))
 
 
-class FBP_OT_GreasePencilFrameScrub(Operator):
+class BTL_OT_GreasePencilFrameScrub(Operator):
     """Hold < for a momentary scrub; the header button pins the slider."""
 
-    bl_idname = "fbp.grease_pencil_frame_scrub"
+    bl_idname = "btl.grease_pencil_frame_scrub"
     bl_label = "Grease Pencil Frame Scrub"
     bl_description = "In any 3D View mode, hold < to scrub; release to glide back to the start frame"
     # The persistent listener must never own Blender's Undo transaction: GP
@@ -2642,7 +2635,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 and int(region.as_pointer()) == pointer
             ):
                 return region
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return None
         return None
 
@@ -2666,7 +2659,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 self._object_data_name = str(
                     getattr(getattr(candidate, "data", None), "name", "") or ""
                 )
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             return True
 
@@ -2677,12 +2670,12 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         try:
             objects = getattr(scene, "objects", None)
             candidate = objects.get(expected_name) if objects is not None and expected_name else None
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             candidate = None
         if _is_live_grease_pencil_object(candidate):
             try:
                 data_name = str(getattr(getattr(candidate, "data", None), "name", "") or "")
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 data_name = ""
             if not expected_data_name or data_name == expected_data_name:
                 return _remember(candidate)
@@ -2697,7 +2690,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                     )
                     if data_name == expected_data_name:
                         return _remember(candidate)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         return False
 
@@ -2706,7 +2699,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             area = getattr(self, "_area", None)
             if area is not None:
                 area.tag_redraw()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _set_hover_cursor(self, context, enabled):
@@ -2726,11 +2719,11 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 context.window.cursor_modal_set(desired)
             else:
                 restore_modal_cursor(context)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _sync_magnetic_preferences(self, context):
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
         try:
             # Mouse Magnet on/off and Strength are no longer in the UI; older
             # saved values must not shrink the Precise Range.
@@ -2829,7 +2822,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         return changed
 
     def _sync_live_display_preferences(self, context):
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
         position = str(getattr(preferences, "gp_scrub_position", self._position) or self._position).upper()
         if position in {"TOP", "BOTTOM", "LEFT", "RIGHT"} and position != self._position:
             self._position = position
@@ -3121,7 +3114,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 ),
                 None,
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return None
 
     @staticmethod
@@ -3137,7 +3130,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if moved is not None:
                 moved.select = bool(selected)
             return moved
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return None
 
     @staticmethod
@@ -3154,7 +3147,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if copied is not None:
                 copied.select = True
             return copied
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return None
 
     @staticmethod
@@ -3162,7 +3155,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         try:
             layer.frames.remove(int(frame_number))
             return True
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return False
 
     @staticmethod
@@ -3311,7 +3304,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if copied is not None:
                 try:
                     copied.select = True
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     pass
         self._duplicate_pending = True
         self._duplicate_sources = tuple(copies)
@@ -3336,7 +3329,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         self._refresh_keyframe_cache(context)
         try:
             bpy.ops.ed.undo_push(message="Delete Grease Pencil Keyframes")
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         self._tag_redraw()
         return True
@@ -3436,7 +3429,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if isinstance(original, tuple) and len(original) == 3:
                 try:
                     setattr(original[0], original[1], int(original[2]))
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     pass
         elif interaction in {"ONION_BEFORE", "ONION_AFTER"}:
             original = self._onion_drag_original
@@ -3444,12 +3437,12 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if isinstance(original, tuple) and len(original) == 3:
                 try:
                     changed_onion = int(getattr(original[0], original[1])) != int(original[2])
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     changed_onion = False
             if changed_onion:
                 try:
                     bpy.ops.ed.undo_push(message="Adjust Grease Pencil Onion Range")
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     pass
         self._onion_drag_original = None
         self._interaction = ""
@@ -3466,7 +3459,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                         else "Move Grease Pencil Keyframes"
                     )
                 )
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         elif self._collision_stashes:
             self._restore_transform_to_original()
@@ -3481,7 +3474,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                         else "Move Scrub Bookmarks"
                     )
                 )
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         self._bookmark_transform_sources = ()
         self._bookmark_transform_created = ()
@@ -3548,7 +3541,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 and action in {"FINISH_MOMENTARY", "KEEP_PERSISTENT"}
                 and int(context.scene.frame_current) != int(self._origin_frame)
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             glide = False
         self._shortcut_pending = False
         self._edge_direction = 0
@@ -3614,7 +3607,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         self._returning = False
         try:
             self._set_frame(context.scene, self._return_target_frame, clamp=False)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _hold_window_active(self):
@@ -3637,10 +3630,10 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             self._onion_skin_was_enabled = enabled
             if enabled:
                 overlay.use_gpencil_onion_skin = False
-        except FBP_DATA_ERRORS as exc:
+        except DATA_ERRORS as exc:
             self._onion_skin_overlay = None
             self._onion_skin_was_enabled = None
-            fbp_warn("Could not temporarily hide Grease Pencil onion skinning", exc)
+            warn("Could not temporarily hide Grease Pencil onion skinning", exc)
 
     def _restore_onion_skin(self):
         """Restore the exact View3D onion-skin state captured at invoke time."""
@@ -3653,8 +3646,8 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         try:
             if bool(overlay.use_gpencil_onion_skin) != bool(enabled):
                 overlay.use_gpencil_onion_skin = bool(enabled)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not restore Grease Pencil onion skinning", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not restore Grease Pencil onion skinning", exc)
 
     def _refresh_keyframe_cache(self, context):
         hidden_stashes = {
@@ -3732,7 +3725,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 if bool(marker.select):
                     marker.select = False
                     changed = True
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
         if changed:
             self._hover_bookmark_uid = ""
@@ -3752,7 +3745,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 for candidate in tuple(getattr(scene, "timeline_markers", ()) or ()):
                     candidate.select = False
             marker.select = (not bool(marker.select)) if toggle else True
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return False
         self._hover_bookmark_uid = str(record.get("uid") or "")
         self._refresh_keyframe_cache(context)
@@ -3778,7 +3771,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             try:
                 for marker in tuple(markers):
                     marker.select = False
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             for record in selected:
                 try:
@@ -3791,7 +3784,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                         marker = markers.new(_bookmark_native_name(record["name"]))
                         marker.frame = int(record["frame"])
                     marker.select = True
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
                 entry = _new_bookmark_entry(
                     marker,
@@ -3829,7 +3822,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         for marker, original in self._bookmark_transform_sources:
             try:
                 marker.frame = max(int(minimum), min(int(maximum), int(original) + delta))
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
         self._bookmark_transform_delta = delta
         reconcile_scrub_bookmarks(context.scene)
@@ -3845,13 +3838,13 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             for marker in tuple(created):
                 try:
                     markers.remove(marker)
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
         else:
             for marker, original in self._bookmark_transform_sources:
                 try:
                     marker.frame = int(original)
-                except FBP_DATA_ERRORS:
+                except DATA_ERRORS:
                     continue
         reconcile_scrub_bookmarks(scene)
         self._refresh_keyframe_cache(context)
@@ -3878,8 +3871,8 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 setattr(settings["data"], attribute, int(amount))
                 self._tag_redraw()
             return True
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not update Grease Pencil onion range", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not update Grease Pencil onion range", exc)
             return False
 
     def _set_frame(self, scene, target, *, clamp=True):
@@ -3889,14 +3882,14 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             target = max(minimum, min(maximum, target))
         try:
             current = int(scene.frame_current)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             current = target - 1
         if target != current:
             try:
                 scrub_scene_frame(scene, target)
                 self._has_frame_change = True
-            except FBP_DATA_ERRORS as exc:
-                fbp_warn("Could not scrub the Grease Pencil frame", exc)
+            except DATA_ERRORS as exc:
+                warn("Could not scrub the Grease Pencil frame", exc)
                 return False
         self._current_frame = target
         note_scrub_history_frame(scene, target)
@@ -4059,7 +4052,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
     def _session_changed(self, scene):
         try:
             return int(scene.frame_current) != int(self._session_start_frame)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return bool(self._has_frame_change)
 
     def _finish(self, context):
@@ -4090,7 +4083,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 self._sync_live_display_preferences(context)
             try:
                 self._current_frame = int(context.scene.frame_current)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             now = time.monotonic()
             if (
@@ -4194,7 +4187,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             _draw_uniform_batch(shader, batch_for_shader, "TRIS", major_tick_tris, major)
             _draw_uniform_batch(shader, batch_for_shader, "TRIS", second_tick_tris, second)
 
-            preferences = fbp_get_addon_preferences(context)
+            preferences = get_addon_preferences(context)
             scale_ui = max(0.75, self._ui_scale)
             if layout["vertical"]:
                 cursor_side = 1.0 if self._position == "LEFT" else -1.0
@@ -4203,7 +4196,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 cursor_side = -1.0 if self._position == "TOP" else 1.0
                 opposite_side = -cursor_side
 
-            # Native Blender Timeline markers are distinct from FBP bookmarks.
+            # Native Blender Timeline markers are distinct from Scrub Bar bookmarks.
             # They remain close to the cursor side and use a thin stem plus M.
             self._native_marker_hit_records = []
             marker_font_size = max(8, int(round(9 * scale_ui)))
@@ -4287,7 +4280,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                     else:
                         self._onion_after_handle = (float(end_x), float(end_y))
 
-            # FBP bookmarks are offset farther from the axis than native
+            # Scrub Bar bookmarks are offset farther from the axis than native
             # markers. A thin stem reaches the timeline and a triangle points
             # back toward it. Selection uses a brighter variant of the tag.
             self._bookmark_hit_records = []
@@ -4467,7 +4460,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             cursor_text_y = box_y0 + (box_h - text_h) * 0.5
             _draw_text(blf, label_text, cursor_text_x, cursor_text_y, font_size, self._cursor_text_color)
         except Exception as exc:
-            fbp_warn("Could not draw the Grease Pencil scrub timeline", exc)
+            warn("Could not draw the Grease Pencil scrub timeline", exc)
         finally:
             try:
                 import gpu
@@ -4521,14 +4514,14 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         if self._draw_handle is not None:
             try:
                 bpy.types.SpaceView3D.draw_handler_remove(self._draw_handle, "WINDOW")
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             self._draw_handle = None
         if self._timer is not None:
             try:
                 window_manager = self._window_manager or context.window_manager
                 window_manager.event_timer_remove(self._timer)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             self._timer = None
         self._window_manager = None
@@ -4688,7 +4681,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         self._palette = blender_theme_palette(context)
         try:
             self._ui_scale = max(0.5, float(context.preferences.system.ui_scale))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             self._ui_scale = 1.0
         self._window_manager = context.window_manager
 
@@ -4705,18 +4698,15 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 self._set_idle_hover(context)
             else:
                 self._begin_shortcut(context, event)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not start Grease Pencil frame scrubbing", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not start Grease Pencil frame scrubbing", exc)
             self._cleanup(context)
             return {"CANCELLED"}
         _ACTIVE_OPERATOR = self
         self._tag_redraw()
         _tag_all_view3d_redraw()
-        try:
-            from .live_tutorial import fbp_notify_tutorial_action
-            fbp_notify_tutorial_action(context, "draw_scrub")
-        except (ImportError, AttributeError, ReferenceError, RuntimeError):
-            pass
+        # Other add-ons (Frame By Plane's tutorial) may listen for this.
+        emit("scrub_bar.started", context)
         return {"RUNNING_MODAL"}
 
     def modal(self, context, event):
@@ -4786,7 +4776,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                     gp_context_valid=gp_context_valid,
                 )
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             valid_session = False
         if not valid_session:
             self._land_return(context)
@@ -4796,7 +4786,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if int(context.scene.as_pointer()) != int(self._scene_pointer):
                 self._cleanup(context)
                 return {"FINISHED"}
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             self._cleanup(context)
             return {"FINISHED"}
 
@@ -4807,7 +4797,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 context.area is not None
                 and int(context.area.as_pointer()) == int(self._area_pointer)
             )
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             in_owned_area = False
         in_window = bool(
             in_owned_area
@@ -4954,10 +4944,10 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                             self._refresh_keyframe_cache(context)
                 try:
                     bpy.ops.wm.call_menu(
-                        name=FBP_MT_GreasePencilScrubContextMenu.bl_idname
+                        name=BTL_MT_GreasePencilScrubContextMenu.bl_idname
                     )
-                except FBP_DATA_ERRORS as exc:
-                    fbp_warn(
+                except DATA_ERRORS as exc:
+                    warn(
                         "Could not open the Grease Pencil Scrub Slider context menu",
                         exc,
                     )
@@ -5122,12 +5112,12 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
             if event_value == "DOUBLE_CLICK" and bookmark is not None:
                 self._select_bookmark_record(context, bookmark)
                 try:
-                    bpy.ops.fbp.rename_scrub_bookmark(
+                    bpy.ops.btl.rename_scrub_bookmark(
                         "INVOKE_DEFAULT",
                         bookmark_uid=str(bookmark.get("uid") or ""),
                     )
-                except FBP_DATA_ERRORS as exc:
-                    fbp_warn("Could not rename Scrub Bar bookmark", exc)
+                except DATA_ERRORS as exc:
+                    warn("Could not rename Scrub Bar bookmark", exc)
                 return {"RUNNING_MODAL"}
             if event_value == "PRESS":
                 if bookmark is not None:
@@ -5151,7 +5141,7 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                         if settings is not None:
                             try:
                                 original = (settings["data"], attribute, int(getattr(settings["data"], attribute)))
-                            except FBP_DATA_ERRORS:
+                            except DATA_ERRORS:
                                 original = None
                         self._onion_drag_original = original
                         self._interaction = f"ONION_{onion_hit}"
@@ -5258,16 +5248,16 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
                 if selected_grease_pencil_frames(self._object):
                     try:
                         bpy.ops.wm.call_menu(
-                            name=FBP_MT_GreasePencilScrubKeyframeType.bl_idname
+                            name=BTL_MT_GreasePencilScrubKeyframeType.bl_idname
                         )
-                    except FBP_DATA_ERRORS as exc:
-                        fbp_warn("Could not open the Grease Pencil keyframe type menu", exc)
+                    except DATA_ERRORS as exc:
+                        warn("Could not open the Grease Pencil keyframe type menu", exc)
                 return {"RUNNING_MODAL"}
             if event_type == "A" and not self._ctrl_held and not self._shift_held:
                 try:
-                    bpy.ops.fbp.add_scrub_bookmark("INVOKE_DEFAULT")
-                except FBP_DATA_ERRORS as exc:
-                    fbp_warn("Could not open New Bookmark", exc)
+                    bpy.ops.btl.add_scrub_bookmark("INVOKE_DEFAULT")
+                except DATA_ERRORS as exc:
+                    warn("Could not open New Bookmark", exc)
                 return {"RUNNING_MODAL"}
             if event_type == "HOME":
                 minimum, maximum = scene_frame_bounds(context.scene)
@@ -5299,10 +5289,10 @@ class FBP_OT_GreasePencilFrameScrub(Operator):
         self._cleanup(context)
 
 
-class FBP_OT_ToggleGreasePencilScrubSlider(Operator):
+class BTL_OT_ToggleGreasePencilScrubSlider(Operator):
     """Show or hide the persistent interactive slider in the current View3D."""
 
-    bl_idname = "fbp.toggle_grease_pencil_scrub_slider"
+    bl_idname = "btl.toggle_grease_pencil_scrub_slider"
     bl_label = "Toggle Scrub Slider"
     bl_description = (
         "Pin or unpin the persistent Scrub Bar in any 3D View mode; hold < "
@@ -5318,7 +5308,7 @@ class FBP_OT_ToggleGreasePencilScrubSlider(Operator):
         active = _ACTIVE_OPERATOR
         try:
             area_pointer = int(context.area.as_pointer())
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return {"CANCELLED"}
         if (
             active is not None
@@ -5356,25 +5346,25 @@ class FBP_OT_ToggleGreasePencilScrubSlider(Operator):
                 region=window_region,
                 space_data=context.space_data,
             ):
-                result = bpy.ops.fbp.grease_pencil_frame_scrub(
+                result = bpy.ops.btl.grease_pencil_frame_scrub(
                     "INVOKE_DEFAULT",
                     start_persistent=True,
                     target_object_name=str(getattr(target_object, "name", "") or ""),
                 )
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not toggle the persistent Grease Pencil Scrub Slider", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not toggle the persistent Grease Pencil Scrub Slider", exc)
             return {"CANCELLED"}
         return {"FINISHED"} if "RUNNING_MODAL" in set(result) else {"CANCELLED"}
 
 
-class FBP_OT_ToggleScrubOnionInterface(Operator):
+class BTL_OT_ToggleScrubOnionInterface(Operator):
     """Show or hide the interactive onion-skin range guides."""
 
-    bl_idname = "fbp.toggle_scrub_onion_interface"
+    bl_idname = "btl.toggle_scrub_onion_interface"
     bl_label = "Toggle Onion Range Handles"
     bl_description = (
         "Show or hide the draggable Onion Skin before/after guides on the "
-        "Frame By Plane Scrub Bar"
+        "Scrub Bar"
     )
     bl_options = {"INTERNAL"}
 
@@ -5383,24 +5373,25 @@ class FBP_OT_ToggleScrubOnionInterface(Operator):
         return _scrub_header_available(context)
 
     def execute(self, context):
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
         if preferences is None or not hasattr(preferences, "gp_scrub_show_onion_handles"):
             return {"CANCELLED"}
         try:
             preferences.gp_scrub_show_onion_handles = not bool(
                 preferences.gp_scrub_show_onion_handles
             )
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not toggle Scrub Bar Onion Skin handles", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not toggle Scrub Bar Onion Skin handles", exc)
             return {"CANCELLED"}
         _refresh_active_scrub(context)
         return {"FINISHED"}
 
 
-class FBP_OT_CopyGreasePencilScrubKeyframes(Operator):
+class BTL_OT_CopyGreasePencilScrubKeyframes(Operator):
     """Copy selected Grease Pencil drawings to the Scrub Slider clipboard."""
 
-    bl_idname = "fbp.copy_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.copy_grease_pencil_scrub_keyframes"
+    bl_description = "Copy the selected drawing keys of the active Grease Pencil layer."
     bl_label = "Copy Keyframes"
     bl_options = {"INTERNAL"}
 
@@ -5423,8 +5414,8 @@ class FBP_OT_CopyGreasePencilScrubKeyframes(Operator):
             return {"CANCELLED"}
         try:
             backup = data.copy()
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not copy Grease Pencil drawings", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not copy Grease Pencil drawings", exc)
             return {"CANCELLED"}
         anchor = min(numbers)
         entries = tuple(
@@ -5446,10 +5437,11 @@ class FBP_OT_CopyGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_PasteGreasePencilScrubKeyframes(Operator):
+class BTL_OT_PasteGreasePencilScrubKeyframes(Operator):
     """Paste copied drawings with the first keyframe at the current frame."""
 
-    bl_idname = "fbp.paste_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.paste_grease_pencil_scrub_keyframes"
+    bl_description = "Paste the copied drawing keys at the current frame."
     bl_label = "Paste Keyframes"
     bl_options = {"INTERNAL", "UNDO"}
 
@@ -5511,7 +5503,7 @@ class FBP_OT_PasteGreasePencilScrubKeyframes(Operator):
             )
         try:
             original_data = target_data.copy()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return {"CANCELLED"}
 
         def restore_original():
@@ -5535,7 +5527,7 @@ class FBP_OT_PasteGreasePencilScrubKeyframes(Operator):
                 if current_frame is not None:
                     try:
                         target_layer.frames.remove(int(target_number))
-                    except FBP_DATA_ERRORS:
+                    except DATA_ERRORS:
                         restored = False
                 original_layer = _grease_pencil_layer_at(
                     original_data,
@@ -5577,7 +5569,7 @@ class FBP_OT_PasteGreasePencilScrubKeyframes(Operator):
                     if number in original_selection:
                         try:
                             frame.select = original_selection[number]
-                        except FBP_DATA_ERRORS:
+                        except DATA_ERRORS:
                             restored = False
             return restored
 
@@ -5605,10 +5597,11 @@ class FBP_OT_PasteGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_DuplicateGreasePencilScrubKeyframes(Operator):
+class BTL_OT_DuplicateGreasePencilScrubKeyframes(Operator):
     """Duplicate selected drawings to the nearest free frame."""
 
-    bl_idname = "fbp.duplicate_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.duplicate_grease_pencil_scrub_keyframes"
+    bl_description = "Duplicate the selected drawing keys and move the copies."
     bl_label = "Duplicate Keyframes"
     bl_options = {"INTERNAL", "UNDO"}
 
@@ -5648,14 +5641,14 @@ class FBP_OT_DuplicateGreasePencilScrubKeyframes(Operator):
                 continue
             for source in sorted(numbers):
                 target = int(source) + int(delta)
-                copied = FBP_OT_GreasePencilFrameScrub._copy_layer_frame(
+                copied = BTL_OT_GreasePencilFrameScrub._copy_layer_frame(
                     layer,
                     source,
                     target,
                 )
                 if copied is None:
                     for copied_layer, copied_number in reversed(copies):
-                        FBP_OT_GreasePencilFrameScrub._remove_layer_frame(
+                        BTL_OT_GreasePencilFrameScrub._remove_layer_frame(
                             copied_layer,
                             copied_number,
                         )
@@ -5672,10 +5665,11 @@ class FBP_OT_DuplicateGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_DeleteGreasePencilScrubKeyframes(Operator):
+class BTL_OT_DeleteGreasePencilScrubKeyframes(Operator):
     """Delete selected drawings from the Scrub Slider."""
 
-    bl_idname = "fbp.delete_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.delete_grease_pencil_scrub_keyframes"
+    bl_description = "Delete the selected drawing keys."
     bl_label = "Delete Keyframes"
     bl_options = {"INTERNAL", "UNDO"}
 
@@ -5695,10 +5689,11 @@ class FBP_OT_DeleteGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_SelectAllGreasePencilScrubKeyframes(Operator):
+class BTL_OT_SelectAllGreasePencilScrubKeyframes(Operator):
     """Select or deselect every editable drawing keyframe."""
 
-    bl_idname = "fbp.select_all_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.select_all_grease_pencil_scrub_keyframes"
+    bl_description = "Select, deselect or invert the drawing keys."
     bl_label = "Select All Keyframes"
     bl_options = {"INTERNAL"}
 
@@ -5728,10 +5723,11 @@ class FBP_OT_SelectAllGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_MirrorGreasePencilScrubKeyframes(Operator):
+class BTL_OT_MirrorGreasePencilScrubKeyframes(Operator):
     """Mirror selected drawing keyframes around a Timeline-style pivot."""
 
-    bl_idname = "fbp.mirror_grease_pencil_scrub_keyframes"
+    bl_idname = "btl.mirror_grease_pencil_scrub_keyframes"
+    bl_description = "Mirror the selected drawing keys around the chosen pivot."
     bl_label = "Mirror Keyframes"
     bl_options = {"INTERNAL", "UNDO"}
 
@@ -5807,7 +5803,7 @@ class FBP_OT_MirrorGreasePencilScrubKeyframes(Operator):
             touched.setdefault(_rna_pointer(layer), set()).update((source, target))
         try:
             backup = data.copy()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return {"CANCELLED"}
 
         def restore_original():
@@ -5822,7 +5818,7 @@ class FBP_OT_MirrorGreasePencilScrubKeyframes(Operator):
                     if existing is not None:
                         try:
                             layer.frames.remove(number)
-                        except FBP_DATA_ERRORS:
+                        except DATA_ERRORS:
                             restored = False
                 backup_layer = _grease_pencil_layer_at(backup, index, name)
                 for number in numbers_to_restore:
@@ -5853,7 +5849,7 @@ class FBP_OT_MirrorGreasePencilScrubKeyframes(Operator):
                 if existing is not None:
                     try:
                         layer.frames.remove(number)
-                    except FBP_DATA_ERRORS:
+                    except DATA_ERRORS:
                         restore_original()
                         _remove_grease_pencil_data(backup)
                         return {"CANCELLED"}
@@ -5877,10 +5873,10 @@ class FBP_OT_MirrorGreasePencilScrubKeyframes(Operator):
         return {"FINISHED"} if created else {"CANCELLED"}
 
 
-class FBP_OT_AddScrubBookmark(Operator):
-    """Create a named FBP bookmark using Blender's native Timeline markers."""
+class BTL_OT_AddScrubBookmark(Operator):
+    """Create a named Scrub Bar bookmark using Blender's native Timeline markers."""
 
-    bl_idname = "fbp.add_scrub_bookmark"
+    bl_idname = "btl.add_scrub_bookmark"
     bl_label = "New Bookmark"
     bl_description = "Create a named bookmark at the current frame; it is also visible in Blender's native Timeline and Dope Sheet"
     bl_options = {"REGISTER", "UNDO"}
@@ -5888,7 +5884,7 @@ class FBP_OT_AddScrubBookmark(Operator):
     name: StringProperty(name="Name", default="")
     color_tag: EnumProperty(
         name="Tag Color",
-        description="Color tag used by the Frame By Plane Scrub Bar",
+        description="Color tag used by the Scrub Bar",
         items=_BOOKMARK_COLOR_ITEMS,
         default=_BOOKMARK_DEFAULT_COLOR,
     )
@@ -5930,24 +5926,24 @@ class FBP_OT_AddScrubBookmark(Operator):
             _BOOKMARK_POINTER_UIDS[_marker_pointer(marker)] = entry["uid"]
             _save_bookmark_state(scene, entries)
             reconcile_scrub_bookmarks(scene)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not create Scrub Bar bookmark", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not create Scrub Bar bookmark", exc)
             return {"CANCELLED"}
         _refresh_active_scrub(context)
         return {"FINISHED"}
 
 
-class FBP_OT_RenameScrubBookmark(Operator):
-    bl_idname = "fbp.rename_scrub_bookmark"
+class BTL_OT_RenameScrubBookmark(Operator):
+    bl_idname = "btl.rename_scrub_bookmark"
     bl_label = "Rename Bookmark"
-    bl_description = "Rename the selected Frame By Plane bookmark"
+    bl_description = "Rename the selected Scrub Bar bookmark"
     bl_options = {"REGISTER", "UNDO"}
 
     bookmark_uid: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
     name: StringProperty(name="Name", default="")
     color_tag: EnumProperty(
         name="Tag Color",
-        description="Color tag used by the Frame By Plane Scrub Bar",
+        description="Color tag used by the Scrub Bar",
         items=_BOOKMARK_COLOR_ITEMS,
         default=_BOOKMARK_DEFAULT_COLOR,
     )
@@ -5985,8 +5981,8 @@ class FBP_OT_RenameScrubBookmark(Operator):
         label = _bookmark_label_from_name(self.name)
         try:
             record["marker"].name = _bookmark_native_name(label)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not rename Scrub Bar bookmark", exc)
+        except DATA_ERRORS as exc:
+            warn("Could not rename Scrub Bar bookmark", exc)
             return {"CANCELLED"}
         entries = _load_bookmark_state(scene)
         for entry in entries:
@@ -6002,10 +5998,10 @@ class FBP_OT_RenameScrubBookmark(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_SetScrubBookmarkColor(Operator):
-    bl_idname = "fbp.set_scrub_bookmark_color"
+class BTL_OT_SetScrubBookmarkColor(Operator):
+    bl_idname = "btl.set_scrub_bookmark_color"
     bl_label = "Set Bookmark Color"
-    bl_description = "Assign a color tag to selected Frame By Plane bookmarks"
+    bl_description = "Assign a color tag to selected Scrub Bar bookmarks"
     bl_options = {"REGISTER", "UNDO"}
 
     color_tag: EnumProperty(items=_BOOKMARK_COLOR_ITEMS, default=_BOOKMARK_DEFAULT_COLOR)
@@ -6023,16 +6019,16 @@ class FBP_OT_SetScrubBookmarkColor(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_SelectScrubBookmarks(Operator):
-    bl_idname = "fbp.select_scrub_bookmarks"
+class BTL_OT_SelectScrubBookmarks(Operator):
+    bl_idname = "btl.select_scrub_bookmarks"
     bl_label = "Select Bookmarks"
-    bl_description = "Change selection of Frame By Plane bookmarks"
+    bl_description = "Change selection of Scrub Bar bookmarks"
     bl_options = {"REGISTER", "UNDO"}
 
     action: EnumProperty(
         items=(
-            ("SELECT", "Select All", "Select every Frame By Plane bookmark"),
-            ("DESELECT", "Deselect All", "Deselect every Frame By Plane bookmark"),
+            ("SELECT", "Select All", "Select every Scrub Bar bookmark"),
+            ("DESELECT", "Deselect All", "Deselect every Scrub Bar bookmark"),
             ("INVERT", "Invert", "Invert bookmark selection"),
         ),
         default="SELECT",
@@ -6058,18 +6054,18 @@ class FBP_OT_SelectScrubBookmarks(Operator):
                 else:
                     marker.select = not before
                 changed = changed or bool(marker.select) != before
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
         _refresh_active_scrub(context)
         return {"FINISHED"} if changed else {"CANCELLED"}
 
 
-class FBP_OT_RemoveScrubBookmark(Operator):
-    """Remove selected FBP bookmarks, or the bookmark at the current frame."""
+class BTL_OT_RemoveScrubBookmark(Operator):
+    """Remove selected Scrub Bar bookmarks, or the bookmark at the current frame."""
 
-    bl_idname = "fbp.remove_scrub_bookmark"
+    bl_idname = "btl.remove_scrub_bookmark"
     bl_label = "Delete Selected Bookmark"
-    bl_description = "Remove selected Frame By Plane bookmarks or the bookmark at the current frame"
+    bl_description = "Remove selected Scrub Bar bookmarks or the bookmark at the current frame"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -6095,10 +6091,10 @@ class FBP_OT_RemoveScrubBookmark(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_DeleteAllScrubBookmarks(Operator):
-    bl_idname = "fbp.delete_all_scrub_bookmarks"
+class BTL_OT_DeleteAllScrubBookmarks(Operator):
+    bl_idname = "btl.delete_all_scrub_bookmarks"
     bl_label = "Delete All Bookmarks"
-    bl_description = "Delete every Frame By Plane bookmark in the current Scene"
+    bl_description = "Delete every Scrub Bar bookmark in the current Scene"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -6114,10 +6110,10 @@ class FBP_OT_DeleteAllScrubBookmarks(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_DuplicateScrubBookmarks(Operator):
-    bl_idname = "fbp.duplicate_scrub_bookmarks"
+class BTL_OT_DuplicateScrubBookmarks(Operator):
+    bl_idname = "btl.duplicate_scrub_bookmarks"
     bl_label = "Duplicate Bookmarks"
-    bl_description = "Duplicate selected Frame By Plane bookmarks one frame later"
+    bl_description = "Duplicate selected Scrub Bar bookmarks one frame later"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -6135,7 +6131,7 @@ class FBP_OT_DuplicateScrubBookmarks(Operator):
         for marker in tuple(getattr(scene, "timeline_markers", ()) or ()):
             try:
                 marker.select = False
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
         created = 0
         for record in selected:
@@ -6147,7 +6143,7 @@ class FBP_OT_DuplicateScrubBookmarks(Operator):
                     marker = markers.new(_bookmark_native_name(record["name"]))
                     marker.frame = target
                 marker.select = True
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 continue
             entry = _new_bookmark_entry(marker, label=record["name"], color_tag=record["color_tag"])
             entries.append(entry)
@@ -6159,10 +6155,11 @@ class FBP_OT_DuplicateScrubBookmarks(Operator):
         return {"FINISHED"} if created else {"CANCELLED"}
 
 
-class FBP_OT_SetGreasePencilScrubKeyframeType(Operator):
+class BTL_OT_SetGreasePencilScrubKeyframeType(Operator):
     """Set the type of selected drawing keyframes in the Scrub Slider."""
 
-    bl_idname = "fbp.set_grease_pencil_scrub_keyframe_type"
+    bl_idname = "btl.set_grease_pencil_scrub_keyframe_type"
+    bl_description = "Set the key type of the selected drawing keys."
     bl_label = "Set Drawing Keyframe Type"
     bl_options = {"INTERNAL", "UNDO"}
 
@@ -6200,10 +6197,11 @@ class FBP_OT_SetGreasePencilScrubKeyframeType(Operator):
         return {"FINISHED"}
 
 
-class FBP_OT_SetGreasePencilScrubPosition(Operator):
+class BTL_OT_SetGreasePencilScrubPosition(Operator):
     """Move the active Scrub Slider to a Viewport edge."""
 
-    bl_idname = "fbp.set_grease_pencil_scrub_position"
+    bl_idname = "btl.set_grease_pencil_scrub_position"
+    bl_description = "Move the Scrub Bar to the chosen position in the viewport."
     bl_label = "Set Scrub Slider Position"
     bl_options = {"INTERNAL"}
 
@@ -6224,7 +6222,7 @@ class FBP_OT_SetGreasePencilScrubPosition(Operator):
         return _is_view3d_context(context)
 
     def execute(self, context):
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
         if preferences is None or not hasattr(preferences, "gp_scrub_position"):
             return {"CANCELLED"}
         position = str(self.position or "LEFT").upper()
@@ -6240,23 +6238,23 @@ class FBP_OT_SetGreasePencilScrubPosition(Operator):
         return {"FINISHED"}
 
 
-class FBP_MT_GreasePencilScrubKeyframeType(Menu):
-    bl_idname = "FBP_MT_grease_pencil_scrub_keyframe_type"
+class BTL_MT_GreasePencilScrubKeyframeType(Menu):
+    bl_idname = "BTL_MT_grease_pencil_scrub_keyframe_type"
     bl_label = "Set Keyframe Type"
 
     def draw(self, _context):
         layout = self.layout
         for key_id, label, icon, _passive, _selected, _radius in _KEYFRAME_TYPE_DEFINITIONS:
             operator = layout.operator(
-                FBP_OT_SetGreasePencilScrubKeyframeType.bl_idname,
+                BTL_OT_SetGreasePencilScrubKeyframeType.bl_idname,
                 text=label,
                 icon=icon,
             )
             operator.keyframe_type = key_id
 
 
-class FBP_MT_GreasePencilScrubMirror(Menu):
-    bl_idname = "FBP_MT_grease_pencil_scrub_mirror"
+class BTL_MT_GreasePencilScrubMirror(Menu):
+    bl_idname = "BTL_MT_grease_pencil_scrub_mirror"
     bl_label = "Mirror"
 
     def draw(self, _context):
@@ -6268,14 +6266,14 @@ class FBP_MT_GreasePencilScrubMirror(Menu):
             ("LAST_SELECTED", "By Last Selected Keyframe"),
         ):
             operator = layout.operator(
-                FBP_OT_MirrorGreasePencilScrubKeyframes.bl_idname,
+                BTL_OT_MirrorGreasePencilScrubKeyframes.bl_idname,
                 text=label,
             )
             operator.pivot = pivot
 
 
-class FBP_MT_ScrubBookmarkColor(Menu):
-    bl_idname = "FBP_MT_scrub_bookmark_color"
+class BTL_MT_ScrubBookmarkColor(Menu):
+    bl_idname = "BTL_MT_scrub_bookmark_color"
     bl_label = "Color Tag"
 
     def draw(self, context):
@@ -6285,7 +6283,7 @@ class FBP_MT_ScrubBookmarkColor(Menu):
             row = layout.row()
             row.enabled = has_selected
             operator = row.operator(
-                FBP_OT_SetScrubBookmarkColor.bl_idname,
+                BTL_OT_SetScrubBookmarkColor.bl_idname,
                 text=label,
                 icon=icon,
             )
@@ -6304,8 +6302,8 @@ def selected_keyframe_type_icon(selected_frames):
     return _KEYFRAME_TYPE_BY_ID[next(iter(selected_types))][2]
 
 
-class FBP_MT_GreasePencilScrubContextMenu(Menu):
-    bl_idname = "FBP_MT_grease_pencil_scrub_context"
+class BTL_MT_GreasePencilScrubContextMenu(Menu):
+    bl_idname = "BTL_MT_grease_pencil_scrub_context"
     bl_label = "Scrub Slider"
 
     def draw(self, context):
@@ -6318,7 +6316,7 @@ class FBP_MT_GreasePencilScrubContextMenu(Menu):
         keyframe_type_icon = selected_keyframe_type_icon(selected_frames)
 
         layout.operator(
-            FBP_OT_AddScrubBookmark.bl_idname,
+            BTL_OT_AddScrubBookmark.bl_idname,
             text="Add Bookmark",
             icon="BOOKMARKS",
         )
@@ -6327,7 +6325,7 @@ class FBP_MT_GreasePencilScrubContextMenu(Menu):
         row = layout.row()
         row.enabled = has_frames
         select_operator = row.operator(
-            FBP_OT_SelectAllGreasePencilScrubKeyframes.bl_idname,
+            BTL_OT_SelectAllGreasePencilScrubKeyframes.bl_idname,
             text="Select All",
             icon="PROP_ON",
         )
@@ -6335,7 +6333,7 @@ class FBP_MT_GreasePencilScrubContextMenu(Menu):
         row = layout.row()
         row.enabled = has_selected_frames
         deselect_operator = row.operator(
-            FBP_OT_SelectAllGreasePencilScrubKeyframes.bl_idname,
+            BTL_OT_SelectAllGreasePencilScrubKeyframes.bl_idname,
             text="Deselect All",
             icon="PROP_OFF",
         )
@@ -6345,33 +6343,33 @@ class FBP_MT_GreasePencilScrubContextMenu(Menu):
         row = layout.row()
         row.enabled = has_selected_frames
         row.menu(
-            FBP_MT_GreasePencilScrubKeyframeType.bl_idname,
+            BTL_MT_GreasePencilScrubKeyframeType.bl_idname,
             text="Keyframe Type",
             icon=keyframe_type_icon,
         )
         row = layout.row()
         row.enabled = has_selected_frames
-        row.menu(FBP_MT_GreasePencilScrubMirror.bl_idname, text="Mirror", icon="MOD_MIRROR")
+        row.menu(BTL_MT_GreasePencilScrubMirror.bl_idname, text="Mirror", icon="MOD_MIRROR")
         layout.separator()
 
         row = layout.row()
         row.enabled = has_selected_frames
         row.operator(
-            FBP_OT_DuplicateGreasePencilScrubKeyframes.bl_idname,
+            BTL_OT_DuplicateGreasePencilScrubKeyframes.bl_idname,
             text="Duplicate (Shift+D)",
             icon="DUPLICATE",
         )
         row = layout.row()
         row.enabled = has_selected_frames
         row.operator(
-            FBP_OT_DeleteGreasePencilScrubKeyframes.bl_idname,
+            BTL_OT_DeleteGreasePencilScrubKeyframes.bl_idname,
             text="Delete",
             icon="TRASH",
         )
 
 
-class FBP_PT_GreasePencilScrubSliderPopover(Panel):
-    bl_idname = "FBP_PT_grease_pencil_scrub_slider"
+class BTL_PT_GreasePencilScrubSliderPopover(Panel):
+    bl_idname = "BTL_PT_grease_pencil_scrub_slider"
     bl_label = "Scrub Slider"
     bl_space_type = "VIEW_3D"
     bl_region_type = "HEADER"
@@ -6385,18 +6383,18 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
 
         pinned = is_persistent_scrub_active(context)
         layout.operator(
-            FBP_OT_ToggleGreasePencilScrubSlider.bl_idname,
+            BTL_OT_ToggleGreasePencilScrubSlider.bl_idname,
             text="Unpin Scrub Bar" if pinned else "Pin Scrub Bar",
             icon="PINNED" if pinned else "UNPINNED",
             depress=pinned,
         )
 
         if preferences is not None:
-            body = _scrub_popover_section(layout, "fbp_scrub_bar", "Scrub Bar", "ACTION")
+            body = _scrub_popover_section(layout, "btl_scrub_bar", "Scrub Bar", "ACTION")
             if body is not None:
                 if hasattr(preferences, "gp_scrub_length_ratio"):
                     body.prop(preferences, "gp_scrub_length_ratio", text="Length", slider=True)
@@ -6410,7 +6408,7 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
                 if scene is not None and hasattr(scene, "use_audio_scrub"):
                     body.prop(scene, "use_audio_scrub", text="Audio Scrubbing", icon="SPEAKER", toggle=True)
 
-            body = _scrub_popover_section(layout, "fbp_scrub_return", "Return to Start", "LOOP_BACK")
+            body = _scrub_popover_section(layout, "btl_scrub_return", "Return to Start", "LOOP_BACK")
             if body is not None and hasattr(preferences, "gp_scrub_return_to_start"):
                 body.prop(
                     preferences,
@@ -6426,7 +6424,7 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
                     timing.prop(preferences, "gp_scrub_return_bounce", text="Bounce", slider=True)
 
             body = _scrub_popover_section(
-                layout, "fbp_scrub_speed", "Scrub Speed", "MOUSE_MOVE", default_closed=True
+                layout, "btl_scrub_speed", "Scrub Speed", "MOUSE_MOVE", default_closed=True
             )
             if body is not None:
                 if hasattr(preferences, "gp_scrub_sensitivity"):
@@ -6442,7 +6440,7 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
         gp_data = getattr(obj, "data", None) if _is_live_grease_pencil_object(obj) else None
 
         body = _scrub_popover_section(
-            layout, "fbp_scrub_onion", "Onion Skin", "ONIONSKIN_ON", default_closed=True
+            layout, "btl_scrub_onion", "Onion Skin", "ONIONSKIN_ON", default_closed=True
         )
         if body is not None:
             if preferences is not None and hasattr(preferences, "gp_scrub_show_onion_handles"):
@@ -6459,7 +6457,7 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
 
         scene = getattr(context, "scene", None)
         body = _scrub_popover_section(
-            layout, "fbp_scrub_bookmarks", "Bookmarks", "BOOKMARKS", default_closed=True
+            layout, "btl_scrub_bookmarks", "Bookmarks", "BOOKMARKS", default_closed=True
         )
         if body is not None:
             if preferences is not None and hasattr(preferences, "gp_scrub_show_bookmarks"):
@@ -6468,14 +6466,14 @@ class FBP_PT_GreasePencilScrubSliderPopover(Panel):
                 row = body.row()
                 row.enabled = bool(selected_scrub_bookmark_records(scene))
                 row.operator(
-                    FBP_OT_RemoveScrubBookmark.bl_idname,
+                    BTL_OT_RemoveScrubBookmark.bl_idname,
                     text="Delete Selected Bookmark",
                     icon="TRASH",
                 )
 
         if scene is not None and hasattr(scene, "use_preview_range"):
             body = _scrub_popover_section(
-                layout, "fbp_scrub_preview", "Preview Range", "PREVIEW_RANGE", default_closed=True
+                layout, "btl_scrub_preview", "Preview Range", "PREVIEW_RANGE", default_closed=True
             )
             if body is not None:
                 body.prop(
@@ -6545,12 +6543,12 @@ def _draw_scrub_header_control(layout, context):
         return
     row = layout.row(align=True)
     row.operator(
-        FBP_OT_ToggleGreasePencilScrubSlider.bl_idname,
+        BTL_OT_ToggleGreasePencilScrubSlider.bl_idname,
         text="",
         depress=is_persistent_scrub_active(context),
-        **floating_timeline_icon_kwargs("ACTION"),
+        **icon_kwargs("floating_timeline", "ACTION"),
     )
-    preferences = fbp_get_addon_preferences(context)
+    preferences = get_addon_preferences(context)
     if preferences is not None and hasattr(preferences, "gp_scrub_return_to_start"):
         # Return to Start is used often enough to sit next to the pin; the
         # Onion Skin interface stays in the menu.
@@ -6562,7 +6560,7 @@ def _draw_scrub_header_control(layout, context):
             toggle=True,
         )
     row.popover(
-        panel=FBP_PT_GreasePencilScrubSliderPopover.bl_idname,
+        panel=BTL_PT_GreasePencilScrubSliderPopover.bl_idname,
         text="",
     )
 
@@ -6594,7 +6592,7 @@ class _ScrubCenterLayoutProxy:
                 _draw_scrub_header_control(self._layout, self._context)
             except Exception as exc:
                 # An optional add-on button must not suppress native controls.
-                fbp_warn_once("scrub.header_center_control",
+                warn_once("scrub.header_center_control",
                               "Could not draw the centered Scrub Bar controls", exc)
         return result
 
@@ -6614,7 +6612,7 @@ def _draw_scrub_center_header(self, context):
     # Execute Blender's original function unchanged. Only its root layout's
     # first spacer is intercepted; no copied header, source rewriting or mode
     # branches. Other add-ons' appended/prepended callbacks stay in place.
-    original = _draw_scrub_center_header._fbp_original_draw
+    original = _draw_scrub_center_header._btl_original_draw
     return original(_ScrubCenterHeaderProxy(self, context), context)
 
 
@@ -6629,16 +6627,16 @@ def _register_header():
         for index, callback in enumerate(callbacks):
             if (getattr(callback, "__module__", "") == "bl_ui.space_view3d"
                     and getattr(callback, "__name__", "") == "draw"):
-                _draw_scrub_center_header._fbp_original_draw = callback
-                _draw_scrub_center_header._fbp_scrub_center_patch = True
+                _draw_scrub_center_header._btl_original_draw = callback
+                _draw_scrub_center_header._btl_scrub_center_patch = True
                 callbacks[index] = _draw_scrub_center_header
                 _HEADER_REGISTERED = True
                 return
-        fbp_warn_once("scrub.header_center_missing",
+        warn_once("scrub.header_center_missing",
                       "Native View3D header callback not found; Scrub Bar header hook skipped")
     except Exception as exc:
         _unregister_header()
-        fbp_warn("Could not add the Grease Pencil Scrub Bar header icon", exc)
+        warn("Could not add the Grease Pencil Scrub Bar header icon", exc)
 
 
 def _unregister_header():
@@ -6646,8 +6644,8 @@ def _unregister_header():
     try:
         callbacks = getattr(bpy.types.VIEW3D_HT_header.draw, "_draw_funcs", ())
         for index, callback in enumerate(callbacks):
-            if bool(getattr(callback, "_fbp_scrub_center_patch", False)):
-                callbacks[index] = callback._fbp_original_draw
+            if bool(getattr(callback, "_btl_scrub_center_patch", False)):
+                callbacks[index] = callback._btl_original_draw
     except (AttributeError, RuntimeError, ValueError):
         pass
     _HEADER_REGISTERED = False
@@ -6655,6 +6653,10 @@ def _unregister_header():
 
 class _ScrubPreviewOverlay:
     """Live, non-interactive slider preview used by Add-on Preferences."""
+
+    # The shared draw code reads the Timeline markers of the live operator;
+    # the preview shows none (Frame By Plane 9.1 logged an error here).
+    _native_marker_records = ()
 
     def _layout(self, region):
         return _scrub_layout_for_state(self, region)
@@ -6707,7 +6709,7 @@ class _ScrubPreviewOverlay:
         _apply_inverted_scrub_ink(self, context)
         try:
             self._ui_scale = max(0.5, float(context.preferences.system.ui_scale))
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             self._ui_scale = 1.0
         self._area_pointer = int(area.as_pointer())
         self._origin_frame = int(scene.frame_current)
@@ -6740,7 +6742,7 @@ class _ScrubPreviewOverlay:
             return
         context = bpy.context
         if self.configure(context):
-            FBP_OT_GreasePencilFrameScrub._draw_callback(self)
+            BTL_OT_GreasePencilFrameScrub._draw_callback(self)
 
 
 def _preview_redraw_areas():
@@ -6758,7 +6760,7 @@ def _preview_redraw_areas():
                     redraw_areas.append(area)
                 elif area_type == "VIEW_3D":
                     redraw_areas.append(area)
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return (), False
     return tuple(redraw_areas), preferences_open
 
@@ -6769,7 +6771,7 @@ def _tag_preview_redraw(areas=None):
     for area in tuple(areas or ()):
         try:
             area.tag_redraw()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             continue
 
 
@@ -6786,9 +6788,9 @@ def _stop_scrub_preview():
     if handle is not None:
         try:
             bpy.types.SpaceView3D.draw_handler_remove(handle, "WINDOW")
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
-    cancel_scheduled_prefixes("grease_pencil.scrub_preview")
+    cancel_prefixes("grease_pencil.scrub_preview")
     _tag_preview_redraw()
 
 
@@ -6816,7 +6818,7 @@ def _start_scrub_preview():
             "POST_PIXEL",
         )
         _PREVIEW_ACTIVE = True
-        if not schedule_once(
+        if not schedule(
             "grease_pencil.scrub_preview.watchdog",
             _scrub_preview_watchdog,
             first_interval=0.05,
@@ -6824,16 +6826,16 @@ def _start_scrub_preview():
             raise RuntimeError("Could not schedule the scrub preview watchdog")
         _tag_preview_redraw()
         return True
-    except FBP_DATA_ERRORS as exc:
-        fbp_warn("Could not start the Frame Scrub Slider preview", exc)
+    except DATA_ERRORS as exc:
+        warn("Could not start the Frame Scrub Slider preview", exc)
         _stop_scrub_preview()
         return False
 
 
-class FBP_OT_GreasePencilScrubPreview(Operator):
+class BTL_OT_GreasePencilScrubPreview(Operator):
     """Toggle a temporary live slider preview while Preferences stay open."""
 
-    bl_idname = "fbp.grease_pencil_scrub_preview"
+    bl_idname = "btl.grease_pencil_scrub_preview"
     bl_label = "Preview Frame Scrub Slider"
     bl_description = "Show the slider in visible 3D Viewports while editing its Preferences; it closes automatically with Preferences"
     bl_options = {"INTERNAL"}
@@ -6882,8 +6884,8 @@ def scrub_scene_frame(scene, frame):
     scene.frame_set(frame)
 
 
-class FBP_OT_TimelineHoldScrub(Operator):
-    bl_idname = "fbp.timeline_hold_scrub"
+class BTL_OT_TimelineHoldScrub(Operator):
+    bl_idname = "btl.timeline_hold_scrub"
     bl_label = "Hold to Scrub"
     bl_description = (
         "Hold < and move left or right to scrub the playhead from where it is. "
@@ -6906,7 +6908,7 @@ class FBP_OT_TimelineHoldScrub(Operator):
     def _view_frame(self, context, region_x):
         try:
             return float(context.region.view2d.region_to_view(float(region_x), 0.0)[0])
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             return None
 
     def invoke(self, context, event):
@@ -6917,7 +6919,7 @@ class FBP_OT_TimelineHoldScrub(Operator):
         self._activation_type = str(event.type)
         self._timer = None
         self._returning = False
-        preferences = fbp_get_addon_preferences(context)
+        preferences = get_addon_preferences(context)
         try:
             self._shift_factor = max(0.02, min(1.0, float(getattr(preferences, "gp_scrub_shift_factor", 0.25))))
             self._return_to_start = bool(getattr(preferences, "gp_scrub_return_to_start", True))
@@ -6931,7 +6933,7 @@ class FBP_OT_TimelineHoldScrub(Operator):
         context.window_manager.modal_handler_add(self)
         try:
             context.window.cursor_modal_set("SCROLL_X")
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         return {"RUNNING_MODAL"}
 
@@ -6939,19 +6941,19 @@ class FBP_OT_TimelineHoldScrub(Operator):
         try:
             if int(frame) != int(context.scene.frame_current):
                 scrub_scene_frame(context.scene, frame)
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def _finish(self, context, result):
         if self._timer is not None:
             try:
                 context.window_manager.event_timer_remove(self._timer)
-            except FBP_DATA_ERRORS:
+            except DATA_ERRORS:
                 pass
             self._timer = None
         try:
             context.window.cursor_modal_restore()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
         return result
 
@@ -6962,7 +6964,7 @@ class FBP_OT_TimelineHoldScrub(Operator):
         self._timer = context.window_manager.event_timer_add(1.0 / 60.0, window=context.window)
         try:
             context.window.cursor_modal_restore()
-        except FBP_DATA_ERRORS:
+        except DATA_ERRORS:
             pass
 
     def modal(self, context, event):
@@ -7017,31 +7019,31 @@ class FBP_OT_TimelineHoldScrub(Operator):
 
 
 _classes = (
-    FBP_OT_TimelineHoldScrub,
-    FBP_OT_GreasePencilFrameScrub,
-    FBP_OT_ToggleGreasePencilScrubSlider,
-    FBP_OT_ToggleScrubOnionInterface,
-    FBP_OT_CopyGreasePencilScrubKeyframes,
-    FBP_OT_PasteGreasePencilScrubKeyframes,
-    FBP_OT_DuplicateGreasePencilScrubKeyframes,
-    FBP_OT_DeleteGreasePencilScrubKeyframes,
-    FBP_OT_SelectAllGreasePencilScrubKeyframes,
-    FBP_OT_MirrorGreasePencilScrubKeyframes,
-    FBP_OT_AddScrubBookmark,
-    FBP_OT_RenameScrubBookmark,
-    FBP_OT_SetScrubBookmarkColor,
-    FBP_OT_SelectScrubBookmarks,
-    FBP_OT_RemoveScrubBookmark,
-    FBP_OT_DeleteAllScrubBookmarks,
-    FBP_OT_DuplicateScrubBookmarks,
-    FBP_OT_SetGreasePencilScrubKeyframeType,
-    FBP_OT_SetGreasePencilScrubPosition,
-    FBP_MT_GreasePencilScrubKeyframeType,
-    FBP_MT_GreasePencilScrubMirror,
-    FBP_MT_ScrubBookmarkColor,
-    FBP_MT_GreasePencilScrubContextMenu,
-    FBP_PT_GreasePencilScrubSliderPopover,
-    FBP_OT_GreasePencilScrubPreview,
+    BTL_OT_TimelineHoldScrub,
+    BTL_OT_GreasePencilFrameScrub,
+    BTL_OT_ToggleGreasePencilScrubSlider,
+    BTL_OT_ToggleScrubOnionInterface,
+    BTL_OT_CopyGreasePencilScrubKeyframes,
+    BTL_OT_PasteGreasePencilScrubKeyframes,
+    BTL_OT_DuplicateGreasePencilScrubKeyframes,
+    BTL_OT_DeleteGreasePencilScrubKeyframes,
+    BTL_OT_SelectAllGreasePencilScrubKeyframes,
+    BTL_OT_MirrorGreasePencilScrubKeyframes,
+    BTL_OT_AddScrubBookmark,
+    BTL_OT_RenameScrubBookmark,
+    BTL_OT_SetScrubBookmarkColor,
+    BTL_OT_SelectScrubBookmarks,
+    BTL_OT_RemoveScrubBookmark,
+    BTL_OT_DeleteAllScrubBookmarks,
+    BTL_OT_DuplicateScrubBookmarks,
+    BTL_OT_SetGreasePencilScrubKeyframeType,
+    BTL_OT_SetGreasePencilScrubPosition,
+    BTL_MT_GreasePencilScrubKeyframeType,
+    BTL_MT_GreasePencilScrubMirror,
+    BTL_MT_ScrubBookmarkColor,
+    BTL_MT_GreasePencilScrubContextMenu,
+    BTL_PT_GreasePencilScrubSliderPopover,
+    BTL_OT_GreasePencilScrubPreview,
 )
 _registered_classes = globals().get("_registered_classes", [])
 if not isinstance(_registered_classes, list):
@@ -7071,22 +7073,22 @@ def _register_keymaps():
         remove_matching_keymap_items(
             keymap,
             lambda item: str(getattr(item, "idname", "") or "") in {
-                FBP_OT_GreasePencilFrameScrub.bl_idname,
-                "fbp.grease_pencil_keyframe_type_pie",
+                BTL_OT_GreasePencilFrameScrub.bl_idname,
+                "btl.grease_pencil_keyframe_type_pie",
             },
         )
         for event_type, shift in (("GRLESS", False), ("COMMA", True)):
             try:
                 item = keymap.keymap_items.new(
-                    FBP_OT_GreasePencilFrameScrub.bl_idname,
+                    BTL_OT_GreasePencilFrameScrub.bl_idname,
                     type=event_type,
                     value="PRESS",
                     shift=shift,
                 )
                 _GP_SCRUB_KEYMAPS.append((keymap, item))
                 registered = True
-            except FBP_DATA_ERRORS as exc:
-                fbp_warn(
+            except DATA_ERRORS as exc:
+                warn(
                     f"Could not register {keymap_name} scrub shortcut {event_type}",
                     exc,
                 )
@@ -7099,25 +7101,27 @@ def _register_keymaps():
             continue
         remove_matching_keymap_items(
             keymap,
-            lambda item: str(getattr(item, "idname", "") or "") == FBP_OT_TimelineHoldScrub.bl_idname,
+            lambda item: str(getattr(item, "idname", "") or "") == BTL_OT_TimelineHoldScrub.bl_idname,
         )
         for event_type, shift in (("GRLESS", False), ("COMMA", True)):
             try:
                 item = keymap.keymap_items.new(
-                    FBP_OT_TimelineHoldScrub.bl_idname,
+                    BTL_OT_TimelineHoldScrub.bl_idname,
                     type=event_type,
                     value="PRESS",
                     shift=shift,
                 )
                 _GP_SCRUB_KEYMAPS.append((keymap, item))
                 registered = True
-            except FBP_DATA_ERRORS as exc:
-                fbp_warn(f"Could not register {keymap_name} scrub shortcut {event_type}", exc)
+            except DATA_ERRORS as exc:
+                warn(f"Could not register {keymap_name} scrub shortcut {event_type}", exc)
     return registered
 
 
 def refresh_keymaps():
-    return refresh_keymap_registration(_register_keymaps)
+    if bool(getattr(bpy.app, "background", False)):
+        return False
+    return bool(_register_keymaps())
 
 
 def quiesce_scrub_runtime():
@@ -7131,8 +7135,38 @@ def quiesce_scrub_runtime():
     try:
         active._cleanup(bpy.context)
         return True
-    except FBP_DATA_ERRORS:
+    except DATA_ERRORS:
         return False
+
+
+# Undo/Redo: Blender restores Scene.frame_current with the edit it undoes. Keep
+# the frame chosen with the Scrub Bar while the stroke or edit itself is undone.
+@bpy.app.handlers.persistent
+def btl_scrub_history_pre(scene, *_args):
+    prepare_scrub_history_restore(scene)
+
+
+@bpy.app.handlers.persistent
+def btl_scrub_history_post(scene, *_args):
+    restore_scrub_history_frame(scene)
+
+
+_HISTORY_HANDLERS = (
+    ("undo_pre", btl_scrub_history_pre),
+    ("redo_pre", btl_scrub_history_pre),
+    ("undo_post", btl_scrub_history_post),
+    ("redo_post", btl_scrub_history_post),
+)
+
+
+def _register_history_handlers():
+    for name, callback in _HISTORY_HANDLERS:
+        append_handler_once(getattr(bpy.app.handlers, name), callback)
+
+
+def _unregister_history_handlers():
+    for name, callback in _HISTORY_HANDLERS:
+        remove_handlers_by_name(getattr(bpy.app.handlers, name), callback.__name__)
 
 
 def register():
@@ -7142,7 +7176,9 @@ def register():
         _registered_classes.extend(register_interactive_classes(_classes))
         _register_header()
         _register_keymaps()
+        _register_history_handlers()
     except Exception:
+        _unregister_history_handlers()
         _unregister_header()
         _unregister_keymaps()
         unregister_classes(tuple(_registered_classes))
@@ -7151,6 +7187,7 @@ def register():
 
 
 def unregister():
+    _unregister_history_handlers()
     _clear_scrub_frame_clipboard()
     clear_scrub_history_frame_state()
     _PERSISTENT_SCRUB_BINDINGS.clear()

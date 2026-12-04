@@ -14,13 +14,13 @@ from __future__ import annotations
 import bpy
 from bpy.props import BoolProperty
 from bpy.types import Operator
+from ._shared.prefs import get_addon_preferences
+from ._shared.registration import register_classes, unregister_classes
 
-from .interface_preferences import fbp_get_addon_preferences
-from .registration import register_classes, unregister_classes
 
 
 # Preference name -> operator idname whose buttons it hides.
-FBP_PLAYBACK_BUTTON_PREFS = (
+BTL_PLAYBACK_BUTTON_PREFS = (
     ("playback_show_jump_endpoints", "screen.frame_jump"),
     ("playback_show_jump_keyframes", "screen.keyframe_jump"),
     ("playback_show_jump_delta", "screen.time_jump"),
@@ -97,7 +97,7 @@ class _FilteredLayout:
             except (AttributeError, TypeError, ValueError):
                 pass
             button.operator(
-                FBP_OT_SetRangeToCurrentFrame.bl_idname, text="", icon=_PICK_ICON,
+                BTL_OT_SetRangeToCurrentFrame.bl_idname, text="", icon=_PICK_ICON,
             ).end = property in _RANGE_END_PROPS
         return self._layout.prop(data, property, *args, **kwargs)
 
@@ -115,13 +115,13 @@ class _FilteredLayout:
         setattr(self._layout, name, value)
 
 
-def fbp_hidden_playback_operators(context=None):
+def btl_hidden_playback_operators(context=None):
     """Return the operator idnames whose header buttons are switched off."""
-    prefs = fbp_get_addon_preferences(context)
+    prefs = get_addon_preferences(context)
     if prefs is None:
         return frozenset(), False
     hidden = frozenset(
-        idname for prop, idname in FBP_PLAYBACK_BUTTON_PREFS
+        idname for prop, idname in BTL_PLAYBACK_BUTTON_PREFS
         if not bool(getattr(prefs, prop, True))
     )
     return hidden, not bool(getattr(prefs, _PLAY_REVERSE_PREF, True))
@@ -130,22 +130,22 @@ def fbp_hidden_playback_operators(context=None):
 def _make_wrapper(original):
     def playback_controls(layout, context):
         try:
-            hidden, hide_reverse = fbp_hidden_playback_operators(context)
+            hidden, hide_reverse = btl_hidden_playback_operators(context)
         except (AttributeError, ReferenceError, RuntimeError, TypeError):
             hidden, hide_reverse = frozenset(), False
         return original(_FilteredLayout(layout, hidden, hide_reverse), context)
 
-    playback_controls._fbp_original = original
+    playback_controls._btl_original = original
     return playback_controls
 
 
-def fbp_draw_playback_button_options(self, context):
+def btl_draw_playback_button_options(self, context):
     """Show-button checkboxes at the bottom of the Playback Options popover.
 
     Same split layout as Blender's Wrap Timeline Navigation checkbox above:
     the checkboxes line up with it in the value column.
     """
-    prefs = fbp_get_addon_preferences(context)
+    prefs = get_addon_preferences(context)
     if prefs is None:
         return
     layout = self.layout
@@ -166,8 +166,8 @@ def _range_scene(context):
     return context.scene
 
 
-class FBP_OT_SetRangeToCurrentFrame(Operator):
-    bl_idname = "fbp.set_range_to_current_frame"
+class BTL_OT_SetRangeToCurrentFrame(Operator):
+    bl_idname = "btl.set_range_to_current_frame"
     bl_label = "Set to Current Frame"
     bl_description = "Set the Start or End of the frame range (the preview range when it is on) to the current frame"
     bl_options = {"REGISTER", "UNDO", "INTERNAL"}
@@ -202,7 +202,7 @@ class FBP_OT_SetRangeToCurrentFrame(Operator):
         return {"FINISHED"}
 
 
-classes = (FBP_OT_SetRangeToCurrentFrame,)
+classes = (BTL_OT_SetRangeToCurrentFrame,)
 
 
 def _patch_playback_controls():
@@ -217,7 +217,7 @@ def _patch_playback_controls():
         current = getattr(module, "playback_controls", None)
         if not callable(current):
             continue
-        base = getattr(current, "_fbp_original", current)
+        base = getattr(current, "_btl_original", current)
         if original is None:
             original = _make_wrapper(base)
         _PATCHED_MODULES[name] = (module, base)
@@ -227,7 +227,7 @@ def _patch_playback_controls():
 def _restore_playback_controls():
     for module, base in _PATCHED_MODULES.values():
         current = getattr(module, "playback_controls", None)
-        if getattr(current, "_fbp_original", None) is not None:
+        if getattr(current, "_btl_original", None) is not None:
             module.playback_controls = base
     _PATCHED_MODULES.clear()
 
@@ -238,10 +238,10 @@ def _append_options():
         if panel is None:
             continue
         try:
-            panel.remove(fbp_draw_playback_button_options)
+            panel.remove(btl_draw_playback_button_options)
         except (ValueError, RuntimeError):
             pass
-        panel.append(fbp_draw_playback_button_options)
+        panel.append(btl_draw_playback_button_options)
         _OPTIONS_PANEL.append(panel)
         return
 
@@ -249,7 +249,7 @@ def _append_options():
 def _remove_options():
     for panel in _OPTIONS_PANEL:
         try:
-            panel.remove(fbp_draw_playback_button_options)
+            panel.remove(btl_draw_playback_button_options)
         except (ValueError, RuntimeError):
             pass
     _OPTIONS_PANEL.clear()
@@ -280,7 +280,7 @@ def unregister():
 
 
 __all__ = (
-    "FBP_PLAYBACK_BUTTON_PREFS",
-    "fbp_draw_playback_button_options",
-    "fbp_hidden_playback_operators",
+    "BTL_PLAYBACK_BUTTON_PREFS",
+    "btl_draw_playback_button_options",
+    "btl_hidden_playback_operators",
 )

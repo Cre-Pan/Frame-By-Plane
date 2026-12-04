@@ -3,7 +3,7 @@
 Needs a window (the link works on editor regions), so it does not run in the
 background feature gate. On Linux without a display:
     xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
-        --python-exit-code 1 --python frame_by_plane/tests/timeline_link_regression.py
+        --python-exit-code 1 --python better_timeline/tests/timeline_link_regression.py
 
 Checks, on the factory Layout screen split into a Timeline and a Graph Editor:
 
@@ -31,8 +31,8 @@ from pathlib import Path
 import bpy
 
 
-PACKAGE_NAME = os.environ.get("FBP_TEST_PACKAGE", "frame_by_plane")
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Run with Better Timeline installed as an extension (see tests/README.md).
+PACKAGE_NAME = os.environ.get("BTL_TEST_PACKAGE", "bl_ext.user_default.better_timeline")
 addon = importlib.import_module(PACKAGE_NAME)
 addon.register()
 link = importlib.import_module(f"{PACKAGE_NAME}.timeline_link")
@@ -122,13 +122,13 @@ def step_graph_zoom():
 
 def step_timeline_pan():
     _check("aligned after Timeline pan", _aligned())
-    bpy.context.window_manager.fbp_link_timelines = False
+    bpy.context.window_manager.btl_link_timelines = False
     _op(0, bpy.ops.view2d.pan, deltax=-300, deltay=0)
 
 
 def step_off():
     _check("toggle off leaves editors alone", not _aligned())
-    bpy.context.window_manager.fbp_link_timelines = True
+    bpy.context.window_manager.btl_link_timelines = True
 
 
 def step_on_again():

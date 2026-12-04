@@ -265,6 +265,7 @@ ROUTES: dict[str, RouteSpec] = {
                 ),
                 help_notes=(
                     "Additive Drawing copies the previous drawing into the new keyframe.",
+                    "Hold < comes with the Better Timeline add-on.",
                     "Allow Negative Frames in Preferences lets the scrub go below frame 0.",
                 ),
             ),
@@ -3717,13 +3718,47 @@ def quiesce_live_tutorial():
         return False
 
 
+# The Better add-ons announce some actions through a table in the driver
+# namespace (their shared/events.py), since add-ons cannot import each other.
+# Better Timeline sends "scrub_bar.started" when < starts the Scrub Bar.
+_BETTER_EVENTS_KEY = "better_addons_events"
+_BETTER_EVENTS_OWNER = "frame_by_plane.live_tutorial"
+_BETTER_EVENT_TASKS = {"scrub_bar.started": ("draw_scrub",)}
+
+
+def _on_better_event(task_keys):
+    def callback(context):
+        fbp_notify_tutorial_action(context or bpy.context, *task_keys)
+    return callback
+
+
+def _subscribe_better_events() -> None:
+    try:
+        table = bpy.app.driver_namespace.setdefault(_BETTER_EVENTS_KEY, {})
+        for event, task_keys in _BETTER_EVENT_TASKS.items():
+            table.setdefault(event, {})[_BETTER_EVENTS_OWNER] = _on_better_event(task_keys)
+    except (AttributeError, TypeError, RuntimeError):
+        pass
+
+
+def _unsubscribe_better_events() -> None:
+    try:
+        table = bpy.app.driver_namespace.get(_BETTER_EVENTS_KEY)
+        for listeners in (table or {}).values():
+            listeners.pop(_BETTER_EVENTS_OWNER, None)
+    except (AttributeError, TypeError, RuntimeError):
+        pass
+
+
 def register() -> None:
     quiesce_live_tutorial()
     register_interactive_classes(CLASSES)
+    _subscribe_better_events()
 
 
 def unregister() -> None:
     global _COLOR_SHADER, _IMAGE_SHADER, _IMAGE_SHADER_SUPPORTS_TINT, _RESUME_STATE, _RESUME_SCENE_PTR
+    _unsubscribe_better_events()
     quiesce_live_tutorial()
     unregister_classes(CLASSES)
     _RESUME_STATE = None

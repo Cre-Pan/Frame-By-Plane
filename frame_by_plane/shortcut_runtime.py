@@ -63,7 +63,6 @@ SHORTCUT_PREFERENCE_DEFAULTS = {
     "shortcut_tab_layer_edit": True,
     "shortcut_layer_pose": True,
     "shortcut_gp_alt_s_guard": True,
-    "shortcut_gp_frame_scrub": True,
     "shortcut_click_through_alpha": True,
 }
 
@@ -175,7 +174,7 @@ def refresh_all_shortcuts() -> None:
     if bool(getattr(bpy.app, "background", False)):
         return
     package = __package__ or "frame_by_plane"
-    for module_name in ("operators", "viewport_pie", "grease_pencil_scrub", "grease_pencil_bridge"):
+    for module_name in ("operators", "viewport_pie", "grease_pencil_bridge"):
         try:
             module = importlib.import_module(f".{module_name}", package)
             refresh = getattr(module, "refresh_keymaps", None)

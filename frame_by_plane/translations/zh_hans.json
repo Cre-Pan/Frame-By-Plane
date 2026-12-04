@@ -7860,5 +7860,7 @@
 "Select Last Shape": "选择最后的形状",
 "When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "切换到选择工具时，会选中刚绘制的形状及其控件",
 "Delete Selected": "删除所选",
-"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "在绘制模式下使用选择工具时，按 X 或 Delete 删除所选的点和笔画"
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "在绘制模式下使用选择工具时，按 X 或 Delete 删除所选的点和笔画",
+"Hold < comes with the Better Timeline add-on.": "按住 < 由 Better Timeline 插件提供。",
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar、Link Timelines 和播放按钮现在位于 Better Timeline 插件中。"
 }

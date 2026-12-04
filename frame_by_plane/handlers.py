@@ -705,16 +705,10 @@ def fbp_undo_pre_handler(_scene):
     """Enter the history guard without changing Blender data or timer ownership.
 
     In Blender 5.2 Eevee may still acquire Image buffers on worker threads while
-    Undo begins. The only pre-history work is a process-only snapshot of the
-    Scrub Slider playhead; cache/timer cleanup remains deferred to the watchdog.
+    Undo begins. Cache/timer cleanup remains deferred to the watchdog.
     """
     if fbp_registration_busy():
         return
-    try:
-        from .grease_pencil_scrub import prepare_scrub_history_restore
-        prepare_scrub_history_restore(_scene)
-    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-        pass
     fbp_set_undo_guard(True, timeout=_FBP_UNDO_FAILSAFE_SECONDS)
     # Process-only invalidation: do not unregister Blender timers or clear
     # runtime caches while Main/history replacement is still in progress.
@@ -763,15 +757,6 @@ def fbp_undo_post_handler(scene):
         call_service("endurance.note_undo")
     except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
-    # Blender restores Scene.frame_current with the GP edit snapshot. Keep the
-    # frame explicitly chosen through the Scrub Slider while leaving the stroke,
-    # sculpt or edit operation itself undone. The global undo guard is already
-    # active, so addon frame callbacks remain mutation-free here.
-    try:
-        from .grease_pencil_scrub import restore_scrub_history_frame
-        restore_scrub_history_frame(scene)
-    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-        pass
     _fbp_history_post_handler()
 
 
@@ -782,11 +767,6 @@ def fbp_redo_post_handler(scene):
     try:
         call_service("endurance.note_redo")
     except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-        pass
-    try:
-        from .grease_pencil_scrub import restore_scrub_history_frame
-        restore_scrub_history_frame(scene)
-    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
     _fbp_history_post_handler()
 
