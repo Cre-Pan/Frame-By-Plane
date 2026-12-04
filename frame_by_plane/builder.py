@@ -21,7 +21,7 @@ from .materials import (
 from .runtime import fbp_warn as _fbp_warn, fbp_set_rna_property_silent, fbp_creation_start_frame, FBP_DATA_ERRORS, FBP_DATA_IO_ERRORS
 
 
-FBP_CROP_EXTEND_CONTRACT_VERSION = 4
+FBP_CROP_EXTEND_CONTRACT_VERSION = 5
 
 
 # SECTION 02 - Mesh / Object creation #
@@ -1053,19 +1053,43 @@ def build_fbp_color_rig(context, name, color, use_emission=True, holdout=False, 
 _FBP_EXTEND_MAX_TILES = 64
 
 
-def _fbp_extend_axis_segments(low, high, u_low, u_high, before, after, world_per_uv, mode):
+def _fbp_edge_pixel_uvs(u_low, u_high, pixels):
+    """Return the UVs of the centres of the first and last pixel kept by a crop.
+
+    Edge Pixel gives every added face one UV. Placed on the crop line itself it
+    sits between the last kept pixel and the first cropped one, so Closest
+    sampling flickers between them (speckles) and Linear sampling blends them:
+    after Crop Alpha the cropped pixel is transparent and the border came out
+    half transparent or dotted. The centre of the pixel inside the crop gives
+    exactly that pixel's colour with either interpolation. ``pixels`` is the
+    image size on this axis; 0 (unknown) keeps the crop line.
+    """
+    if pixels <= 0:
+        return u_low, u_high
+    epsilon = 1.0e-6
+    first = math.floor(u_low * pixels + epsilon)
+    last = math.ceil(u_high * pixels - epsilon) - 1
+    first = max(0, min(int(pixels) - 1, first))
+    last = max(first, min(int(pixels) - 1, last))
+    return (first + 0.5) / pixels, (last + 0.5) / pixels
+
+
+def _fbp_extend_axis_segments(low, high, u_low, u_high, before, after, world_per_uv, mode, pixels=0):
     """Return ``(positions, uv_pairs)`` for one axis of the Extend grid.
 
     ``positions`` are the vertex coordinates along the axis and ``uv_pairs``
     the ``(uv_at_start, uv_at_end)`` of every segment between them. Extension
     segments sample the *cropped* image: Repeat tiles it, Repeat Flipped
     alternates mirrored tiles starting at the crop edge, Transparent stays
-    outside the image and Edge Pixel holds the crop-edge pixel. The texture's
-    own wrapping cannot do this once the image is cropped, because the pixels
-    just past the crop edge are the ones the crop removed.
+    outside the image and Edge Pixel holds the pixel just inside the crop edge
+    (see ``_fbp_edge_pixel_uvs``). The texture's own wrapping cannot do this
+    once the image is cropped, because the pixels just past the crop edge are
+    the ones the crop removed.
     """
     width = max(u_high - u_low, 1.0e-9)
     mode = str(mode or "MIRROR").upper()
+    edge_low, edge_high = _fbp_edge_pixel_uvs(u_low, u_high, pixels)
+    edge_samples = {u_low: edge_low, u_high: edge_high}
 
     def outward(amount, edge_uv, far_uv, outside_uv):
         # Segments from the crop edge outward, nearest first; each item is
@@ -1074,11 +1098,12 @@ def _fbp_extend_axis_segments(low, high, u_low, u_high, before, after, world_per
             return []
         if mode == "TRANSPARENT":
             return [(amount, outside_uv, outside_uv)]
+        edge_sample = edge_samples.get(edge_uv, edge_uv)
         if mode not in {"REPEAT", "MIRROR"}:
-            return [(amount, edge_uv, edge_uv)]
+            return [(amount, edge_sample, edge_sample)]
         tiles = int(math.ceil(amount / width - 1.0e-9))
         if tiles > _FBP_EXTEND_MAX_TILES:
-            return [(amount, edge_uv, edge_uv)]
+            return [(amount, edge_sample, edge_sample)]
         direction = 1.0 if far_uv > edge_uv else -1.0
         result = []
         remaining = amount
@@ -1270,10 +1295,10 @@ def set_plane_mesh_extension(rig, left=0.0, right=0.0, bottom=0.0, top=0.0, mode
             # Extension starts exactly at the crop edge and samples only the
             # cropped image (see _fbp_extend_axis_segments).
             xs, x_uvs = _fbp_extend_axis_segments(
-                x0, x1, u0, u1, left / 2.0, right / 2.0, 2.0 * base_x, mode,
+                x0, x1, u0, u1, left / 2.0, right / 2.0, 2.0 * base_x, mode, source_width,
             )
             ys, y_uvs = _fbp_extend_axis_segments(
-                y0, y1, v0, v1, bottom / 2.0, top / 2.0, 2.0 * base_y, mode,
+                y0, y1, v0, v1, bottom / 2.0, top / 2.0, 2.0 * base_y, mode, source_height,
             )
         else:
             xs = [x0 - (left * base_x), x0, x1, x1 + (right * base_x)]
@@ -1357,6 +1382,35 @@ def set_plane_mesh_extension(rig, left=0.0, right=0.0, bottom=0.0, top=0.0, mode
     except FBP_DATA_IO_ERRORS:
         pass
     return True
+
+def fbp_upgrade_edge_pixel_extend_meshes():
+    """Rebuild Edge Pixel Extend meshes saved before the pixel-centre sampling.
+
+    Only cropped layers with Extend in Edge Pixel mode are touched; their mesh
+    is rebuilt in place and transforms are kept. Returns how many changed.
+    """
+    changed = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()):
+        try:
+            if not bool(getattr(rig, "is_fbp_control", False)):
+                continue
+            if str(getattr(rig, "fbp_extend_mode", "") or "").upper() != "EDGE":
+                continue
+            plane = getattr(rig, "fbp_plane_target", None)
+            if not plane or not getattr(plane, "data", None):
+                continue
+            if int(plane.get("fbp_crop_extend_contract_version", 0) or 0) >= FBP_CROP_EXTEND_CONTRACT_VERSION:
+                continue
+            extend = [float(getattr(rig, f"fbp_extend_{side}", 0.0) or 0.0) for side in ("left", "right", "bottom", "top")]
+            crop = [float(getattr(rig, f"fbp_crop_{side}", 0.0) or 0.0) for side in ("left", "right", "bottom", "top")]
+            if max(extend) <= 1.0e-8 or max(crop) <= 1.0e-8:
+                continue
+            if set_plane_mesh_extension(rig, *extend, "EDGE", *crop):
+                changed += 1
+        except FBP_DATA_IO_ERRORS:
+            continue
+    return changed
+
 
 # SECTION 05 - Fit to Camera #
 def fbp_rig_base_image_size(rig):

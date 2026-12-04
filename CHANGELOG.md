@@ -2,6 +2,14 @@
 
 All notable public changes to Frame By Plane are documented here.
 
+## [Unreleased]
+
+### Extend: Edge Pixel after Crop and Crop Alpha
+
+- **Edge Pixel now repeats the pixel at the edge of the cropped image.** After Crop or Crop Alpha the faces added by Extend sampled the crop line itself, which lies between the last pixel kept and the first one cropped away: the border came out dotted with the cropped pixels (after Crop Alpha, transparent dots), or half transparent with Linear interpolation, and the corners were nearly empty. They now sample the centre of the last pixel inside the crop, on every side and in the corners. A crop that ends inside a pixel repeats that pixel.
+- Files saved with an earlier version are rebuilt when opened (only cropped layers with Extend in Edge Pixel; transforms are kept).
+- New edge_pixel_crop_regression.py (in the 7.2 feature gate).
+
 ## [9.1.0] - Unreleased
 
 ### Release

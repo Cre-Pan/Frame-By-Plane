@@ -680,8 +680,15 @@ def test_extend_after_crop_starts_at_crop_edge():
                     # Never sample the pixels the crop removed.
                     assert all(u >= u_crop - 1.0e-6 for u in values), (mode, values)
                 edge_values = [u for x, u in points if abs(x - crop_edge) < 1.0e-6]
-                if mode in {"MIRROR", "EDGE"} and edge_values:
+                if mode == "MIRROR" and edge_values:
                     assert all(abs(u - u_crop) < 1.0e-6 for u in edge_values), (mode, edge_values)
+                if mode == "EDGE" and edge_values:
+                    # Edge Pixel holds the centre of the first kept pixel,
+                    # never the crop line between it and a cropped pixel.
+                    width = int(rig.get("fbp_source_width", 0) or 0)
+                    u_pixel = builder._fbp_edge_pixel_uvs(u_crop, 1.0, width)[0]
+                    assert u_crop - 1.0e-6 <= u_pixel < u_crop + 1.0 / max(width, 1), (u_pixel, width)
+                    assert all(abs(u - u_pixel) < 1.0e-6 for u in edge_values), (mode, edge_values)
                 if mode == "REPEAT" and edge_values:
                     assert all(abs(u - 1.0) < 1.0e-6 for u in edge_values), (mode, edge_values)
         # Without a crop the original 3x3 layout is kept.
