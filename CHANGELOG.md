@@ -19,7 +19,7 @@ All notable public changes to Frame By Plane are documented here.
 ### Shape Masks (Square, Circle, Triangle)
 
 - **Rotation knob:** a round knob on a short stem above the mask turns it around the centre of its bounds, like the layer transform box. Ctrl turns in 15 degree steps, Esc or right click puts it back, and each turn is one Undo step. A mask that follows a Null turns on the spot.
-- **Fixed a crash** on Ctrl+Z while editing the mask shape in Edit Mode. Each edit used to make a new mask image and swap it into the material, and the next Ctrl+Z made Blender 5.3 crash. The image is now rewritten in place, and after Undo or Redo it is redrawn whenever it no longer matches the cage.
+- **Fixed a crash** on Ctrl+Z while editing the mask shape in Edit Mode. Each edit used to make a new mask image and swap it into the material, and the next Ctrl+Z made Blender 5.3 crash. While the shape is in Edit Mode the image is now rewritten in place, and after Undo or Redo it is redrawn whenever it no longer matches the cage.
 
 ### Undo (Ctrl+Z)
 

@@ -2416,6 +2416,8 @@ def _purge_retired_object_mask_images(*, now=None):
             # point at it, and deleting it crashes Blender 5.2 in
             # image_acquire_ibuf. Releasing pixels keeps it valid and reusable.
             if fbp_release_orphan_image(image):
+                # Its pixels are gone: Undo binding it again must re-raster.
+                _OBJECT_MASK_IMAGE_PIXEL_SIGNATURES.pop(_image_pixel_key(image), None)
                 removed += 1
         except FBP_DATA_ERRORS:
             continue
@@ -2513,10 +2515,14 @@ def ensure_object_mask_image(helper, *, force=False):
     ):
         return current_image, object_mask_image_bounds(helper, bounds), False
 
-    if current_size_matches:
-        # Rewrite the published image in place. Publishing a new Image ID for
-        # every edit, and relinking it in the material while the cage is in
-        # Edit Mode, crashed Blender 5.3 on the next Ctrl+Z.
+    try:
+        editing = bool(getattr(getattr(helper, "data", None), "is_editmode", False))
+    except FBP_DATA_ERRORS:
+        editing = False
+    if current_size_matches and editing:
+        # While the cage is in Edit Mode, rewrite the published image in
+        # place: publishing a new Image ID and relinking it in the material
+        # there crashed Blender 5.3 on the next Ctrl+Z.
         image, previous_image = current_image, None
     else:
         image, previous_image = _mask_image_for_helper(helper, resolution)
