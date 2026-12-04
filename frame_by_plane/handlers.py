@@ -643,6 +643,11 @@ def _fbp_finalize_history_transaction():
         fbp_reset_compositor_sets_runtime_state()
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
+    try:
+        from .object_masks import schedule_object_mask_refresh_after_history
+        schedule_object_mask_refresh_after_history()
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        pass
     fbp_runtime_set("fbp_history_cleanup_pending", False)
 
 

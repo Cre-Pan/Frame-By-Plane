@@ -1117,6 +1117,11 @@ def _object_mask_handle_target(helper, role):
     )
 
 
+def object_mask_bounds_center(helper):
+    """Centre of the mask's bounds, in the space of the cage's location."""
+    return _object_mask_handle_target(helper, "CENTER")
+
+
 def iter_visible_object_mask_handles(context=None):
     """Visible Shape Mask bounds handles, for the always-in-front overlay."""
     del context
@@ -2456,6 +2461,19 @@ def object_mask_image_bounds(helper, fallback=(-1.0, 1.0, -1.0, 1.0)):
         return tuple(fallback)
 
 
+# What each SDF image really holds, keyed by (pointer, name). Undo restores
+# the helper's stored signature but never the pixels an image buffer holds, so
+# the raster is redone whenever the two disagree.
+_OBJECT_MASK_IMAGE_PIXEL_SIGNATURES = {}
+
+
+def _image_pixel_key(image):
+    try:
+        return (_runtime_pointer(image), str(image.name))
+    except FBP_DATA_ERRORS:
+        return (0, "")
+
+
 def ensure_object_mask_image(helper, *, force=False):
     """Create/update the helper SDF image and return ``(image, bounds, changed)``."""
     if not is_object_mask_helper(helper):
@@ -2483,10 +2501,25 @@ def ensure_object_mask_image(helper, *, force=False):
             current_size_matches = tuple(int(value) for value in current_image.size[:2]) == (resolution, resolution)
         except FBP_DATA_ERRORS:
             current_size_matches = False
-    if not force and current_size_matches and signature == old_signature:
+    written_signature = (
+        _OBJECT_MASK_IMAGE_PIXEL_SIGNATURES.get(_image_pixel_key(current_image))
+        if current_image is not None else None
+    )
+    if (
+        not force
+        and current_size_matches
+        and signature == old_signature
+        and written_signature == signature
+    ):
         return current_image, object_mask_image_bounds(helper, bounds), False
 
-    image, previous_image = _mask_image_for_helper(helper, resolution)
+    if current_size_matches:
+        # Rewrite the published image in place. Publishing a new Image ID for
+        # every edit, and relinking it in the material while the cage is in
+        # Edit Mode, crashed Blender 5.3 on the next Ctrl+Z.
+        image, previous_image = current_image, None
+    else:
+        image, previous_image = _mask_image_for_helper(helper, resolution)
     pixels = (
         _rasterize_sdf_numpy(points, bounds, resolution, np)
         if np is not None
@@ -2500,6 +2533,7 @@ def ensure_object_mask_image(helper, *, force=False):
         helper[KEY_IMAGE_BOUNDS] = [float(value) for value in bounds]
         helper[KEY_GEOMETRY_SIGNATURE] = signature
         helper[KEY_SCHEMA] = FBP_OBJECT_MASK_SCHEMA_VERSION
+        _OBJECT_MASK_IMAGE_PIXEL_SIGNATURES[_image_pixel_key(image)] = signature
         _activate_object_mask_image(image)
         if previous_image is not None and previous_image is not image:
             _retire_object_mask_image(previous_image)
@@ -3121,6 +3155,29 @@ def _process_pending_geometry_updates():
     return None
 
 
+def schedule_object_mask_refresh_after_history():
+    """Check every Shape Mask image once Undo/Redo has settled.
+
+    Undo can put back an older cage while the SDF image keeps the pixels of
+    the newer one; the refresh rewrites only images whose pixels disagree.
+    """
+    touched = False
+    for pointer, record in tuple(_HELPER_REGISTRY.items()):
+        _PENDING_GEOMETRY_HELPERS[pointer] = record
+        touched = True
+    if not touched:
+        return False
+    try:
+        from .safe_tasks import schedule_once
+        return bool(schedule_once(
+            "object_masks.geometry_refresh",
+            _process_pending_geometry_updates,
+            first_interval=0.10,
+        ))
+    except (ImportError, AttributeError, RuntimeError, TypeError, ValueError):
+        return False
+
+
 def schedule_object_mask_geometry_updates(
     scene, depsgraph=None, *, updated_meshes=None
 ):
@@ -3228,6 +3285,7 @@ def clear_object_mask_runtime_cache():
     _MASK_OWNER_INDEX_COMPLETE = False
     _LAST_GEOMETRY_FALLBACK_CHECK.clear()
     _HELPER_RUNTIME_SIGNATURES.clear()
+    _OBJECT_MASK_IMAGE_PIXEL_SIGNATURES.clear()
     _LAST_HELPER_DISCOVERY = 0.0
     _LAST_HELPER_MAINTENANCE = 0.0
 
@@ -3754,6 +3812,8 @@ __all__ = [
     "ensure_object_mask_image",
     "refresh_object_mask_geometry",
     "schedule_object_mask_geometry_updates",
+    "schedule_object_mask_refresh_after_history",
+    "object_mask_bounds_center",
     "object_mask_runtime_timer",
     "object_mask_runtime_service_required",
     "sync_all_object_mask_runtime",
