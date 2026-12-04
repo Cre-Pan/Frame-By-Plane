@@ -8089,5 +8089,11 @@
 "Select Last Shape": "Seleziona ultima forma",
 "When you switch to a Select tool, the shape you just drew is selected, with its gizmo": "Quando passi a uno strumento di selezione, la forma appena disegnata viene selezionata, con il suo gizmo",
 "Delete Selected": "Elimina selezionati",
-"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati"
+"With a Select tool in Draw mode, X or Delete removes the selected points and strokes": "Con uno strumento di selezione in Draw mode, X o Canc eliminano i punti e i tratti selezionati",
+"Create one Grease Pencil mask for the selected layers: it is drawn once and masks each layer where the strokes are in the scene. It starts with Invert on": "Crea una sola maschera Grease Pencil per i livelli selezionati: si disegna una volta e maschera ogni livello dove si trovano i tratti nella scena. Parte con Inverti attivo",
+"Masks in this File": "Maschere in questo file",
+"No other layer has a mask yet": "Nessun altro livello ha ancora una maschera",
+"Use Mask": "Usa maschera",
+"Use this mask on the layer. A Grease Pencil mask stays shared: editing it changes every layer that uses it": "Usa questa maschera sul livello. Una maschera Grease Pencil resta condivisa: modificarla cambia tutti i livelli che la usano",
+"Mask Slot": "Slot maschera"
 }
