@@ -672,13 +672,40 @@ def current_drawing(rig, frame=None):
     return os.path.basename(files[index])
 
 
+def layer_items(rig):
+    """Retouch layers top first, without the Originale row."""
+    return [item for item in rig.fbp_paint_layers if not item.is_original]
+
+
+def original_item(rig):
+    for item in rig.fbp_paint_layers:
+        if item.is_original:
+            return item
+    return None
+
+
+def original_index(rig):
+    for index, item in enumerate(rig.fbp_paint_layers):
+        if item.is_original:
+            return index
+    return -1
+
+
+def active_item(rig):
+    index = rig.fbp_paint_layers_index
+    if 0 <= index < len(rig.fbp_paint_layers):
+        return rig.fbp_paint_layers[index]
+    return None
+
+
 def manifest_from_rig(rig):
     manifest = _default_manifest()
+    original = original_item(rig)
     manifest["original"] = {
-        "mask": bool(rig.fbp_paint_original_mask),
-        "mask_enabled": bool(rig.fbp_paint_original_mask_enabled),
+        "mask": bool(original.has_mask) if original else False,
+        "mask_enabled": bool(original.mask_enabled) if original else True,
     }
-    for item in rig.fbp_paint_layers:
+    for item in layer_items(rig):
         manifest["layers"].append({
             "name": item.name or item.folder,
             "folder": item.folder,
@@ -699,9 +726,8 @@ def sync_rig_from_disk(rig):
     _SYNCING.add(key)
     try:
         manifest = read_manifest(layers_dir) if layers_dir else _default_manifest()
-        active_folder = ""
-        if 0 <= rig.fbp_paint_layers_index < len(rig.fbp_paint_layers):
-            active_folder = rig.fbp_paint_layers[rig.fbp_paint_layers_index].folder
+        active = active_item(rig)
+        active_folder = "\0original" if active is not None and active.is_original else (active.folder if active else "")
         rig.fbp_paint_layers.clear()
         for layer in manifest["layers"]:
             item = rig.fbp_paint_layers.add()
@@ -713,12 +739,16 @@ def sync_rig_from_disk(rig):
             item.clip = layer["clip"]
             item.has_mask = layer["mask"]
             item.mask_enabled = layer["mask_enabled"]
-        rig.fbp_paint_original_mask = manifest["original"]["mask"]
-        rig.fbp_paint_original_mask_enabled = manifest["original"]["mask_enabled"]
-        folders = [item.folder for item in rig.fbp_paint_layers]
-        rig.fbp_paint_layers_index = folders.index(active_folder) if active_folder in folders else (0 if folders else -1)
-        if not folders and rig.fbp_paint_target != 'ORIGINAL_MASK':
-            rig.fbp_paint_target = 'LAYER'
+        # The original drawing is always the bottom row of the list.
+        item = rig.fbp_paint_layers.add()
+        item.is_original = True
+        item.folder = ""
+        item.name = ORIGINAL_DIRNAME
+        item.locked = True
+        item.has_mask = manifest["original"]["mask"]
+        item.mask_enabled = manifest["original"]["mask_enabled"]
+        folders = [entry.folder if not entry.is_original else "\0original" for entry in rig.fbp_paint_layers]
+        rig.fbp_paint_layers_index = folders.index(active_folder) if active_folder in folders else 0
         rig["fbp_paint_layers_synced_dir"] = layers_dir
     finally:
         _SYNCING.discard(key)
@@ -761,12 +791,88 @@ def refresh_plane(rig, *, only=None, force_rebuild=False):
     return True
 
 
-def _rebuild(rig):
+def plane_image(rig):
+    """The Image datablock the plane plays now (original, proxy or composite)."""
+    mat = rig_material(rig)
+    if mat is None:
+        return None
     try:
-        return bool(_native().rebuild_native_sequence_from_rig(rig))
+        nodes = _native().fbp_native_sequence_nodes(mat)
+        return nodes[0].image if nodes else None
+    except (IndexError, *FBP_DATA_ERRORS):
+        return None
+
+
+def _image_editor_spaces():
+    for window in getattr(bpy.context.window_manager, "windows", []):
+        for area in window.screen.areas:
+            if area.type == 'IMAGE_EDITOR':
+                yield area, area.spaces.active
+
+
+def _rebuild(rig):
+    """Rebuild the plane material; Image Editors showing the plane follow it.
+
+    The rebuild replaces the plane's Image (original <-> composite): an Image
+    Editor showing the old one would otherwise go empty.
+    """
+    old = plane_image(rig)
+    following = []
+    if old is not None:
+        following = [space for _area, space in _image_editor_spaces() if space.image == old]
+    try:
+        result = bool(_native().rebuild_native_sequence_from_rig(rig))
     except Exception as exc:
         _warn("Could not rebuild the plane material for retouch layers", exc)
         return False
+    new = plane_image(rig)
+    if new is not None:
+        for space in following:
+            try:
+                space.image = new
+                space.image_user.frame_duration = max(1, int(new.frame_duration or 1))
+                space.image_user.use_auto_refresh = True
+            except FBP_DATA_ERRORS:
+                pass
+    return result
+
+
+def sync_image_editors_to_planes():
+    """Image Editors showing a plane's sequence show the frame the plane shows.
+
+    The plane's timing (holds, order, loops) lives on its node's ImageUser;
+    the Image Editor has its own ImageUser that only counts file numbers.
+    """
+    spaces = [space for _area, space in _image_editor_spaces() if space.image is not None]
+    if not spaces:
+        return
+    users = {}
+    for obj in bpy.data.objects:
+        if getattr(obj, "fbp_plane_target", None) is None:
+            continue
+        mat = rig_material(obj)
+        if mat is None:
+            continue
+        try:
+            for node in _native().fbp_native_sequence_nodes(mat):
+                if node.image is not None:
+                    users[node.image.as_pointer()] = node.image_user
+        except FBP_DATA_ERRORS:
+            continue
+    for space in spaces:
+        node_user = users.get(space.image.as_pointer())
+        if node_user is None:
+            continue
+        try:
+            user = space.image_user
+            for name in ("frame_start", "frame_duration", "frame_offset", "use_cyclic"):
+                value = getattr(node_user, name)
+                if getattr(user, name) != value:
+                    setattr(user, name, value)
+            if not user.use_auto_refresh:
+                user.use_auto_refresh = True
+        except FBP_DATA_ERRORS:
+            continue
 
 
 def _reload_composite_images(source_directory):
@@ -858,6 +964,7 @@ class FBP_PaintLayerItem(bpy.types.PropertyGroup):
     has_mask: BoolProperty(name="Mask", default=False, options={'HIDDEN'})
     mask_enabled: BoolProperty(name="Use Mask", default=True, update=_item_update,
                                description="Apply this layer's mask")
+    is_original: BoolProperty(name="Original", default=False, options={'HIDDEN'})
 
 
 _TARGET_ITEMS = (
@@ -872,17 +979,12 @@ def _register_properties():
     obj.fbp_paint_layers = CollectionProperty(type=FBP_PaintLayerItem)
     obj.fbp_paint_layers_index = IntProperty(name="Active Retouch Layer", default=-1, update=_target_update)
     obj.fbp_paint_target = EnumProperty(name="Paint Target", items=_TARGET_ITEMS, default='LAYER', update=_target_update)
-    obj.fbp_paint_original_mask = BoolProperty(name="Original Mask", default=False, options={'HIDDEN'})
-    obj.fbp_paint_original_mask_enabled = BoolProperty(
-        name="Use Original Mask", default=True, update=_rig_update,
-        description="Apply the mask of the original drawing",
-    )
 
 
 def _unregister_properties():
     obj = bpy.types.Object
     for name in (
-        "fbp_paint_original_mask_enabled", "fbp_paint_original_mask", "fbp_paint_target",
+        "fbp_paint_target",
         "fbp_paint_layers_index", "fbp_paint_layers",
     ):
         try:
@@ -935,13 +1037,16 @@ def _image_pixels_top_first(image):
 
 
 def _target_layer(rig):
+    """``(layer item or None, target)``; target ``""`` = nothing to paint."""
+    item = active_item(rig)
+    if item is None:
+        return None, ""
+    if item.is_original:
+        # The original drawing is never painted: only its mask.
+        return None, 'ORIGINAL_MASK' if item.has_mask else ""
     target = rig.fbp_paint_target
     if target == 'ORIGINAL_MASK':
-        return None, target
-    index = rig.fbp_paint_layers_index
-    if not (0 <= index < len(rig.fbp_paint_layers)):
-        return None, ""
-    item = rig.fbp_paint_layers[index]
+        target = 'LAYER'
     if target == 'MASK' and not item.has_mask:
         target = 'LAYER'
     return item, target
@@ -1272,7 +1377,8 @@ def start_session(context, rig):
     if plane is None or plane.data is None:
         return "The plane of this layer is missing"
     layers_dir = layers_dir_for(source_directory)
-    if not rig.fbp_paint_layers and rig.fbp_paint_target != 'ORIGINAL_MASK':
+    sync_rig_from_disk(rig)
+    if not layer_items(rig) and _target_layer(rig)[1] != 'ORIGINAL_MASK':
         error = add_layer(rig)
         if error:
             return error
@@ -1436,6 +1542,11 @@ def fbp_paint_layers_frame_change(_scene, _depsgraph=None):
             _session_frame_changed()
         except Exception as exc:
             _warn("Retouch frame change failed", exc)
+    elif not bpy.app.background:
+        try:
+            sync_image_editors_to_planes()
+        except Exception as exc:
+            _warn("Image Editor frame sync failed", exc)
 
 
 @persistent
@@ -1535,7 +1646,11 @@ def add_layer(rig, name=""):
     key = rig.as_pointer()
     _SYNCING.add(key)
     try:
+        # Above the active layer; never below the Originale row.
+        bottom = original_index(rig)
         index = max(0, rig.fbp_paint_layers_index)
+        if bottom >= 0:
+            index = min(index, bottom)
         item = rig.fbp_paint_layers.add()
         item.folder = folder
         item.name = name or folder
@@ -1552,7 +1667,7 @@ def add_layer(rig, name=""):
 
 
 def remove_layer(rig, index):
-    if not (0 <= index < len(rig.fbp_paint_layers)):
+    if not (0 <= index < len(rig.fbp_paint_layers)) or rig.fbp_paint_layers[index].is_original:
         return "No retouch layer selected"
     layers_dir = rig_layers_dir(rig)
     folder = rig.fbp_paint_layers[index].folder
@@ -1576,7 +1691,11 @@ def set_mask(rig, index, enable):
     if not layers_dir:
         return "Retouch layers need a plane playing an image sequence from one folder"
     key = rig.as_pointer()
+    if 0 <= index < len(rig.fbp_paint_layers) and rig.fbp_paint_layers[index].is_original:
+        index = -1
     if index < 0:
+        if original_item(rig) is None:
+            sync_rig_from_disk(rig)
         relative = os.path.join(ORIGINAL_DIRNAME, MASK_DIRNAME)
     elif index < len(rig.fbp_paint_layers):
         relative = os.path.join(rig.fbp_paint_layers[index].folder, MASK_DIRNAME)
@@ -1592,8 +1711,10 @@ def set_mask(rig, index, enable):
     _SYNCING.add(key)
     try:
         if index < 0:
-            rig.fbp_paint_original_mask = bool(enable)
-            rig.fbp_paint_original_mask_enabled = True
+            item = original_item(rig)
+            item.has_mask = bool(enable)
+            item.mask_enabled = True
+            rig.fbp_paint_layers_index = original_index(rig)
             rig.fbp_paint_target = 'ORIGINAL_MASK' if enable else 'LAYER'
         else:
             item = rig.fbp_paint_layers[index]
@@ -1705,7 +1826,7 @@ class FBP_OT_PaintLayerRemove(_RigOperator, bpy.types.Operator):
         if error:
             self.report({'ERROR'}, error)
             return {'CANCELLED'}
-        if session_active(rig) and not rig.fbp_paint_layers and rig.fbp_paint_target != 'ORIGINAL_MASK':
+        if session_active(rig) and not layer_items(rig) and _target_layer(rig)[1] != 'ORIGINAL_MASK':
             finish_session(context)
             return {'FINISHED'}
         _after_layer_edit(rig)
@@ -1725,6 +1846,9 @@ class FBP_OT_PaintLayerMove(_RigOperator, bpy.types.Operator):
         index = rig.fbp_paint_layers_index
         target = index - 1 if self.direction == 'UP' else index + 1
         if not (0 <= index < len(rig.fbp_paint_layers)) or not (0 <= target < len(rig.fbp_paint_layers)):
+            return {'CANCELLED'}
+        if rig.fbp_paint_layers[index].is_original or rig.fbp_paint_layers[target].is_original:
+            # The original drawing stays at the bottom.
             return {'CANCELLED'}
         if session_active(rig):
             _save_session_target()
@@ -1777,7 +1901,9 @@ class FBP_OT_PaintLayerTarget(_RigOperator, bpy.types.Operator):
         key = rig.as_pointer()
         _SYNCING.add(key)
         try:
-            if self.index >= 0:
+            if self.target == 'ORIGINAL_MASK':
+                rig.fbp_paint_layers_index = original_index(rig)
+            elif self.index >= 0:
                 rig.fbp_paint_layers_index = self.index
             rig.fbp_paint_target = self.target
         finally:

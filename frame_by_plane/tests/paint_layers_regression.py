@@ -153,7 +153,12 @@ try:
     assert not os.path.samefile(first, workdir / names[0])
     assert pixel(first, 0, 0)[3] == 0 and pixel(first, 0, H - 1) == (200, 0, 0, 255)
 
-    # Clipping layer above: paints only inside the layer below it.
+    # Clipping layer above: paints only inside the layer below it. A new
+    # layer goes above the active row (the original mask is active now).
+    assert rig.fbp_paint_layers[rig.fbp_paint_layers_index].is_original
+    pl._SYNCING.add(rig.as_pointer())
+    rig.fbp_paint_layers_index = 0
+    pl._SYNCING.discard(rig.as_pointer())
     assert pl.add_layer(rig) == ""
     pl.sync_rig_from_disk(rig)
     top = rig.fbp_paint_layers[0]
@@ -192,7 +197,17 @@ try:
     paint_layers_ui.draw_layers_panel(stub, bpy.context)
     drawn = [call for call in stub.calls if call[0] == "operator"]
     assert any(call[1][0] == "fbp.paint_layers_edit" for call in drawn), drawn
-    assert sum(1 for call in drawn if call[1][0] == "fbp.paint_layer_target") >= 2, drawn
+    assert any(call[0] == "template_list" for call in stub.calls)
+    # List rows, top first; the original drawing is always the last row.
+    assert [item.is_original for item in rig.fbp_paint_layers] == [False, False, True]
+    row_stub = StubLayout()
+    for index, item in enumerate(rig.fbp_paint_layers):
+        paint_layers_ui.FBP_UL_PaintLayers.draw_item(
+            None, bpy.context, row_stub, rig, item, 0, rig, "fbp_paint_layers_index", index,
+        )
+    targets = [call for call in row_stub.calls if call[0] == "operator" and call[1][0] == "fbp.paint_layer_target"]
+    assert len(targets) >= 3, targets  # two layers (one with mask) + original mask
+    assert any(call[0] == "prop" and call[1][1] == "clip" for call in row_stub.calls)
 
     # Image Editor with no Frame By Plane object active: the panel finds the
     # layer from the image on screen (the merged frames the plane plays).
@@ -217,7 +232,7 @@ try:
     assert np.allclose(out[0, 0], (1 / 3, 0.0, 2 / 3, 0.75), atol=1e-5), out[0, 0]
 
     # Remove everything: the plane plays the original files again.
-    for _ in range(len(rig.fbp_paint_layers)):
+    for _ in range(len(pl.layer_items(rig))):
         assert pl.remove_layer(rig, 0) == ""
     assert pl.set_mask(rig, -1, False) == ""
     assert pl.refresh_plane(rig)

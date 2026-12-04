@@ -114,6 +114,24 @@ def run():
         assert plane.data.materials[0].name == pl._PREVIEW_MATERIAL
         redraw()
         stroke((1.0, 1.0, 1.0))
+        # Image Editor preview: the whole stack, never the bare transparent layer.
+        import gpu
+        from mathutils import Matrix
+        ui = importlib.import_module(f"{PACKAGE_NAME}.paint_layers_ui")
+        offscreen = gpu.types.GPUOffScreen(32, 32)
+        with offscreen.bind():
+            fb = gpu.state.active_framebuffer_get()
+            fb.clear(color=(0.0, 0.0, 0.0, 0.0))
+            to_ndc = Matrix.Translation((-1.0, -1.0, 0.0)) @ Matrix.Diagonal((2.0, 2.0, 1.0, 1.0))
+            assert ui.draw_session_preview(to_ndc)
+            pixels = fb.read_color(0, 0, 32, 32, 4, 0, 'FLOAT')
+        offscreen.free()
+        pixels.dimensions = 32 * 32 * 4
+        corner = tuple(round(v, 2) for v in pixels[0:4])
+        middle = tuple(round(v, 2) for v in pixels[(16 * 32 + 16) * 4:(16 * 32 + 16) * 4 + 4])
+        print("PREVIEW", corner, middle, flush=True)
+        assert middle[0] > 0.9 and middle[1] > 0.9, ("stroke not in preview", middle)
+        assert corner[1] > 0.6 and corner[0] < 0.2, ("original drawing missing from preview", corner)
         layers_dir = Path(pl.rig_layers_dir(rig))
         folder = rig.fbp_paint_layers[0].folder
 
