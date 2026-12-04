@@ -287,6 +287,11 @@ def case_shape_gizmo():
 
     with override():
         bpy.ops.wm.tool_set_by_id(name="builtin.select_box")
+        active_tool = bpy.context.workspace.tools.from_space_view3d_mode(bpy.context.mode, create=False)
+    if getattr(active_tool, "idname", "") != "builtin.select_box":
+        # Draw mode has Select tools (and so the selection gizmo) from Blender 5.3.
+        log("SKIP gizmo on the selection: no Select tools in Draw mode in Blender", bpy.app.version_string)
+        return
     bpy.context.scene.bgp_gp_shape_tool.show_gizmo = True
     current = drawing()
     for stroke in current.strokes:

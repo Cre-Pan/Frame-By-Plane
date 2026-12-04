@@ -176,12 +176,6 @@ def run():
     check("a bar hidden again stays hidden", not space.show_region_tool_header)
     space.show_region_tool_header = True
 
-    # 2. Erase sits right below Paint.
-    from bl_ui.space_toolsystem_common import ToolSelectPanelHelper
-    panel = ToolSelectPanelHelper._tool_class_from_space_type("IMAGE_EDITOR")
-    ids = [getattr(item, "idname", None) for item in panel._tools["PAINT"]]
-    check("Erase is right below Paint", ids.index(tools.ERASE_TOOL_ID) == ids.index("builtin.brush") + 1, ids)
-
     with override():
         bpy.ops.image.view_all(fit_view=True)
     yield 0.4
@@ -189,54 +183,67 @@ def run():
     cx, cy = region.width // 2, region.height // 2
     bpy.context.scene.tool_settings.image_paint.unified_paint_settings.size = 20
 
-    # 3. Erase starts with an eraser and erases with a real drag.
-    set_tool(tools.ERASE_TOOL_ID)
-    yield 0.6
-    check("Erase tool is active", tool_id() == tools.ERASE_TOOL_ID, tool_id())
-    check("Erase tool starts with an eraser", tools.is_eraser(brush()), brush() and brush().name)
-    yield from drag(cx - 120, cy, cx + 120, cy)
-    clear, _black = alpha_counts(image)
-    check("a drag with the Erase tool erases pixels", clear > 500, clear)
+    if not tools.ERASE_TOOL_SUPPORTED:
+        from bl_ui.space_toolsystem_common import ToolSelectPanelHelper
+        panel = ToolSelectPanelHelper._tool_class_from_space_type("IMAGE_EDITOR")
+        ids = [getattr(item, "idname", None) for item in panel._tools["PAINT"]]
+        check("no Erase tool before Blender 5.3", tools.ERASE_TOOL_ID not in ids, ids)
+        log("SKIP Erase tool checks: Blender", bpy.app.version_string)
+    else:
+        # 2. Erase sits right below Paint.
+        from bl_ui.space_toolsystem_common import ToolSelectPanelHelper
+        panel = ToolSelectPanelHelper._tool_class_from_space_type("IMAGE_EDITOR")
+        ids = [getattr(item, "idname", None) for item in panel._tools["PAINT"]]
+        check("Erase is right below Paint", ids.index(tools.ERASE_TOOL_ID) == ids.index("builtin.brush") + 1, ids)
 
-    # 4. Paint gives back its own brush and paints.
-    set_tool("builtin.brush")
-    yield 0.6
-    check("Paint gives back a painting brush", not tools.is_eraser(brush()), brush() and brush().name)
-    bpy.context.scene.tool_settings.image_paint.unified_paint_settings.color = (0.0, 0.0, 0.0)
-    yield from drag(cx - 120, cy - 60, cx + 120, cy - 60)
-    clear_after, black = alpha_counts(image)
-    check("a drag with the Paint tool paints", black > 500 and clear_after == clear, (black, clear, clear_after))
+        # 3. Erase starts with an eraser and erases with a real drag.
+        set_tool(tools.ERASE_TOOL_ID)
+        yield 0.6
+        check("Erase tool is active", tool_id() == tools.ERASE_TOOL_ID, tool_id())
+        check("Erase tool starts with an eraser", tools.is_eraser(brush()), brush() and brush().name)
+        yield from drag(cx - 120, cy, cx + 120, cy)
+        clear, _black = alpha_counts(image)
+        check("a drag with the Erase tool erases pixels", clear > 500, clear)
 
-    # 5. The eraser picked in the Erase tool is remembered.
-    set_tool(tools.ERASE_TOOL_ID)
-    yield 0.6
-    activate("Erase Soft")
-    yield 0.4
-    check("picking an eraser keeps the Erase tool", tool_id() == tools.ERASE_TOOL_ID, tool_id())
-    set_tool("builtin.brush")
-    yield 0.6
-    paint_brush = brush().name
-    set_tool(tools.ERASE_TOOL_ID)
-    yield 0.6
-    check("Erase remembers its eraser", brush().name == "Erase Soft", brush().name)
-    set_tool("builtin.brush")
-    yield 0.6
-    check("Paint remembers its brush", brush().name == paint_brush, (brush().name, paint_brush))
+        # 4. Paint gives back its own brush and paints.
+        set_tool("builtin.brush")
+        yield 0.6
+        check("Paint gives back a painting brush", not tools.is_eraser(brush()), brush() and brush().name)
+        bpy.context.scene.tool_settings.image_paint.unified_paint_settings.color = (0.0, 0.0, 0.0)
+        yield from drag(cx - 120, cy - 60, cx + 120, cy - 60)
+        clear_after, black = alpha_counts(image)
+        check("a drag with the Paint tool paints", black > 500 and clear_after == clear, (black, clear, clear_after))
 
-    # 6. A Draw brush picked in Paint stays in Paint; a brush that does not
-    # erase picked in Erase is replaced by the eraser next time Erase is picked.
-    activate("Paint Soft")
-    yield 0.4
-    check("a Draw brush picked in Paint stays in Paint", tool_id() == "builtin.brush", tool_id())
-    set_tool(tools.ERASE_TOOL_ID)
-    yield 0.6
-    activate("Paint Hard")
-    yield 0.4
-    set_tool("builtin_brush.fill")
-    yield 0.6
-    set_tool(tools.ERASE_TOOL_ID)
-    yield 0.6
-    check("Erase picked again starts with an eraser", tools.is_eraser(brush()), brush().name)
+        # 5. The eraser picked in the Erase tool is remembered.
+        set_tool(tools.ERASE_TOOL_ID)
+        yield 0.6
+        activate("Erase Soft")
+        yield 0.4
+        check("picking an eraser keeps the Erase tool", tool_id() == tools.ERASE_TOOL_ID, tool_id())
+        set_tool("builtin.brush")
+        yield 0.6
+        paint_brush = brush().name
+        set_tool(tools.ERASE_TOOL_ID)
+        yield 0.6
+        check("Erase remembers its eraser", brush().name == "Erase Soft", brush().name)
+        set_tool("builtin.brush")
+        yield 0.6
+        check("Paint remembers its brush", brush().name == paint_brush, (brush().name, paint_brush))
+
+        # 6. A Draw brush picked in Paint stays in Paint; a brush that does not
+        # erase picked in Erase is replaced by the eraser next time Erase is picked.
+        activate("Paint Soft")
+        yield 0.4
+        check("a Draw brush picked in Paint stays in Paint", tool_id() == "builtin.brush", tool_id())
+        set_tool(tools.ERASE_TOOL_ID)
+        yield 0.6
+        activate("Paint Hard")
+        yield 0.4
+        set_tool("builtin_brush.fill")
+        yield 0.6
+        set_tool(tools.ERASE_TOOL_ID)
+        yield 0.6
+        check("Erase picked again starts with an eraser", tools.is_eraser(brush()), brush().name)
 
     # 7. Randomize sits in the Stroke popover and edits the color randomization.
     randomize = bpy.types.BIE_PT_image_paint_randomize

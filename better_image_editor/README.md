@@ -5,7 +5,8 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
 * **Erase tool** right below Paint, with an eraser brush; Paint and Erase each keep their own
-  brush. **Randomize** (color jitter) sits in the Stroke popover.
+  brush (Blender 5.3: in 5.2 picking an eraser always jumps back to the Paint tool, so the Erase
+  tool is not added there). **Randomize** (color jitter) sits in the Stroke popover.
 * **Shape tools** in the Paint toolbar: Line, Arrow, Arc, Rectangle, Ellipse, Polygon and Star,
   painted with the brush color and an optional fill. Shift for precision, Ctrl to snap, Alt
   from the center, the mouse wheel for sides or points. One `Ctrl+Z` takes each shape back.

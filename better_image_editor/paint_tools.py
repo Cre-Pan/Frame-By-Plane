@@ -299,7 +299,15 @@ def _move_after_paint_tool():
         tools.insert(paint + 1, tools.pop(index))
 
 
+# Blender 5.2 picks the toolbar tool from the brush: activating an eraser
+# brush jumps back to the Paint tool and stores the eraser in Paint's slot,
+# so the Erase tool needs Blender 5.3.
+ERASE_TOOL_SUPPORTED = bpy.app.version >= (5, 3, 0)
+
+
 def _register_tool():
+    if not ERASE_TOOL_SUPPORTED:
+        return
     try:
         bpy.utils.register_tool(BIE_TOOL_ImageErase, after={PAINT_TOOL_ID}, separator=False)
         _REGISTERED_TOOLS.append(BIE_TOOL_ImageErase)
