@@ -5093,7 +5093,14 @@ class FBP_PT_Sequence(Panel):
                 # The group's controller: its rig options and controls.
                 box = configure_layout(layout.box())
                 row = box.row(align=False)
-                row.label(text=group.name, icon='OUTLINER_COLLECTION')
+                # The group's color icon, as in the Layer List: a click
+                # opens its colors.
+                name_row = row.row(align=True)
+                color_op = name_row.operator(
+                    "fbp.set_collection_color", text="", icon=fbp_collection_icon(group, context), emboss=False,
+                )
+                color_op.collection_name = group.name
+                name_row.label(text=group.name)
                 row.operator("fbp.rig_shape_popup", text="Group Rig")
                 try:
                     from .group_controller import draw_group_controller
