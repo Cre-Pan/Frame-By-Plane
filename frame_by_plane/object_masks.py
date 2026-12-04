@@ -2528,6 +2528,9 @@ def ensure_object_mask_image(helper, *, force=False):
     try:
         image.pixels.foreach_set(pixels)
         image.update()
+        # Rewritten in place: tag the Image so Geometry Nodes that sample it
+        # (the Solid view cut) evaluate again, as a newly bound image did.
+        image.update_tag()
         image[KEY_IMAGE_BOUNDS] = [float(value) for value in bounds]
         helper[KEY_IMAGE_NAME] = image.name
         helper[KEY_IMAGE_BOUNDS] = [float(value) for value in bounds]

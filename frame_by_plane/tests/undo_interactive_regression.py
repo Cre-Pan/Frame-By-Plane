@@ -621,14 +621,21 @@ def case_cage():
     check("cage: Ctrl+Z after a cancelled drag undoes the move", matrix(name) == start)
 
 
-def _mask_knob(helper_name):
+def _mask_knob(helper_name, seconds=6.0):
+    """Screen position of the knob; after Undo the mask's dots come back
+    once the add-on's timers resume, so wait for them."""
     overlay = module("handle_overlay")
-    window, area, region = view3d()
-    with bpy.context.temp_override(window=window, area=area, region=region, screen=window.screen):
-        for item in overlay.mask_rotate_knobs(bpy.context):
-            if item["helper"] == helper_name:
-                return int(round(item["screen"].x)), int(round(item["screen"].y))
-    raise AssertionError("Shape Mask rotation knob not shown")
+    waited = 0.0
+    while True:
+        window, area, region = view3d()
+        with bpy.context.temp_override(window=window, area=area, region=region, screen=window.screen):
+            for item in overlay.mask_rotate_knobs(bpy.context):
+                if item["helper"] == helper_name:
+                    return int(round(item["screen"].x)), int(round(item["screen"].y))
+        if waited >= seconds:
+            raise AssertionError("Shape Mask rotation knob not shown")
+        yield 0.25
+        waited += 0.25
 
 
 def _mask_in_step(helper):
@@ -676,7 +683,7 @@ def case_shape_mask():
         return (round(obj.location.x, 4), round(obj.location.y, 4))
 
     start_turn, start_place = turn(), place()
-    x, y = _mask_knob(helper_name)
+    x, y = yield from _mask_knob(helper_name)
     yield from drag(x, y, x + 120, y - 60)
     turned = turn()
     check("shape mask: dragging the knob turns the mask", abs(turned - start_turn) > 0.05, (start_turn, turned))
@@ -688,7 +695,7 @@ def case_shape_mask():
     check("shape mask: Redo turns it again", turn() == turned, (turn(), turned))
     undo()
     yield 2.0
-    x, y = _mask_knob(helper_name)
+    x, y = yield from _mask_knob(helper_name)
     move(x - 3, y)
     yield 0.15
     move(x, y)
