@@ -98,6 +98,236 @@ jobs:
           path: work/fbp-results
           if-no-files-found: ignore
 
+  better-timeline:
+    name: Better Timeline (Blender ${{ matrix.blender }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - blender: "5.2.0"
+            series: "5.2"
+          - blender: "5.3.0"
+            series: "5.3"
+    env:
+      BLENDER_VERSION: ${{ matrix.blender }}
+      BLENDER_ASSET: blender-${{ matrix.blender }}-linux-x64.tar.xz
+      BLENDER_USER_RESOURCES: ${{ github.workspace }}/work/btl-user
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Linux runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libx11-6 libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libxtst6 xvfb
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and verify Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$BLENDER_ASSET"
+          checksums="$RUNNER_TEMP/blender-$BLENDER_VERSION.sha256"
+          base="https://download.blender.org/release/Blender${{ matrix.series }}"
+          curl --fail --location --retry 3 "$base/$BLENDER_ASSET" --output "$archive"
+          curl --fail --location --retry 3 "$base/blender-$BLENDER_VERSION.sha256" --output "$checksums"
+          python tools/verify_blender_download.py "$archive" "$checksums"
+          mkdir -p "$RUNNER_TEMP/blender"
+          tar -xf "$archive" -C "$RUNNER_TEMP/blender" --strip-components=1
+          rm "$archive"
+
+      - name: Build and install Better Timeline
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/sync_shared.py --check
+          blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
+          "$blender" --command extension build --source-dir better_timeline --output-dir work/dist
+          "$blender" --command extension install-file -r user_default -e work/dist/better_timeline-*.zip
+
+      - name: Background tests
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
+            --python better_timeline/tests/background_regression.py
+
+      - name: Interactive tests (Xvfb)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in interactive_regression timeline_link_regression; do
+            xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+              --factory-startup --gpu-backend opengl --python-exit-code 1 \
+              --python "better_timeline/tests/$test.py"
+          done
+
+  better-grease-pencil:
+    name: Better Grease Pencil (Blender ${{ matrix.blender }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - blender: "5.2.0"
+            series: "5.2"
+          - blender: "5.3.0"
+            series: "5.3"
+    env:
+      BLENDER_VERSION: ${{ matrix.blender }}
+      BLENDER_ASSET: blender-${{ matrix.blender }}-linux-x64.tar.xz
+      BLENDER_USER_RESOURCES: ${{ github.workspace }}/work/bgp-user
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Linux runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libx11-6 libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libxtst6 xvfb
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and verify Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$BLENDER_ASSET"
+          checksums="$RUNNER_TEMP/blender-$BLENDER_VERSION.sha256"
+          base="https://download.blender.org/release/Blender${{ matrix.series }}"
+          curl --fail --location --retry 3 "$base/$BLENDER_ASSET" --output "$archive"
+          curl --fail --location --retry 3 "$base/blender-$BLENDER_VERSION.sha256" --output "$checksums"
+          python tools/verify_blender_download.py "$archive" "$checksums"
+          mkdir -p "$RUNNER_TEMP/blender"
+          tar -xf "$archive" -C "$RUNNER_TEMP/blender" --strip-components=1
+          rm "$archive"
+
+      - name: Build and install Better Grease Pencil
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/sync_shared.py --check
+          blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
+          "$blender" --command extension build --source-dir better_grease_pencil --output-dir work/dist
+          "$blender" --command extension install-file -r user_default -e work/dist/better_grease_pencil-*.zip
+
+      - name: Background tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in better_grease_pencil/tests/*_regression.py; do
+            [ "$(basename "$test")" = interactive_regression.py ] && continue
+            echo "::group::$test"
+            "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 --python "$test"
+            echo "::endgroup::"
+          done
+
+      - name: Interactive tests (Xvfb)
+        shell: bash
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+            --factory-startup --gpu-backend opengl --python-exit-code 1 \
+            --python better_grease_pencil/tests/interactive_regression.py
+
+  better-image-editor:
+    name: Better Image Editor (Blender ${{ matrix.blender }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - blender: "5.2.0"
+            series: "5.2"
+          - blender: "5.3.0"
+            series: "5.3"
+    env:
+      BLENDER_VERSION: ${{ matrix.blender }}
+      BLENDER_ASSET: blender-${{ matrix.blender }}-linux-x64.tar.xz
+      BLENDER_USER_RESOURCES: ${{ github.workspace }}/work/bie-user
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Linux runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libx11-6 libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libxtst6 xvfb
+
+      - name: Cache Blender
+        id: blender-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and verify Blender
+        if: steps.blender-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/$BLENDER_ASSET"
+          checksums="$RUNNER_TEMP/blender-$BLENDER_VERSION.sha256"
+          base="https://download.blender.org/release/Blender${{ matrix.series }}"
+          curl --fail --location --retry 3 "$base/$BLENDER_ASSET" --output "$archive"
+          curl --fail --location --retry 3 "$base/blender-$BLENDER_VERSION.sha256" --output "$checksums"
+          python tools/verify_blender_download.py "$archive" "$checksums"
+          mkdir -p "$RUNNER_TEMP/blender"
+          tar -xf "$archive" -C "$RUNNER_TEMP/blender" --strip-components=1
+          rm "$archive"
+
+      - name: Build and install Better Image Editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/sync_shared.py --check
+          blender="$RUNNER_TEMP/blender/blender"
+          mkdir -p work/dist
+          "$blender" --command extension build --source-dir better_image_editor --output-dir work/dist
+          "$blender" --command extension install-file -r user_default -e work/dist/better_image_editor-*.zip
+
+      - name: Interactive tests (Xvfb)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in interactive_regression paint_bars_interactive_regression; do
+            xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+              --factory-startup --gpu-backend opengl --python-exit-code 1 \
+              --python "better_image_editor/tests/$test.py"
+          done
+
   blender-next:
     # Canary: the same tests on the latest daily build of the next Blender
     # (5.4 alpha/beta). It never blocks a pull request; a red run here is an

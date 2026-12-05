@@ -13,7 +13,7 @@ import math
 import struct
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[1] / "frame_by_plane" / "assets" / "icons" / "tools"
+OUT = Path(__file__).resolve().parents[1] / "better_grease_pencil" / "icons" / "tools"
 WHITE = (229, 229, 229, 255)
 GREEN = (117, 255, 175, 255)
 WIDTH = 13.0
@@ -112,7 +112,7 @@ def write(name, triangles):
             coords += bytes((max(0, min(255, int(round(x)))), max(0, min(255, int(round(y))))))
             colors += bytes(color)
     data = b"VCO" + struct.pack("BBBBB", 0, 255, 255, 0, 0) + bytes(coords) + bytes(colors)
-    (OUT / ("ops.fbp.shape_" + name + ".dat")).write_bytes(data)
+    (OUT / ("ops.bgp.shape_" + name + ".dat")).write_bytes(data)
 
 
 def main():

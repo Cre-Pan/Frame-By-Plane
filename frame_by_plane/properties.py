@@ -1018,6 +1018,7 @@ class FBP_AddonPreferences(AddonPreferences):
         description="Selected layers show a box: drag inside to move, edges and corners to scale, the top handle to rotate. Unselected layers show nothing",
         default=True,
     )
+    # Moved to Better Timeline; kept for its one-time import (see gp_scrub_*).
     playback_show_jump_endpoints: BoolProperty(
         name="Jump to Start/End",
         description="Show the Jump to Endpoint buttons beside Play in the Timeline, Dope Sheet, Graph Editor, NLA and Sequencer headers",
@@ -1126,6 +1127,10 @@ class FBP_AddonPreferences(AddonPreferences):
         default=True,
         update=update_shortcut_preferences_cb,
     )
+    # Scrub Bar and playback button settings moved to Better Timeline. They stay
+    # defined (not drawn, not read) so Better Timeline can import the user's
+    # values: Python cannot read add-on preferences an add-on no longer defines.
+    # Remove them in Frame By Plane 11, once users had a release to move their settings.
     shortcut_gp_frame_scrub: BoolProperty(
         name="Grease Pencil Frame Scrub",
         description="Hold < in any 3D View mode for momentary scrubbing. The Scrub Bar button in the Viewport header pins the bar",
@@ -1805,6 +1810,8 @@ class FBP_AddonPreferences(AddonPreferences):
         subtype='DISTANCE',
         unit='LENGTH',
     )
+    # Moved to Better Grease Pencil; kept (not drawn, not read) for its one-time
+    # import of the user's values. Remove in Frame By Plane 11.
     gp_quick_shape_enabled: BoolProperty(
         name="Quick Shape",
         description="With the Grease Pencil Draw brush, draw a line, an arc, an ellipse or a rectangle and keep the pen still at its end: within the first 10 seconds of the stroke it turns into a clean shape that follows the cursor until release. The mouse wheel sets the number of points, the precision key slows the shape down and Ctrl snaps it",
@@ -1891,7 +1898,6 @@ class FBP_AddonPreferences(AddonPreferences):
     pref_ui_show_import: BoolProperty(name="Import", description="Show import defaults", default=False)
     pref_ui_show_timing: BoolProperty(name="Timing", description="Show timing and playback defaults", default=False)
     pref_ui_show_gp_fill: BoolProperty(name="Grease Pencil Fill", description="Show Blender 5.2 Grease Pencil fill defaults", default=False)
-    pref_ui_show_gp_scrub: BoolProperty(name="Frame Scrub Slider", description="Show Grease Pencil frame scrub slider settings", default=False)
     pref_ui_show_layers: BoolProperty(name="Layer UI", description="Show layer, list and preview defaults", default=False)
     pref_ui_show_camera: BoolProperty(name="Camera", description="Show camera and aspect defaults", default=False)
     pref_ui_show_render: BoolProperty(name="Render", description="Show render and output defaults", default=False)
@@ -2170,6 +2176,7 @@ class FBP_AddonPreferences(AddonPreferences):
                 row = _row(body)
                 row.prop(self, 'default_scene_playback_loop_mode', text='Timeline End')
                 row.prop(self, 'default_scene_allow_preroll', text='Preroll', toggle=True, icon='PREVIEW_RANGE')
+                hint_row(body, 'Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.', icon='INFO')
 
             body = _section(category, 'pref_ui_show_gp_fill', 'Grease Pencil 5.2', 'menu.gp_layer', 'BRUSH_DATA')
             if body:
@@ -2183,107 +2190,7 @@ class FBP_AddonPreferences(AddonPreferences):
                 draw = _row(body)
                 draw.prop(self, 'default_gp_curve_type', text='Draw Curves')
                 draw.prop(self, 'default_gp_curve_conversion_threshold', text='Conversion Threshold')
-                quick = _row(body)
-                quick.prop(self, 'gp_quick_shape_enabled', text='Quick Shape', toggle=True, icon='IPO_LINEAR')
-                sub = quick.row(align=True)
-                sub.enabled = self.gp_quick_shape_enabled
-                sub.prop(self, 'gp_quick_shape_hold_time', text='Hold')
-                sub.prop(self, 'gp_quick_shape_precision_key', text='')
-                sub.prop(self, 'gp_quick_shape_precision', text='Precision', slider=True)
-                sub.prop(self, 'gp_quick_shape_snap_angle', text='Ctrl')
-
-            body = _section(category, 'pref_ui_show_gp_scrub', 'Frame Scrub Slider', 'settings.scrub_slider', 'TIME')
-            if body:
-                try:
-                    from .grease_pencil_scrub import is_scrub_preview_active
-                    scrub_preview_active = bool(is_scrub_preview_active())
-                except (ImportError, AttributeError, RuntimeError):
-                    scrub_preview_active = False
-
-                preview_box = body.box()
-                configure_layout(preview_box)
-                preview_box.label(text='Preview and Placement', icon='VIEW3D')
-                row = _row(preview_box)
-                row.operator(
-                    'fbp.grease_pencil_scrub_preview',
-                    text='Hide Live Preview' if scrub_preview_active else 'Show Live Preview',
-                    icon='HIDE_OFF' if scrub_preview_active else 'HIDE_ON',
-                    depress=scrub_preview_active,
-                )
-                row.prop(self, 'gp_scrub_position', text='Position')
-                row = _row(preview_box)
-                row.prop(self, 'gp_scrub_max_range', text='Visible Frames')
-                if self.gp_scrub_position in {'LEFT', 'RIGHT'}:
-                    row.prop(self, 'gp_scrub_invert_vertical', text='Invert Vertical', toggle=True)
-                hint_row(preview_box, 'The live preview updates appearance and placement; bookmark and onion interactions remain available in the persistent Scrub Bar.', icon='INFO')
-
-                motion_box = body.box()
-                configure_layout(motion_box)
-                motion_box.label(text='Scrubbing and Layout', icon='MOUSE_MOVE')
-                row = _row(motion_box)
-                row.prop(self, 'gp_scrub_return_to_start', text='Return to Start Frame', toggle=True, icon='LOOP_BACK')
-                duration = row.row(align=True)
-                duration.enabled = self.gp_scrub_return_to_start
-                duration.prop(self, 'gp_scrub_return_duration', text='Return Time')
-                duration.prop(self, 'gp_scrub_return_bounce', text='Bounce', slider=True)
-                row.prop(self, 'gp_scrub_tap_toggles', text='Tap < Pins the Bar', toggle=True, icon='PINNED')
-                row = _row(motion_box)
-                row.prop(self, 'gp_scrub_sensitivity', text='Far Speed', slider=True)
-                row.prop(self, 'gp_scrub_distance_ramp', text='Speed Ramp Distance')
-                row.prop(self, 'gp_scrub_shift_factor', text='Shift Slowdown', slider=True)
-                row = _row(motion_box)
-                row.prop(self, 'gp_scrub_length_ratio', text='Length', slider=True)
-                row.prop(self, 'gp_scrub_edge_offset', text='Edge Offset')
-                hint_row(motion_box, 'Hold <: exact on the Scrub Bar, faster the further the pointer moves away. Release to glide back.', icon='TIME')
-
-                magnet_box = body.box()
-                configure_layout(magnet_box)
-                magnet_box.label(text='Precise Range', icon='SNAP_ON')
-                row = _row(magnet_box)
-                row.prop(self, 'gp_scrub_mouse_magnet_distance', text='Range')
-                hint_row(magnet_box, 'Hold <: exact on the Scrub Bar, blending into relative scrubbing up to this distance.', icon='INFO')
-
-                onion_box = body.box()
-                configure_layout(onion_box)
-                onion_box.label(text='Onion Skin Interface', icon='ONIONSKIN_ON')
-                row = _row(onion_box)
-                row.prop(self, 'gp_scrub_show_onion_handles', text='Range Handles', toggle=True)
-                hint_row(onion_box, 'Frame/Keyframe mode, keyframe-type filter, opacity and colors are available from the Viewport Scrub Bar popover.', icon='DOWNARROW_HLT')
-
-                bookmark_box = body.box()
-                configure_layout(bookmark_box)
-                bookmark_box.label(text='Bookmarks', icon='BOOKMARKS')
-                row = _row(bookmark_box)
-                row.prop(self, 'gp_scrub_show_bookmarks', text='Show', toggle=True)
-                bookmark_controls = bookmark_box.column(align=False)
-                bookmark_controls.enabled = self.gp_scrub_show_bookmarks
-                row = _row(bookmark_controls)
-                row.prop(self, 'gp_scrub_bookmark_distance', text='Distance')
-                row.prop(self, 'gp_scrub_bookmark_triangle_scale', text='Triangle', slider=True)
-                row.prop(self, 'gp_scrub_bookmark_stem_width', text='Stem', slider=True)
-                row = _row(bookmark_controls)
-                row.prop(self, 'gp_scrub_bookmark_label_scale', text='Label Size', slider=True)
-                row.prop(self, 'gp_scrub_bookmark_label_gap', text='Label Distance')
-                hint_row(bookmark_box, 'New bookmarks use A, B, C… and keep native Timeline marker synchronization.', icon='MARKER_HLT')
-
-                appearance_box = body.box()
-                configure_layout(appearance_box)
-                appearance_box.label(text='Timeline Appearance', icon='COLOR')
-                row = _row(appearance_box)
-                row.prop(self, 'gp_scrub_tick_scale', text='Tick Scale', slider=True)
-                row.prop(self, 'gp_scrub_line_width', text='Line', slider=True)
-                row.prop(self, 'gp_scrub_major_interval', text='Long Tick Every')
-                row = _row(appearance_box)
-                row.prop(self, 'gp_scrub_micro_tick_length', text='Frame Tick')
-                row.prop(self, 'gp_scrub_major_tick_length', text='Long Tick')
-                row.prop(self, 'gp_scrub_second_tick_length', text='Second Tick')
-                row = _row(appearance_box)
-                row.prop(self, 'gp_scrub_cursor_width', text='Cursor', slider=True)
-                row.prop(self, 'gp_scrub_cursor_label_scale', text='Cursor Label', slider=True)
-                row = _row(appearance_box)
-                row.prop(self, 'gp_scrub_cursor_color', text='Cursor Color')
-                row.prop(self, 'gp_scrub_cursor_text_color', text='Cursor Text')
-                hint_row(appearance_box, 'Hold < to scrub · header button pins the bar · A bookmark · Shift+D duplicate · G move · X delete.', icon='TIME')
+                hint_row(body, 'Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors are now in the Better Grease Pencil add-on.', icon='INFO')
 
             body = _section(category, 'pref_ui_show_procedural', 'Procedural Planes', 'menu.color_plane', 'MATERIAL')
             if body:
@@ -2375,8 +2282,6 @@ class FBP_AddonPreferences(AddonPreferences):
                 row.prop(self, 'show_layer_cage', text='Transform Box on Selected Layers', toggle=True, icon='SELECT_SET')
                 row = _row(body)
                 row.prop(self, 'shortcut_gp_alt_s_guard', text=f"{alt_shortcut_label('S')} · GP Radius", toggle=True, icon='OUTLINER_OB_GREASEPENCIL')
-                row = _row(body)
-                row.prop(self, 'shortcut_gp_frame_scrub', text='< · GP Frame Scrub', toggle=True, icon='TIME')
                 try:
                     import rna_keymap_ui
                     keyconfig = context.window_manager.keyconfigs.addon
