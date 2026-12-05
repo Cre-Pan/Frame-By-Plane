@@ -1130,7 +1130,7 @@ class FBP_AddonPreferences(AddonPreferences):
     # Scrub Bar and playback button settings moved to Better Timeline. They stay
     # defined (not drawn, not read) so Better Timeline can import the user's
     # values: Python cannot read add-on preferences an add-on no longer defines.
-    # Remove them in Frame By Plane 10.
+    # Remove them in Frame By Plane 11, once users had a release to move their settings.
     shortcut_gp_frame_scrub: BoolProperty(
         name="Grease Pencil Frame Scrub",
         description="Hold < in any 3D View mode for momentary scrubbing. The Scrub Bar button in the Viewport header pins the bar",
@@ -1811,7 +1811,7 @@ class FBP_AddonPreferences(AddonPreferences):
         unit='LENGTH',
     )
     # Moved to Better Grease Pencil; kept (not drawn, not read) for its one-time
-    # import of the user's values. Remove in Frame By Plane 10.
+    # import of the user's values. Remove in Frame By Plane 11.
     gp_quick_shape_enabled: BoolProperty(
         name="Quick Shape",
         description="With the Grease Pencil Draw brush, draw a line, an arc, an ellipse or a rectangle and keep the pen still at its end: within the first 10 seconds of the stroke it turns into a clean shape that follows the cursor until release. The mouse wheel sets the number of points, the precision key slows the shape down and Ctrl snaps it",

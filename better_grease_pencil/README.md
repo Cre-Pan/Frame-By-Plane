@@ -1,6 +1,6 @@
 # Better Grease Pencil
 
-Drawing tools for Grease Pencil, split out of Frame By Plane 9.1.
+Drawing tools for Grease Pencil, split out of Frame By Plane 10.
 
 * **Quick Shape**: rest the pen at the end of a line, arc, ellipse or rectangle and the stroke
   becomes a clean shape. Ctrl snaps the angle, the settings are in the add-on preferences.
@@ -21,7 +21,7 @@ Simplified Chinese cover the strings that came from Frame By Plane, the rest is 
 
 ## Coming from Frame By Plane
 
-Frame By Plane 9.1 no longer has these tools. Enable Better Grease Pencil while Frame By Plane is
+Frame By Plane 10 no longer has these tools. Enable Better Grease Pencil while Frame By Plane is
 enabled and it copies your Quick Shape settings once. Shapes drawn with Frame By Plane keep their
 data (`fbp_shape_*` stroke attributes), so the Shape Gizmo still edits them.
 

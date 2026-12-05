@@ -6655,7 +6655,7 @@ class _ScrubPreviewOverlay:
     """Live, non-interactive slider preview used by Add-on Preferences."""
 
     # The shared draw code reads the Timeline markers of the live operator;
-    # the preview shows none (Frame By Plane 9.1 logged an error here).
+    # the preview shows none (Frame By Plane 9 logged an error here).
     _native_marker_records = ()
 
     def _layout(self, region):

@@ -1,6 +1,6 @@
 # Better Timeline
 
-Timeline tools for every Blender project, split out of Frame By Plane 9.1.
+Timeline tools for every Blender project, split out of Frame By Plane 10.
 
 * **Scrub Bar**: hold `<` over the 3D Viewport and move the mouse to scrub; release to glide
   back to the frame you started from. The button in the Viewport header pins the bar. It
@@ -20,7 +20,7 @@ Simplified Chinese (from Blender's language setting).
 
 ## Coming from Frame By Plane
 
-Frame By Plane 9.1 no longer has these tools. Enable Better Timeline while Frame By Plane is
+Frame By Plane 10 no longer has these tools. Enable Better Timeline while Frame By Plane is
 enabled and it copies your Scrub Bar and playback button settings once. Bookmarks saved in
 your `.blend` files keep working.
 

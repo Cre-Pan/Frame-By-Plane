@@ -1,6 +1,16 @@
-# 🎞️ Frame By Plane — 9.1.0
+# 🎞️ Frame By Plane — 10.0.0
 
-Frame By Plane 9.1.0 makes **masks faster**, gives **Ctrl+Z** the steps you expect for the Pen, groups and Edit Mode, and fixes **plane effects**, with clean **blurs at large radii**. It installs on **Blender 5.2 LTS** and **Blender 5.3**. It includes everything from 9.0.1, listed in the [9.0.1 release notes](9.0.1.md).
+Frame By Plane 10.0.0 moves the tools that work in any Blender project to the new **Better add-ons**, makes **masks faster**, gives **Ctrl+Z** the steps you expect for the Pen, groups and Edit Mode, and fixes **plane effects**, with clean **blurs at large radii**. It installs on **Blender 5.2 LTS** and **Blender 5.3**. It includes everything from 9.0.1, listed in the [9.0.1 release notes](9.0.1.md).
+
+## 🧩 Better add-ons
+
+Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. The tools that work in any Blender project are now three separate add-ons, each one a single ZIP for every platform:
+
+- ⏱️ **Better Timeline:** Scrub Bar (hold <), Link Timelines, playback buttons and Apply Stepped in the Graph Editor.
+- ✏️ **Better Grease Pencil:** Quick Shape, the shape tools and Shape Gizmo, Round Corners, separate Stroke/Fill colors, and the new Flat Strokes and Clipping Masks.
+- 🖌️ **Better Image Editor (new):** Erase tool, paint bars and Randomize, shape tools and Quick Shape, and pixel selection with copy, paste, duplicate and move.
+
+Enable them next to Frame By Plane once: they copy your Scrub Bar, playback and Quick Shape settings. Shapes drawn with Frame By Plane can still be edited with the Shape Gizmo, and Scrub Bar bookmarks in your files keep working.
 
 ## ⚡ Faster masks
 

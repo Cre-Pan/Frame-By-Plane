@@ -2,7 +2,9 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [9.1.0] - Unreleased
+## [10.0.0] - Unreleased
+
+Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. The tools that work in any Blender project move to three separate add-ons from this repository: **Better Timeline**, **Better Grease Pencil** and **Better Image Editor**. Enable them next to Frame By Plane once and they copy your settings.
 
 ### Better Timeline (new add-on)
 
@@ -29,7 +31,8 @@ All notable public changes to Frame By Plane are documented here.
 
 ### Release
 
-- Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
 ### Masks
 
