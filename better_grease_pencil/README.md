@@ -12,7 +12,8 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke.
 * **Flat Strokes**: draws the strokes of a Grease Pencil object flat on a plane or on a surface
   instead of facing the camera, with the same materials, limited to a layer, a layer group or a
-  material if you want.
+  material if you want. Its settings are in the Modifiers tab: Emission (off to light the strokes
+  like paint), Layer Gap (keeps the drawing order, also in Solid mode), Surface, Normal, Offset.
 * **Clipping Mask** (layer list): clips the active layer or group on the one directly below it,
   with a native Grease Pencil mask.
 

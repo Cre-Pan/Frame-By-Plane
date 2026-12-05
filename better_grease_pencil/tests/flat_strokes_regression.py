@@ -82,8 +82,47 @@ def test_flat_strokes_influence():
     return "layer group, invert and material influence; rebuild only on change"
 
 
+def test_flat_strokes_monkey():
+    """The node group of an object stays small, fills follow Fill ID, Emission reaches the materials."""
+    flat = importlib.import_module(f"{PACKAGE}.flat_strokes")
+    bpy.ops.object.grease_pencil_add(type='MONKEY')
+    obj = bpy.context.object
+    try:
+        obj.bgp_gp_flat.enabled = True
+        mod = flat.modifier(obj)
+        nodes = len(mod.node_group.nodes)
+        assert nodes < 12 * len(obj.material_slots), nodes
+        assert all(group.name in bpy.data.node_groups for group in flat.shared_groups().values())
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
+        mesh = geometry.mesh
+        names = {getattr(m, "name", "") for m in mesh.materials}
+        assert "Flat Strokes Fill Skin" in names, names
+        # only the two Black strokes with a Fill ID (the pupils) are filled, not the open outlines
+        index = {getattr(m, "name", ""): i for i, m in enumerate(mesh.materials)}
+        fill_black = sum(1 for p in mesh.polygons if p.material_index == index["Flat Strokes Fill Black"])
+        assert 0 < fill_black <= 2, fill_black
+        emit = mesh.attributes["bgp_flat_emit"]
+        assert all(v.value == 1.0 for v in emit.data)
+        inputs = mod.node_group.interface.items_tree
+        ident = next(i.identifier for i in inputs if getattr(i, "name", "") == flat.SOCKET_EMISSION)
+        getattr(mod.properties.inputs, ident).value = False
+        obj.update_tag()     # Blender 5.2 does not tag the object for a Python write to a modifier input
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
+        mesh = geometry.mesh
+        assert all(v.value == 0.0 for v in mesh.attributes["bgp_flat_emit"].data)
+    finally:
+        flat.remove(obj)
+        data = obj.data
+        bpy.data.objects.remove(obj)
+        bpy.data.grease_pencils.remove(data)
+    return f"{nodes} nodes in the object's group, Fill ID, Emission"
+
+
 try:
     print("flat strokes:", test_flat_strokes_influence(), flush=True)
+    print("flat strokes monkey:", test_flat_strokes_monkey(), flush=True)
     print("FBPTEST flat strokes: PASS", flush=True)
 except Exception:
     traceback.print_exc()
