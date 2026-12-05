@@ -3,8 +3,11 @@ surface, instead of the camera-facing ribbons Grease Pencil draws.
 
 An icon in the tool header of the 3D Viewport turns it on per object; its
 settings (Surface, Normal, Offset and the Influence) are in the panel of its
-modifier in the Modifiers tab. A Geometry Nodes modifier,
-with one node group per object, turns the strokes into mesh:
+modifier in the Modifiers tab, with Emission (off: lit like paint) and Layer
+Gap (each stroke a little above the previous one, so the drawing order holds,
+also in Solid mode). A Geometry Nodes modifier turns the strokes into mesh.
+Four node groups shared by every object do the work (Prepare, Ribbon, Dots,
+Fill); the node group of an object only routes: one framed row per material.
 
 - LINE materials: a flat ribbon as wide as the point radius, with round caps;
 - DOTS and SQUARES: one flat quad per dot, placed like Grease Pencil does
@@ -167,7 +170,7 @@ class B:
     def attr_or(self, name, dtype, default):
         """Named attribute, or `default` where the attribute does not exist."""
         a = self.named(name, dtype)
-        kind = {'FLOAT': 'FLOAT', 'FLOAT_COLOR': 'RGBA', 'FLOAT_VECTOR': 'VECTOR', 'INT': 'INT'}[dtype]
+        kind = {'FLOAT': 'FLOAT', 'FLOAT_COLOR': 'RGBA', 'FLOAT_VECTOR': 'VECTOR', 'INT': 'INT', 'BOOLEAN': 'BOOLEAN'}[dtype]
         return self.switch(kind, self.o(a, "Exists"), default, self.o(a, "Attribute"))
 
     def noise1d(self, w, offset):
@@ -229,10 +232,13 @@ def flat_material(gpmat, fill=False):
         rgb_s = col.outputs[0]
         a_s = None
         if g.stroke_style == 'TEXTURE' and g.stroke_image is not None:
-            uv = attr("bgp_flat_uv")
+            uv = attr("bgp_flat_uv").outputs["Vector"]
+            if g.mode == 'LINE':      # U comes in texture pixels: one repeat per Pixel Size
+                parts = b.sep(uv)
+                uv = b.combine(b.math('DIVIDE', parts[0], max(float(g.pixel_size), 1e-3)), parts[1])
             tex = b.n("ShaderNodeTexImage", extension='CLIP' if g.mode != 'LINE' else 'REPEAT')
             tex.image = g.stroke_image
-            b.link(uv.outputs["Vector"], tex.inputs["Vector"])
+            b.link(uv, tex.inputs["Vector"])
             mix = b.n("ShaderNodeMix", data_type='RGBA')
             b.set(mix, "Factor", g.mix_stroke_factor)
             b.link(tex.outputs["Color"], b.i(mix, "A"))
@@ -279,6 +285,15 @@ def flat_material(gpmat, fill=False):
     emit = b.n("ShaderNodeEmission")
     b.link(rgb_s, emit.inputs["Color"])
     emit.inputs["Strength"].default_value = 1.0
+    # Emission off (modifier input, read as an attribute): lit like matte paint
+    lit = b.n("ShaderNodeBsdfPrincipled")
+    b.link(rgb_s, lit.inputs["Base Color"])
+    lit.inputs["Roughness"].default_value = 1.0
+    b.set(lit, "Specular IOR Level", 0.0)
+    shade = b.n("ShaderNodeMixShader")
+    b.link(attr("bgp_flat_emit").outputs["Fac"], shade.inputs[0])
+    b.link(lit.outputs[0], shade.inputs[1])
+    b.link(emit.outputs[0], shade.inputs[2])
     tr = b.n("ShaderNodeBsdfTransparent")
     mixs = b.n("ShaderNodeMixShader")
     # like Grease Pencil, the flat strokes cast no shadow (paint on a wall does not either)
@@ -286,24 +301,68 @@ def flat_material(gpmat, fill=False):
     a_s = b.math('MULTIPLY', a_s, b.math('SUBTRACT', 1.0, lp.outputs["Is Shadow Ray"]))
     b.link(b.math('MINIMUM', b.math('MAXIMUM', a_s, 0.0), 1.0), mixs.inputs[0])
     b.link(tr.outputs[0], mixs.inputs[1])
-    b.link(emit.outputs[0], mixs.inputs[2])
+    b.link(shade.outputs[0], mixs.inputs[2])
     b.link(mixs.outputs[0], out.inputs["Surface"])
     return mat
 
 
 # ---------------------------------------------------------------- geometry nodes
+# The work is done by four node groups shared by every object ("Flat Strokes ·
+# Prepare / Ribbon / Dots / Fill"). The node group of an object only routes its
+# strokes: one row per material, each row a few nodes (select the material,
+# run the shared group, set the flat material).
+_SHARED_VERSION = 4
+_VERSION_KEY = "bgp_flat_version"
+SOCKET_GAP = "Layer Gap"
+SOCKET_EMISSION = "Emission"
+_GN_INPUTS = (
+    # name, socket type, default, description
+    (SOCKET_NORMAL, 'NodeSocketVector', (0.0, -1.0, 0.0), "Direction the plane of the strokes faces, in object space"),
+    (SOCKET_SURFACE, 'NodeSocketObject', None, "Mesh the strokes lie on: each point takes the normal of the nearest surface"),
+    (SOCKET_OFFSET, 'NodeSocketFloat', 0.001, "Gap from the plane or surface, so the strokes do not intersect it"),
+    (SOCKET_GAP, 'NodeSocketFloat', 0.0005,
+     "Distance between strokes drawn over each other: each stroke lies this much above the previous one, so the "
+     "strokes and fills keep the Grease Pencil drawing order instead of flickering, also in Solid mode"),
+    (SOCKET_EMISSION, 'NodeSocketBool', True,
+     "On: the strokes keep their exact colours and ignore the lights, like Grease Pencil. "
+     "Off: they are lit by the scene like paint on a wall"),
+)
+
+
+def _socket(tree, name, socket_type, in_out='INPUT', default=None, description=""):
+    sock = tree.interface.new_socket(name, in_out=in_out, socket_type=socket_type)
+    if default is not None:
+        sock.default_value = default
+    if description:
+        sock.description = description
+    return sock
+
+
 def _interface(tree):
+    """Inputs of an object's node group; missing ones are added, existing ones keep their values."""
+    have = {(it.name, it.in_out) for it in tree.interface.items_tree if it.item_type == 'SOCKET'}
+    if ("Geometry", 'INPUT') not in have:
+        _socket(tree, "Geometry", 'NodeSocketGeometry')
+    for name, kind, default, description in _GN_INPUTS:
+        if (name, 'INPUT') not in have:
+            _socket(tree, name, kind, default=default, description=description)
+    if ("Geometry", 'OUTPUT') not in have:
+        _socket(tree, "Geometry", 'NodeSocketGeometry', 'OUTPUT')
+
+
+def _shared_group(name, build):
+    """A node group shared by every flat object, rebuilt only when the add-on changes it."""
+    full = TREE_PREFIX + name
+    tree = bpy.data.node_groups.get(full)
+    if tree is not None and tree.library is None and tree.get(_VERSION_KEY) == _SHARED_VERSION:
+        return tree
+    if tree is None or tree.library is not None:
+        tree = bpy.data.node_groups.new(full, 'GeometryNodeTree')
     tree.interface.clear()
-    tree.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
-    s = tree.interface.new_socket(SOCKET_NORMAL, in_out='INPUT', socket_type='NodeSocketVector')
-    s.default_value = (0.0, -1.0, 0.0)
-    s.description = "Direction the plane of the strokes faces, in object space"
-    s = tree.interface.new_socket(SOCKET_SURFACE, in_out='INPUT', socket_type='NodeSocketObject')
-    s.description = "Mesh the strokes lie on: each point takes the normal of the nearest surface"
-    s = tree.interface.new_socket(SOCKET_OFFSET, in_out='INPUT', socket_type='NodeSocketFloat')
-    s.default_value = 0.001
-    s.description = "Gap from the plane or surface, so the strokes do not intersect it"
-    tree.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    tree.nodes.clear()
+    build(tree)
+    tree[_VERSION_KEY] = _SHARED_VERSION
+    return tree
 
 
 def _frame_normal(b, gi):
@@ -317,8 +376,7 @@ def _frame_normal(b, gi):
     samp = b.n("GeometryNodeSampleNearestSurface", data_type='FLOAT_VECTOR')
     b.link(info.outputs["Geometry"], samp.inputs["Mesh"])
     b.link(b.o(nrm, "Normal"), b.i(samp, "Value"))
-    sn = b.o(samp, "Value")
-    n = b.switch('VECTOR', has, b.o(gi, SOCKET_NORMAL), sn)
+    n = b.switch('VECTOR', has, b.o(gi, SOCKET_NORMAL), b.o(samp, "Value"))
     return b.vmath('NORMALIZE', n)
 
 
@@ -328,12 +386,69 @@ def _in_plane(b, v, n):
     return b.vmath('NORMALIZE', b.vmath('SUBTRACT', v, b.vmath('SCALE', n, scale=d)))
 
 
-def _ribbon(b, curves, g):
-    """LINE material: ribbon + round caps, with bgp_flat_uv / bgp_flat_local attributes."""
-    ps = max(float(g.pixel_size), 1e-3) * _UV_UNIT
+def _rotation(b, n, xdir):
+    """Rotation whose Z axis is n and X axis is xdir (already in the plane)."""
+    a1 = b.n("FunctionNodeAlignRotationToVector", axis='Z', pivot_axis='AUTO')
+    b.link(n, a1.inputs["Vector"])
+    a2 = b.n("FunctionNodeAlignRotationToVector", axis='X', pivot_axis='Z')
+    b.link(a1.outputs["Rotation"], a2.inputs["Rotation"])
+    b.link(xdir, a2.inputs["Vector"])
+    return a2.outputs["Rotation"]
+
+
+def _build_prepare(tree):
+    """Grease Pencil -> curves lying on the plane, with the per-point data the materials read."""
+    _socket(tree, "Grease Pencil", 'NodeSocketGeometry')
+    for name, kind, default, description in _GN_INPUTS[:4]:
+        _socket(tree, name, kind, default=default, description=description)
+    _socket(tree, "Curves", 'NodeSocketGeometry', 'OUTPUT')
+    b = B(tree)
+    gi = b.n("NodeGroupInput", x=-400)
+    go = b.n("NodeGroupOutput", x=2000)
+    g2c = b.n("GeometryNodeGreasePencilToCurves")
+    b.link(b.o(gi, "Grease Pencil"), g2c.inputs["Grease Pencil"])
+    g2c.inputs["Layers as Instances"].default_value = False
+    real = b.n("GeometryNodeRealizeInstances")
+    b.link(g2c.outputs["Curves"], real.inputs[0])
+    curves = b.store(real.outputs[0], "bgp_flat_n", _frame_normal(b, gi), 'FLOAT_VECTOR')
+    # each stroke a little above the previous one (layers and strokes in drawing order)
+    index = b.n("GeometryNodeInputIndex")
+    curve_index = b.n("GeometryNodeFieldOnDomain", domain='CURVE', data_type='INT')
+    b.link(index.outputs[0], curve_index.inputs[0])
+    lift = b.math('ADD', b.o(gi, SOCKET_OFFSET), b.math('MULTIPLY', curve_index.outputs[0], b.o(gi, SOCKET_GAP)))
+    setp = b.n("GeometryNodeSetPosition")
+    b.link(curves, setp.inputs["Geometry"])
+    b.link(b.vmath('SCALE', b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"], scale=lift),
+           setp.inputs["Offset"])
+    curves = setp.outputs["Geometry"]
+    curves = b.store(curves, "bgp_flat_op", b.attr_or("opacity", 'FLOAT', 1.0))
+    curves = b.store(curves, "bgp_flat_vc", b.attr_or("vertex_color", 'FLOAT_COLOR', (0.0, 0.0, 0.0, 0.0)),
+                     'FLOAT_COLOR')
+    curves = b.store(curves, "bgp_flat_soft", b.attr_or("softness", 'FLOAT', 0.0), 'FLOAT', 'CURVE')
+    b.link(curves, b.i(go, "Curves"))
+
+
+def _drawn_strokes(b, curves):
+    """Curves whose outline is drawn (Blender 5.3 marks fill-only strokes with Hide Stroke)."""
+    sep = b.n("GeometryNodeSeparateGeometry", domain='CURVE')
+    b.link(curves, sep.inputs["Geometry"])
+    hidden = b.n("FunctionNodeBooleanMath", operation='NOT')
+    b.link(b.attr_or("hide_stroke", 'BOOLEAN', False), hidden.inputs[0])
+    b.link(hidden.outputs[0], sep.inputs["Selection"])
+    return sep.outputs["Selection"]
+
+
+def _build_ribbon(tree):
+    """LINE strokes: a flat ribbon as wide as the radius, with round caps."""
+    _socket(tree, "Curves", 'NodeSocketGeometry')
+    _socket(tree, "Mesh", 'NodeSocketGeometry', 'OUTPUT')
+    b = B(tree)
+    gi = b.n("NodeGroupInput", x=-400)
+    go = b.n("NodeGroupOutput", x=2000)
+    curves = _drawn_strokes(b, b.o(gi, "Curves"))
     sp = b.n("GeometryNodeSplineParameter")
-    u_scale = b.attr_or("u_scale", 'FLOAT', 1.0)
-    u = b.math('MULTIPLY', b.math('DIVIDE', sp.outputs["Length"], ps), u_scale)
+    # U in texture pixels; the material divides it by its Pixel Size
+    u = b.math('MULTIPLY', b.math('DIVIDE', sp.outputs["Length"], _UV_UNIT), b.attr_or("u_scale", 'FLOAT', 1.0))
     curves = b.store(curves, "bgp_flat_u", u)
     nrm = b.n("GeometryNodeSetCurveNormal")
     b.link(curves, nrm.inputs["Curve"])
@@ -348,27 +463,26 @@ def _ribbon(b, curves, g):
     b.link(nrm.outputs["Curve"], c2m.inputs["Curve"])
     b.link(prof, c2m.inputs["Profile Curve"])
     b.link(b.n("GeometryNodeInputRadius").outputs[0], c2m.inputs["Scale"])
-    mesh = c2m.outputs["Mesh"]
     v = b.named("bgp_flat_v").outputs["Attribute"]
-    mesh = b.store(mesh, "bgp_flat_uv", b.combine(b.named("bgp_flat_u").outputs["Attribute"], v), 'FLOAT_VECTOR')
+    mesh = b.store(c2m.outputs["Mesh"], "bgp_flat_uv", b.combine(b.named("bgp_flat_u").outputs["Attribute"], v),
+                   'FLOAT_VECTOR')
     mesh = b.store(mesh, "bgp_flat_local", b.combine(0.0, b.math('SUBTRACT', b.math('MULTIPLY', v, 2.0), 1.0), 0.0),
                    'FLOAT_VECTOR')
-
     # round caps: a disc on each end point, oriented like the stroke
     ends = b.n("GeometryNodeCurveEndpointSelection")
-    sep = b.n("GeometryNodeSeparateGeometry", domain='POINT')
     capf = b.n("GeometryNodeSplineParameter")
     capdir = b.math('SUBTRACT', b.math('MULTIPLY', b.math('GREATER_THAN', capf.outputs["Factor"], 0.5), 2.0), 1.0)
     cap_cap = b.n("GeometryNodeCaptureAttribute", domain='POINT')
     b.link(b.store(curves, "bgp_flat_capdir", capdir), cap_cap.inputs["Geometry"])
     cap_cap.capture_items.new('BOOLEAN', "end")
     b.link(ends.outputs["Selection"], cap_cap.inputs[1])
-    pts2 = b.n("GeometryNodeCurveToPoints", mode='EVALUATED')
-    b.link(cap_cap.outputs["Geometry"], pts2.inputs["Curve"])
-    b.link(pts2.outputs["Points"], sep.inputs["Geometry"])
+    pts = b.n("GeometryNodeCurveToPoints", mode='EVALUATED')
+    b.link(cap_cap.outputs["Geometry"], pts.inputs["Curve"])
+    sep = b.n("GeometryNodeSeparateGeometry", domain='POINT')
+    b.link(pts.outputs["Points"], sep.inputs["Geometry"])
     b.link(cap_cap.outputs[1], sep.inputs["Selection"])
-    tdir = _in_plane(b, b.o(pts2, "Tangent"), b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"])
-    rot = _rotation(b, b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"], tdir)
+    n = b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"]
+    rot = _rotation(b, n, _in_plane(b, b.o(pts, "Tangent"), n))
     circ = b.n("GeometryNodeMeshCircle", fill_type='TRIANGLE_FAN')
     circ.inputs["Vertices"].default_value = 32
     circ.inputs["Radius"].default_value = 1.0
@@ -384,121 +498,163 @@ def _ribbon(b, curves, g):
     b.link(b.combine(rad, rad, rad), inst.inputs["Scale"])
     real = b.n("GeometryNodeRealizeInstances")
     b.link(inst.outputs["Instances"], real.inputs[0])
-    caps = real.outputs[0]
     # caps keep the colour of the stroke end (nudged inside, away from the texture seam)
     cu = b.math('SUBTRACT', b.named("bgp_flat_u").outputs["Attribute"],
                 b.math('MULTIPLY', b.named("bgp_flat_capdir").outputs["Attribute"], 0.01))
-    caps = b.store(caps, "bgp_flat_uv", b.combine(cu, b.named("bgp_flat_v").outputs["Attribute"]), 'FLOAT_VECTOR')
+    caps = b.store(real.outputs[0], "bgp_flat_uv", b.combine(cu, b.named("bgp_flat_v").outputs["Attribute"]),
+                   'FLOAT_VECTOR')
     join = b.n("GeometryNodeJoinGeometry")
     b.link(caps, join.inputs[0])
     b.link(mesh, join.inputs[0])
-    return join.outputs[0]
+    b.link(join.outputs[0], b.i(go, "Mesh"))
 
 
-def _rotation(b, n, xdir):
-    """Rotation whose Z axis is n and X axis is xdir (already in the plane)."""
-    a1 = b.n("FunctionNodeAlignRotationToVector", axis='Z', pivot_axis='AUTO')
-    b.link(n, a1.inputs["Vector"])
-    a2 = b.n("FunctionNodeAlignRotationToVector", axis='X', pivot_axis='Z')
-    b.link(a1.outputs["Rotation"], a2.inputs["Rotation"])
-    b.link(xdir, a2.inputs["Vector"])
-    return a2.outputs["Rotation"]
+# Dots inputs: name, socket type, default, Grease Pencil material property (or a function of it)
+_DOTS_INPUTS = (
+    ("Placement", 'NodeSocketInt', 0, lambda g: {'RADIUS': 0, 'COUNT': 1, 'DENSITY': 2}.get(g.placement_mode, 0)),
+    ("Count", 'NodeSocketInt', 2, lambda g: int(g.placement_count)),
+    ("Spacing", 'NodeSocketFloat', 100.0, lambda g: float(g.placement_radius_spacing)),
+    ("Density", 'NodeSocketFloat', 10.0, lambda g: float(g.placement_density)),
+    ("Follow Path", 'NodeSocketBool', True, lambda g: g.alignment_mode == 'PATH'),
+    ("Rotation", 'NodeSocketFloat', 0.0, lambda g: float(g.alignment_rotation)),
+    ("Random", 'NodeSocketBool', False, lambda g: bool(g.use_randomization)),
+    ("Random Size", 'NodeSocketFloat', 0.0, lambda g: float(g.random_size_factor)),
+    ("Random Strength", 'NodeSocketFloat', 0.0, lambda g: float(g.random_strength_factor)),
+    ("Random Rotation", 'NodeSocketFloat', 0.0, lambda g: float(g.random_rotation_factor)),
+    ("Random Hue", 'NodeSocketFloat', 0.0, lambda g: float(g.random_hue_factor)),
+    ("Random Saturation", 'NodeSocketFloat', 0.0, lambda g: float(g.random_saturation_factor)),
+    ("Random Value", 'NodeSocketFloat', 0.0, lambda g: float(g.random_value_factor)),
+    ("Noise Scale", 'NodeSocketFloat', 0.0, lambda g: float(g.random_noise_scale)),
+)
 
 
-def _dots(b, curves, g, obj_x):
-    """DOTS / SQUARES material: one flat quad per dot, placed and rotated like Grease Pencil."""
+def _build_dots(tree):
+    """DOTS / SQUARES strokes: one flat quad per dot, placed and rotated like Grease Pencil."""
+    _socket(tree, "Curves", 'NodeSocketGeometry')
+    for name, kind, default, _read in _DOTS_INPUTS:
+        _socket(tree, name, kind, default=default)
+    _socket(tree, "Mesh", 'NodeSocketGeometry', 'OUTPUT')
+    b = B(tree)
+    gi = b.n("NodeGroupInput", x=-400)
+    go = b.n("NodeGroupOutput", x=2400)
+    curves = _drawn_strokes(b, b.o(gi, "Curves"))
+    mode = b.o(gi, "Placement")
     rad = b.n("GeometryNodeInputRadius").outputs[0]
-    if g.placement_mode == 'COUNT':
-        sub = b.n("GeometryNodeSubdivideCurve")
-        b.link(curves, sub.inputs["Curve"])
-        sub.inputs["Cuts"].default_value = max(0, int(g.placement_count) - 1)
-        placed = sub.outputs["Curve"]
-    else:
-        res = b.n("GeometryNodeResampleCurve")
-        b.link(curves, res.inputs["Curve"])
-        res.inputs["Mode"].default_value = "Length"
-        if g.placement_mode == 'DENSITY':
-            res.inputs["Length"].default_value = 1.0 / max(float(g.placement_density), 1e-3)
-        else:
-            avg = b.n("GeometryNodeFieldOnDomain", domain='CURVE', data_type='FLOAT')
-            b.link(rad, avg.inputs[0])
-            step = b.math('MULTIPLY', avg.outputs[0], 2.0 * max(float(g.placement_radius_spacing), 1.0) / 100.0)
-            b.link(b.math('MAXIMUM', step, 1e-4), res.inputs["Length"])
-        placed = res.outputs["Curve"]
+    # Count per segment
+    sub = b.n("GeometryNodeSubdivideCurve")
+    b.link(curves, sub.inputs["Curve"])
+    b.link(b.math('MAXIMUM', b.math('SUBTRACT', b.o(gi, "Count"), 1.0), 0.0), sub.inputs["Cuts"])
+    # Radius spacing (Spacing % of the diameter) or Density (dots per unit)
+    avg = b.n("GeometryNodeFieldOnDomain", domain='CURVE', data_type='FLOAT')
+    b.link(rad, avg.inputs[0])
+    by_radius = b.math('MAXIMUM', b.math('MULTIPLY', avg.outputs[0],
+                                         b.math('DIVIDE', b.math('MAXIMUM', b.o(gi, "Spacing"), 1.0), 50.0)), 1e-4)
+    by_density = b.math('DIVIDE', 1.0, b.math('MAXIMUM', b.o(gi, "Density"), 1e-3))
+    res = b.n("GeometryNodeResampleCurve")
+    b.link(curves, res.inputs["Curve"])
+    res.inputs["Mode"].default_value = "Length"
+    b.link(b.switch('FLOAT', b.math('GREATER_THAN', mode, 1.5), by_radius, by_density), res.inputs["Length"])
+    placed = b.switch('GEOMETRY', b.math('COMPARE', mode, 1.0, 0.1), res.outputs["Curve"], sub.outputs["Curve"])
     sp = b.n("GeometryNodeSplineParameter")
     placed = b.store(placed, "bgp_flat_len", sp.outputs["Length"])
     pts = b.n("GeometryNodeCurveToPoints", mode='EVALUATED')
     b.link(placed, pts.inputs["Curve"])
     n = b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"]
-    if g.alignment_mode == 'PATH':
-        xdir = _in_plane(b, b.o(pts, "Tangent"), n)
-    else:                      # OBJECT / FIXED: no screen on a flat plane, use the object X axis
-        xdir = _in_plane(b, obj_x, n)
+    # Path follows the stroke; Object / Fixed have no screen on a flat plane: the object X axis
+    xdir = b.switch('VECTOR', b.o(gi, "Follow Path"), _in_plane(b, (1.0, 0.0, 0.0), n),
+                    _in_plane(b, b.o(pts, "Tangent"), n))
     rot = _rotation(b, n, xdir)
-    # rotation: material alignment + point rotation + randomization
-    angle = b.math('ADD', float(g.alignment_rotation), b.attr_or("rotation", 'FLOAT', 0.0))
-    w = b.math('MULTIPLY', b.named("bgp_flat_len").outputs["Attribute"], float(g.random_noise_scale) * 10.0)
-    rnd = g.use_randomization
-    size_mul, op_mul = 1.0, 1.0
-    hsv = (0.0, 0.0, 0.0)
-    if rnd:
-        def jit(offset):
-            return b.math('SUBTRACT', b.math('MULTIPLY', b.noise1d(w, offset), 2.0), 1.0)   # -1..1
-        if g.random_rotation_factor:
-            angle = b.math('ADD', angle, b.math('MULTIPLY', jit(11.0), math.pi * g.random_rotation_factor))
-        if g.random_size_factor:
-            size_mul = b.math('MAXIMUM', b.math('ADD', 1.0, b.math('MULTIPLY', jit(23.0), g.random_size_factor)), 0.0)
-        if g.random_strength_factor:
-            op_mul = b.math('SUBTRACT', 1.0, b.math('MULTIPLY', b.math('ABSOLUTE', jit(37.0)), g.random_strength_factor))
-        hsv = b.combine(b.math('MULTIPLY', jit(41.0), 0.5 * g.random_hue_factor),
-                        b.math('MULTIPLY', jit(53.0), g.random_saturation_factor),
-                        b.math('MULTIPLY', jit(67.0), g.random_value_factor))
+    # randomization: noise along the stroke, scaled by each factor (0 when Random is off)
+    on = b.o(gi, "Random")
+    w = b.math('MULTIPLY', b.named("bgp_flat_len").outputs["Attribute"],
+               b.math('MULTIPLY', b.o(gi, "Noise Scale"), 10.0))
+
+    def jit(offset, factor_name, scale=1.0):
+        noise = b.math('SUBTRACT', b.math('MULTIPLY', b.noise1d(w, offset), 2.0), 1.0)      # -1..1
+        factor = b.math('MULTIPLY', b.math('MULTIPLY', b.o(gi, factor_name), scale), on)
+        return b.math('MULTIPLY', noise, factor)
+
+    angle = b.math('ADD', b.math('ADD', b.o(gi, "Rotation"), b.attr_or("rotation", 'FLOAT', 0.0)),
+                   jit(11.0, "Random Rotation", math.pi))
+    size_mul = b.math('MAXIMUM', b.math('ADD', 1.0, jit(23.0, "Random Size")), 0.0)
+    op_mul = b.math('SUBTRACT', 1.0, b.math('ABSOLUTE', jit(37.0, "Random Strength")))
+    hsv = b.combine(jit(41.0, "Random Hue", 0.5), jit(53.0, "Random Saturation"), jit(67.0, "Random Value"))
     spin = b.n("FunctionNodeAxisAngleToRotation")
     spin.inputs["Axis"].default_value = (0.0, 0.0, 1.0)
     b.link(angle, spin.inputs["Angle"])
     rr = b.n("FunctionNodeRotateRotation", rotation_space='LOCAL')
     b.link(rot, rr.inputs["Rotation"])
     b.link(spin.outputs["Rotation"], rr.inputs["Rotate By"])
-    points = pts.outputs["Points"]
-    points = b.store(points, "bgp_flat_hsv", hsv, 'FLOAT_VECTOR')
-    if not isinstance(op_mul, float):
-        points = b.store(points, "bgp_flat_op", b.math('MULTIPLY', b.named("bgp_flat_op").outputs["Attribute"], op_mul))
+    points = b.store(pts.outputs["Points"], "bgp_flat_hsv", hsv, 'FLOAT_VECTOR')
+    points = b.store(points, "bgp_flat_op", b.math('MULTIPLY', b.named("bgp_flat_op").outputs["Attribute"], op_mul))
     grid = b.n("GeometryNodeMeshGrid")
     for k, v in (("Size X", 2.0), ("Size Y", 2.0), ("Vertices X", 2), ("Vertices Y", 2)):
         grid.inputs[k].default_value = v
     quad = b.store(grid.outputs["Mesh"], "bgp_flat_uv", grid.outputs["UV Map"], 'FLOAT_VECTOR')
-    gpos = b.n("GeometryNodeInputPosition").outputs[0]
-    quad = b.store(quad, "bgp_flat_local", gpos, 'FLOAT_VECTOR')
+    quad = b.store(quad, "bgp_flat_local", b.n("GeometryNodeInputPosition").outputs[0], 'FLOAT_VECTOR')
     inst = b.n("GeometryNodeInstanceOnPoints")
     b.link(points, inst.inputs["Points"])
     b.link(quad, inst.inputs["Instance"])
     b.link(rr.outputs["Rotation"], inst.inputs["Rotation"])
-    s = rad if isinstance(size_mul, float) else b.math('MULTIPLY', rad, size_mul)
+    s = b.math('MULTIPLY', rad, size_mul)
     b.link(b.combine(s, s, s), inst.inputs["Scale"])
     real = b.n("GeometryNodeRealizeInstances")
     b.link(inst.outputs["Instances"], real.inputs[0])
-    return real.outputs[0]
+    b.link(real.outputs[0], b.i(go, "Mesh"))
 
 
-def _fill(b, curves, normal_in):
-    """Flat fill: rotate the strokes so the plane is XY, fill, rotate back."""
+def _build_fill(tree):
+    """Fills: rotate the strokes so the plane is XY, fill, rotate back."""
+    _socket(tree, "Curves", 'NodeSocketGeometry')
+    _socket(tree, SOCKET_NORMAL, 'NodeSocketVector', default=(0.0, -1.0, 0.0))
+    _socket(tree, SOCKET_GAP, 'NodeSocketFloat', default=0.0005)
+    _socket(tree, "Mesh", 'NodeSocketGeometry', 'OUTPUT')
+    b = B(tree)
+    gi = b.n("NodeGroupInput", x=-400)
+    go = b.n("NodeGroupOutput", x=800)
     al = b.n("FunctionNodeAlignRotationToVector", axis='Z', pivot_axis='AUTO')
-    b.link(b.vmath('NORMALIZE', normal_in), al.inputs["Vector"])
+    b.link(b.vmath('NORMALIZE', b.o(gi, SOCKET_NORMAL)), al.inputs["Vector"])
     inv = b.n("FunctionNodeInvertRotation")
     b.link(al.outputs["Rotation"], inv.inputs[0])
+    # Blender 5.3: only strokes with a Fill ID are fills; the strokes sharing one are a fill with holes
+    fill_id = b.attr_or("fill_id", 'INT', 1)
+    keep = b.n("GeometryNodeSeparateGeometry", domain='CURVE')
+    b.link(b.o(gi, "Curves"), keep.inputs["Geometry"])
+    b.link(b.math('GREATER_THAN', fill_id, 0.5), keep.inputs["Selection"])
     t1 = b.n("GeometryNodeTransform")
-    b.link(curves, t1.inputs["Geometry"])
+    b.link(keep.outputs["Selection"], t1.inputs["Geometry"])
     b.link(inv.outputs[0], t1.inputs["Rotation"])
     fill = b.n("GeometryNodeFillCurve")
     b.link(t1.outputs[0], fill.inputs["Curve"])
     fill.inputs["Mode"].default_value = "N-gons"
-    pos = b.n("GeometryNodeInputPosition").outputs[0]
-    mesh = b.store(fill.outputs["Mesh"], "bgp_flat_uv", pos, 'FLOAT_VECTOR')
+    if "Group ID" in fill.inputs:
+        b.link(b.attr_or("fill_id", 'INT', 1), fill.inputs["Group ID"])
+    mesh = b.store(fill.outputs["Mesh"], "bgp_flat_uv", b.n("GeometryNodeInputPosition").outputs[0], 'FLOAT_VECTOR')
     t2 = b.n("GeometryNodeTransform")
     b.link(mesh, t2.inputs["Geometry"])
     b.link(al.outputs["Rotation"], t2.inputs["Rotation"])
-    return t2.outputs[0]
+    # half a gap under the strokes of the same stroke, so its outline stays on top
+    b.link(b.vmath('SCALE', b.vmath('NORMALIZE', b.o(gi, SOCKET_NORMAL)),
+                   scale=b.math('MULTIPLY', b.o(gi, SOCKET_GAP), -0.5)), t2.inputs["Translation"])
+    b.link(t2.outputs[0], b.i(go, "Mesh"))
 
+
+_SHARED_BUILDERS = {
+    "Prepare": _build_prepare, "Ribbon": _build_ribbon, "Dots": _build_dots, "Fill": _build_fill,
+}
+
+
+def shared_groups():
+    return {name: _shared_group(name, build) for name, build in _SHARED_BUILDERS.items()}
+
+
+def _group_node(tree, group, location, label=""):
+    node = tree.nodes.new("GeometryNodeGroup")
+    node.node_tree = group
+    node.location = location
+    if label:
+        node.label = label
+    return node
 
 
 # ---------------------------------------------------------------- influence
@@ -613,23 +769,31 @@ def _owned_tree(obj):
 
 
 def build_tree(obj):
-    """(Re)build the object's node group and flat materials from its Grease Pencil data."""
+    """(Re)build the object's node group and flat materials from its Grease Pencil data.
+
+    The object's tree only routes: one row per material (select its strokes, run
+    the shared Ribbon / Dots / Fill group, set the flat material). Everything else
+    lives in the shared groups, built once per file.
+    """
     settings = obj.bgp_gp_flat
     tree = _owned_tree(obj)
+    _interface(tree)
     tree.nodes.clear()
     b = B(tree)
-    gi = b.n("NodeGroupInput")
-    go = b.n("NodeGroupOutput")
-    out = b.n("GeometryNodeJoinGeometry")
+    gi = b.n("NodeGroupInput", x=-900, y=0)
+    out = b.n("GeometryNodeJoinGeometry", x=1500, y=0)
+    go = b.n("NodeGroupOutput", x=1700, y=0)
     b.link(out.outputs[0], b.i(go, "Geometry"))
     geometry = b.o(gi, "Geometry")
     kept = []
     layers = affected_layers(obj, settings)
     slots = affected_slots(obj, settings)
+    slots = [i for i in slots if not obj.material_slots[i].material.grease_pencil.hide]
     if layers == [] or not slots:
         b.link(geometry, out.inputs[0])
         tree[_SIG_KEY] = signature(obj)
         return tree
+    b.x = -700
     if layers is not None and len(layers) < len(obj.data.layers):
         geometry = _split(b, geometry, _layer_selection(b, layers), 'LAYER', kept)
     if len(slots) < len(obj.material_slots):
@@ -637,50 +801,61 @@ def build_tree(obj):
     for part in kept:
         b.link(part, out.inputs[0])
 
-    g2c = b.n("GeometryNodeGreasePencilToCurves")
-    b.link(geometry, g2c.inputs["Grease Pencil"])
-    g2c.inputs["Layers as Instances"].default_value = False
-    real = b.n("GeometryNodeRealizeInstances")
-    b.link(g2c.outputs["Curves"], real.inputs[0])
-    curves = real.outputs[0]
-    # per-point data shared by every branch
-    n = _frame_normal(b, gi)
-    curves = b.store(curves, "bgp_flat_n", n, 'FLOAT_VECTOR')
-    setp = b.n("GeometryNodeSetPosition")
-    b.link(curves, setp.inputs["Geometry"])
-    b.link(b.vmath('SCALE', b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"], scale=b.o(gi, SOCKET_OFFSET)),
-           setp.inputs["Offset"])
-    curves = setp.outputs["Geometry"]
-    curves = b.store(curves, "bgp_flat_op", b.attr_or("opacity", 'FLOAT', 1.0))
-    curves = b.store(curves, "bgp_flat_vc", b.attr_or("vertex_color", 'FLOAT_COLOR', (0.0, 0.0, 0.0, 0.0)),
-                     'FLOAT_COLOR')
-    curves = b.store(curves, "bgp_flat_soft", b.attr_or("softness", 'FLOAT', 0.0), 'FLOAT', 'CURVE')
-    obj_x = (1.0, 0.0, 0.0)
-    mat_idx = b.attr_or("material_index", 'INT', 0)
-    for i in slots:
+    groups = shared_groups()
+    prep = _group_node(tree, groups["Prepare"], (-450, 0))
+    b.link(geometry, prep.inputs["Grease Pencil"])
+    for name in (SOCKET_NORMAL, SOCKET_SURFACE, SOCKET_OFFSET, SOCKET_GAP):
+        b.link(b.o(gi, name), prep.inputs[name])
+    curves = prep.outputs["Curves"]
+    meshes = b.n("GeometryNodeJoinGeometry", x=1000, y=-200)
+    mat_idx = b.named("material_index", 'INT')
+    mat_idx.location = (-250, 200)
+    for row, i in enumerate(slots):
         gm = obj.material_slots[i].material
         g = gm.grease_pencil
-        if g.hide:
-            continue
-        cmp = b.n("FunctionNodeCompare", data_type='INT', operation='EQUAL')
-        b.link(mat_idx, b.i(cmp, "A"))
+        y = -row * 260.0
+        frame = tree.nodes.new("NodeFrame")
+        frame.label = gm.name
+        frame.label_size = 14
+        cmp = b.n("FunctionNodeCompare", x=-200, y=y, data_type='INT', operation='EQUAL')
+        b.link(b.o(mat_idx, "Attribute"), b.i(cmp, "A"))
         b.i(cmp, "B").default_value = i
-        sel = b.n("GeometryNodeSeparateGeometry", domain='CURVE')
+        sel = b.n("GeometryNodeSeparateGeometry", x=0, y=y, domain='CURVE')
         b.link(curves, sel.inputs["Geometry"])
         b.link(cmp.outputs["Result"], sel.inputs["Selection"])
+        members = [cmp, sel]
         part = sel.outputs["Selection"]
-        if g.show_fill and g.fill_color[3] > 0.0:
-            fill = _fill(b, part, b.o(gi, SOCKET_NORMAL))
-            sm = b.n("GeometryNodeSetMaterial")
-            b.link(fill, sm.inputs["Geometry"])
-            sm.inputs["Material"].default_value = flat_material(gm, fill=True)
-            b.link(sm.outputs[0], out.inputs[0])
         if getattr(g, "is_stroke_visible", g.show_stroke):     # 5.x: visibility follows the opacity
-            geo = _ribbon(b, part, g) if g.mode == 'LINE' else _dots(b, part, g, obj_x)
-            sm = b.n("GeometryNodeSetMaterial")
-            b.link(geo, sm.inputs["Geometry"])
+            if g.mode == 'LINE':
+                node = _group_node(tree, groups["Ribbon"], (250, y))
+            else:
+                node = _group_node(tree, groups["Dots"], (250, y))
+                for name, _kind, _default, read in _DOTS_INPUTS:
+                    node.inputs[name].default_value = read(g)
+            b.link(part, node.inputs["Curves"])
+            sm = b.n("GeometryNodeSetMaterial", x=550, y=y)
+            b.link(node.outputs["Mesh"], sm.inputs["Geometry"])
             sm.inputs["Material"].default_value = flat_material(gm)
-            b.link(sm.outputs[0], out.inputs[0])
+            b.link(sm.outputs[0], meshes.inputs[0])
+            members += [node, sm]
+        if getattr(g, "is_fill_visible", g.show_fill) and g.fill_color[3] > 0.0:
+            node = _group_node(tree, groups["Fill"], (250, y - 120))
+            b.link(part, node.inputs["Curves"])
+            b.link(b.o(gi, SOCKET_NORMAL), node.inputs[SOCKET_NORMAL])
+            b.link(b.o(gi, SOCKET_GAP), node.inputs[SOCKET_GAP])
+            sm = b.n("GeometryNodeSetMaterial", x=550, y=y - 120)
+            b.link(node.outputs["Mesh"], sm.inputs["Geometry"])
+            sm.inputs["Material"].default_value = flat_material(gm, fill=True)
+            b.link(sm.outputs[0], meshes.inputs[0])
+            members += [node, sm]
+        for node in members:
+            node.parent = frame
+    # Emission on/off reaches every flat material as an attribute
+    emit = b.n("GeometryNodeStoreNamedAttribute", x=1250, y=-200, data_type='FLOAT', domain='POINT')
+    b.link(meshes.outputs[0], emit.inputs["Geometry"])
+    emit.inputs["Name"].default_value = "bgp_flat_emit"
+    b.link(b.o(gi, SOCKET_EMISSION), b.i(emit, "Value"))
+    b.link(emit.outputs[0], out.inputs[0])
     tree[_SIG_KEY] = signature(obj)
     return tree
 
@@ -688,7 +863,8 @@ def build_tree(obj):
 # ---------------------------------------------------------------- signature
 def _material_signature(material):
     g = material.grease_pencil
-    return (material.name, g.mode, g.stroke_style, g.show_stroke, g.show_fill, g.hide, g.pass_index,
+    return (material.name, g.mode, g.stroke_style, getattr(g, "is_stroke_visible", g.show_stroke),
+            getattr(g, "is_fill_visible", g.show_fill), g.hide, g.pass_index,
             tuple(round(c, 4) for c in g.color), tuple(round(c, 4) for c in g.fill_color),
             g.fill_style, round(g.mix_stroke_factor, 4), round(g.mix_factor, 4), round(g.pixel_size, 4),
             g.stroke_image.name if g.stroke_image else "", g.fill_image.name if g.fill_image else "",
@@ -702,7 +878,7 @@ def _material_signature(material):
 def signature(obj):
     """Everything the generated tree and materials depend on (rebuild when it changes)."""
     s = obj.bgp_gp_flat
-    parts = [repr((s.layer_filter, s.use_layer_group_filter, s.invert_layer_filter, s.use_layer_pass_filter,
+    parts = [str(_SHARED_VERSION), repr((s.layer_filter, s.use_layer_group_filter, s.invert_layer_filter, s.use_layer_pass_filter,
                    s.layer_pass_filter, s.invert_layer_pass_filter,
                    s.material_filter.name if s.material_filter else "", s.invert_material_filter,
                    s.use_material_pass_filter, s.material_pass_filter, s.invert_material_pass_filter))]
