@@ -674,10 +674,42 @@ def case_lifecycle():
     _check("enable again: one frame handler", len(handlers) == 1, str(handlers))
 
 
+def test_playback_buttons_skip_frame_by_plane_wrapper():
+    """A Frame By Plane 9 wrapper under ours is dropped, not wrapped (the
+    "current frame" buttons came twice, then a stale one hid Start and End)."""
+    import bl_ui.space_time as space_time
+
+    buttons = importlib.import_module(f"{PACKAGE}.playback_buttons")
+    native = buttons._native_playback_controls(space_time.playback_controls)
+    assert not hasattr(native, "_btl_original") and not hasattr(native, "_fbp_original")
+
+    def fbp9_wrapper(layout, context):
+        raise RuntimeError("stale Frame By Plane wrapper drawn")
+
+    fbp9_wrapper._fbp_original = native
+    buttons._restore_playback_controls()
+    try:
+        for name in ("space_time", "space_dopesheet", "space_graph", "space_nla", "space_sequencer"):
+            module = importlib.import_module(f"bl_ui.{name}")
+            if hasattr(module, "playback_controls"):
+                module.playback_controls = fbp9_wrapper
+        buttons._patch_playback_controls()
+        current = space_time.playback_controls
+        assert getattr(current, "_btl_original", None) is native, current
+    finally:
+        buttons._restore_playback_controls()
+        for name in ("space_time", "space_dopesheet", "space_graph", "space_nla", "space_sequencer"):
+            module = importlib.import_module(f"bl_ui.{name}")
+            if getattr(module, "playback_controls", None) is fbp9_wrapper:
+                module.playback_controls = native
+        buttons._patch_playback_controls()
+
+
 def main():
     cases = (
         test_scrub_bar_regressions,
         test_playback_buttons_contract,
+        test_playback_buttons_skip_frame_by_plane_wrapper,
         case_registration,
         case_basic,
         case_offset_limits,

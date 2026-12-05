@@ -205,6 +205,29 @@ class BTL_OT_SetRangeToCurrentFrame(Operator):
 classes = (BTL_OT_SetRangeToCurrentFrame,)
 
 
+# Wrappers that keep the function they replaced: ours, and the one Frame By
+# Plane 9 installed for the same buttons. Wrapping Frame By Plane's wrapper
+# drew every "current frame" button twice, and once Frame By Plane 9 was
+# replaced in the same session its stale wrapper failed and the header lost
+# Start and End.
+_WRAPPER_ATTRIBUTES = ("_btl_original", "_fbp_original")
+
+
+def _native_playback_controls(function):
+    """Blender's own ``playback_controls`` under any known wrappers."""
+    seen = set()
+    while id(function) not in seen:
+        seen.add(id(function))
+        inner = next(
+            (getattr(function, name) for name in _WRAPPER_ATTRIBUTES if callable(getattr(function, name, None))),
+            None,
+        )
+        if inner is None:
+            break
+        function = inner
+    return function
+
+
 def _patch_playback_controls():
     import importlib
 
@@ -217,7 +240,7 @@ def _patch_playback_controls():
         current = getattr(module, "playback_controls", None)
         if not callable(current):
             continue
-        base = getattr(current, "_btl_original", current)
+        base = _native_playback_controls(current)
         if original is None:
             original = _make_wrapper(base)
         _PATCHED_MODULES[name] = (module, base)
