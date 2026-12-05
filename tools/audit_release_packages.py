@@ -31,6 +31,11 @@ def runtime_files(source: Path) -> set[str]:
         names.update(path.relative_to(source).as_posix()
                      for path in (source / directory).rglob("*")
                      if path.is_file() and path.suffix.lower() in suffixes)
+    # Generated plane-effects asset library: catalogs and group index.
+    library = source / "assets" / "effects_library"
+    names.update(path.relative_to(source).as_posix()
+                 for path in (library / "blender_assets.cats.txt", library / "fbp_effects_index.json")
+                 if path.is_file())
     # Interface translation catalogs; the extraction source list stays out.
     names.update(f"translations/{path.name}"
                  for path in (source / "translations").glob("*.json")
