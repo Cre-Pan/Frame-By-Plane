@@ -107,6 +107,7 @@ def test_flat_strokes_monkey():
         inputs = mod.node_group.interface.items_tree
         ident = next(i.identifier for i in inputs if getattr(i, "name", "") == flat.SOCKET_EMISSION)
         getattr(mod.properties.inputs, ident).value = False
+        obj.update_tag()     # Blender 5.2 does not tag the object for a Python write to a modifier input
         depsgraph = bpy.context.evaluated_depsgraph_get()
         geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
         mesh = geometry.mesh
