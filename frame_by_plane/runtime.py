@@ -1256,44 +1256,82 @@ def fbp_ensure_node_tree(id_block):
     return tree
 
 
+def _fbp_is_library_effect_tree(tree):
+    """True for a Frame By Plane compositor-library Scene Effect group."""
+    try:
+        return bool(
+            tree is not None
+            and tree.get("fbp_compositor_library_id")
+            and tree.get("fbp_role") == "effect"
+        )
+    except FBP_DATA_ERRORS:
+        return False
+
+
+def _fbp_root_compositor_effect(effects):
+    """The stack entry that holds the scene's main compositor tree.
+
+    Library effects (Depth Fog, Depth Blur...) are separate stack entries that
+    run after it, so they are never treated as the root, even when active.
+    """
+    try:
+        active = effects.active
+    except FBP_DATA_ERRORS:
+        active = None
+    if active is not None and not _fbp_is_library_effect_tree(getattr(active, "node_group", None)):
+        return active
+    for effect in effects:
+        if not _fbp_is_library_effect_tree(getattr(effect, "node_group", None)):
+            return effect
+    return None
+
+
 def fbp_scene_compositor_tree(scene):
     """Return the scene's compositor node tree.
 
     Blender 5.3 moved the scene compositor into a stack of Compositor Effects
     and deprecated ``Scene.compositing_node_group`` (removal planned for 6.0),
-    which now proxies the active effect's node group. Read the active effect
-    directly when the stack exists and fall back to the 5.2 property.
+    which now proxies the active effect's node group. Read the root effect
+    (the active one unless it is a library effect) when the stack exists and
+    fall back to the 5.2 property.
     """
     if scene is None:
         return None
     effects = getattr(scene, "compositor_effects", None)
     if effects is None:
         return getattr(scene, "compositing_node_group", None)
-    try:
-        active = effects.active
-    except FBP_DATA_ERRORS:
-        return None
-    return getattr(active, "node_group", None) if active is not None else None
+    root = _fbp_root_compositor_effect(effects)
+    return getattr(root, "node_group", None) if root is not None else None
 
 
 def fbp_set_scene_compositor_tree(scene, tree):
     """Assign the scene's compositor node tree (see ``fbp_scene_compositor_tree``).
 
-    Matches the Blender 5.3 proxy: the active Compositor Effect receives the
-    tree and one is created when the stack is empty. Clearing an empty stack
-    is a no-op instead of creating an empty effect.
+    The root effect receives the tree; one is created when there is none and
+    moved to the top of the stack, so library effects added earlier still run
+    after it. Clearing an empty stack is a no-op instead of creating an empty
+    effect.
     """
     effects = getattr(scene, "compositor_effects", None)
     if effects is None:
         scene.compositing_node_group = tree
         return
-    active = effects.active
-    if active is None:
+    root = _fbp_root_compositor_effect(effects)
+    if root is None:
         if tree is None:
             return
-        active = effects.new("Scene Effect")
-        effects.active = active
-    active.node_group = tree
+        root = effects.new("Scene Effect")
+        if len(effects) > 1:
+            try:
+                import bpy
+
+                with bpy.context.temp_override(scene=scene):
+                    bpy.ops.scene.move_compositor_effect_to_index(name=root.name, index=0)
+            except (RuntimeError, TypeError, AttributeError):
+                pass
+            root = next((effect for effect in effects if effect.name == root.name), root)
+        effects.active = root
+    root.node_group = tree
 
 
 def fbp_find_action_fcurve(id_block, data_path, array_index=None):
