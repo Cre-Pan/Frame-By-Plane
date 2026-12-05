@@ -14,6 +14,10 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   instead of facing the camera, with the same materials, limited to a layer, a layer group or a
   material if you want. Its settings are in the Modifiers tab: Emission (off to light the strokes
   like paint), Layer Gap (keeps the drawing order, also in Solid mode), Surface, Normal, Offset.
+  The Materials sub-panel opens each flat material in the Shader Editor; your node edits stay when
+  the Grease Pencil material changes (only the GP Color, GP Alpha, GP Mix, GP Texture and GP Pixel
+  Size nodes are updated). In Cycles the Transparent bounces are raised so overlapping strokes do
+  not render black.
 * **Clipping Mask** (layer list): clips the active layer or group on the one directly below it,
   with a native Grease Pencil mask.
 

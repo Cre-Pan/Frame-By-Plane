@@ -112,12 +112,22 @@ def test_flat_strokes_monkey():
         geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
         mesh = geometry.mesh
         assert all(v.value == 0.0 for v in mesh.attributes["bgp_flat_emit"].data)
+        # a node added in the Shader Editor survives a colour change of the Grease Pencil material
+        flat_black = bpy.data.materials["Flat Strokes Black"]
+        flat_black.node_tree.nodes.new("ShaderNodeGamma").name = "User Edit"
+        obj.material_slots["Black"].material.grease_pencil.color = (0.2, 0.4, 0.6, 1.0)
+        flat.build_tree(obj)
+        assert "User Edit" in flat_black.node_tree.nodes
+        color = tuple(flat_black.node_tree.nodes["GP Color"].outputs[0].default_value)[:3]
+        assert all(abs(a - b) < 1e-4 for a, b in zip(color, (0.2, 0.4, 0.6))), color
+        # overlapping see-through strokes need more than the 8 Cycles transparent bounces
+        assert bpy.context.scene.cycles.transparent_max_bounces >= 64
     finally:
         flat.remove(obj)
         data = obj.data
         bpy.data.objects.remove(obj)
         bpy.data.grease_pencils.remove(data)
-    return f"{nodes} nodes in the object's group, Fill ID, Emission"
+    return f"{nodes} nodes in the object's group, Fill ID, Emission, material edits kept"
 
 
 try:

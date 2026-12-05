@@ -182,69 +182,115 @@ class B:
 
 
 # ---------------------------------------------------------------- materials
+_MAT_VERSION = 2
+_MAT_STRUCT_KEY = "bgp_flat_struct"
+
+
+def _material_values(g, fill):
+    """Values of the generated material that follow the Grease Pencil material, by node name."""
+    if fill:
+        return {
+            "GP Color": tuple(g.fill_color[:3]) + (1.0,),
+            "GP Alpha": float(g.fill_color[3]),
+            "GP Mix": float(g.mix_factor),
+            "GP Texture": g.fill_image,
+        }
+    return {
+        "GP Color": tuple(g.color[:3]) + (1.0,),
+        "GP Alpha": float(g.color[3]),
+        "GP Mix": float(g.mix_stroke_factor),
+        "GP Texture": g.stroke_image,
+        "GP Pixel Size": max(float(g.pixel_size), 1e-3),
+    }
+
+
+def _material_structure(g, fill):
+    """What changes the shape of the generated node tree (anything else is a value)."""
+    if fill:
+        return repr((_MAT_VERSION, True, g.fill_style == 'TEXTURE' and g.fill_image is not None))
+    return repr((_MAT_VERSION, False, g.mode, g.stroke_style == 'TEXTURE' and g.stroke_image is not None))
+
+
+def _set_material_values(mat, values):
+    """Write the values into the named nodes; nodes the user removed are skipped."""
+    nodes = mat.node_tree.nodes
+    for name, value in values.items():
+        node = nodes.get(name)
+        if node is None:
+            continue
+        if node.type == 'TEX_IMAGE':
+            if node.image != value:
+                node.image = value
+        elif node.type == 'MIX':
+            node.inputs["Factor"].default_value = value
+        elif node.type in {'RGB', 'VALUE'}:
+            node.outputs[0].default_value = value
+
+
 def flat_material(gpmat, fill=False):
-    """Create/update the mesh material reproducing a Grease Pencil material."""
+    """The mesh material reproducing a Grease Pencil material.
+
+    Its node tree is generated once. Later changes of the Grease Pencil material
+    only update the named value nodes (GP Color, GP Alpha, GP Mix, GP Texture,
+    GP Pixel Size), so edits made in the Shader Editor stay. The tree is generated
+    again only when its shape must change (a texture added or removed, another
+    Line/Dots/Squares mode).
+    """
     name = _MAT_PREFIX + ("Fill " if fill else "") + gpmat.name
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    g = gpmat.grease_pencil
+    values = _material_values(g, fill)
+    color = values["GP Color"][:3] + (values["GP Alpha"],)
+    if tuple(mat.diffuse_color) != color:
+        mat.diffuse_color = color          # the Solid mode colour
+    structure = _material_structure(g, fill)
+    if mat.node_tree is not None and mat.get(_MAT_STRUCT_KEY) == structure:
+        _set_material_values(mat, values)
+        return mat
     mat.use_nodes = True
     try:
         mat.surface_render_method = 'BLENDED'
     except AttributeError:
         mat.blend_method = 'BLEND'
     mat.use_backface_culling = False
-    for k in ('use_transparent_shadow',):
-        if hasattr(mat, k):
-            setattr(mat, k, True)
-    g = gpmat.grease_pencil
+    if hasattr(mat, "use_transparent_shadow"):
+        mat.use_transparent_shadow = True
     nt = mat.node_tree
     nt.nodes.clear()
     b = B(nt)
     out = b.n("ShaderNodeOutputMaterial", x=1400)
 
-    def attr(name, kind='FLOAT'):
+    def attr(attr_name):
         a = b.n("ShaderNodeAttribute")
-        a.attribute_name = name
+        a.attribute_name = attr_name
         return a
 
-    if fill:
-        rgb = tuple(g.fill_color[:3])
-        alpha = g.fill_color[3]
-        col = b.n("ShaderNodeRGB")
-        col.outputs[0].default_value = rgb + (1.0,)
-        rgb_s = col.outputs[0]
-        a_s = alpha
-        if g.fill_style == 'TEXTURE' and g.fill_image is not None:
-            uv = attr("bgp_flat_uv")
-            tex = b.n("ShaderNodeTexImage", extension='REPEAT')
-            tex.image = g.fill_image
-            b.link(uv.outputs["Vector"], tex.inputs["Vector"])
-            mix = b.n("ShaderNodeMix", data_type='RGBA')
-            b.set(mix, "Factor", g.mix_factor)
-            b.link(tex.outputs["Color"], b.i(mix, "A"))
-            b.link(rgb_s, b.i(mix, "B"))
-            rgb_s = b.o(mix, "Result")
-            a_s = b.math('MULTIPLY', a_s, tex.outputs["Alpha"])
-        mat.diffuse_color = rgb + (alpha,)
-    else:
-        rgb = tuple(g.color[:3])
-        col = b.n("ShaderNodeRGB")
-        col.outputs[0].default_value = rgb + (1.0,)
-        rgb_s = col.outputs[0]
-        a_s = None
-        if g.stroke_style == 'TEXTURE' and g.stroke_image is not None:
-            uv = attr("bgp_flat_uv").outputs["Vector"]
-            if g.mode == 'LINE':      # U comes in texture pixels: one repeat per Pixel Size
-                parts = b.sep(uv)
-                uv = b.combine(b.math('DIVIDE', parts[0], max(float(g.pixel_size), 1e-3)), parts[1])
-            tex = b.n("ShaderNodeTexImage", extension='CLIP' if g.mode != 'LINE' else 'REPEAT')
-            tex.image = g.stroke_image
-            b.link(uv, tex.inputs["Vector"])
-            mix = b.n("ShaderNodeMix", data_type='RGBA')
-            b.set(mix, "Factor", g.mix_stroke_factor)
-            b.link(tex.outputs["Color"], b.i(mix, "A"))
-            b.link(rgb_s, b.i(mix, "B"))
-            rgb_s = b.o(mix, "Result")
-            a_s = tex.outputs["Alpha"]
+    def value(node_name, label):
+        v = b.n("ShaderNodeValue")
+        v.name = node_name
+        v.label = label
+        return v.outputs[0]
+
+    col = b.n("ShaderNodeRGB")
+    col.name, col.label = "GP Color", "Fill Color" if fill else "Stroke Color"
+    rgb_s = col.outputs[0]
+    a_s = value("GP Alpha", "Fill Opacity" if fill else "Stroke Opacity")
+    texture = (g.fill_image if fill else g.stroke_image)
+    if (g.fill_style if fill else g.stroke_style) == 'TEXTURE' and texture is not None:
+        uv = attr("bgp_flat_uv").outputs["Vector"]
+        if not fill and g.mode == 'LINE':      # U comes in texture pixels: one repeat per Pixel Size
+            parts = b.sep(uv)
+            uv = b.combine(b.math('DIVIDE', parts[0], value("GP Pixel Size", "Pixel Size")), parts[1])
+        tex = b.n("ShaderNodeTexImage", extension='CLIP' if (not fill and g.mode != 'LINE') else 'REPEAT')
+        tex.name, tex.label = "GP Texture", "Texture"
+        b.link(uv, tex.inputs["Vector"])
+        mix = b.n("ShaderNodeMix", data_type='RGBA')
+        mix.name, mix.label = "GP Mix", "Mix Color"
+        b.link(tex.outputs["Color"], b.i(mix, "A"))
+        b.link(rgb_s, b.i(mix, "B"))
+        rgb_s = b.o(mix, "Result")
+        a_s = b.math('MULTIPLY', a_s, tex.outputs["Alpha"])
+    if not fill:
         # vertex colour painted on the strokes
         vc = attr("bgp_flat_vc")
         vmix = b.n("ShaderNodeMix", data_type='RGBA')
@@ -253,8 +299,7 @@ def flat_material(gpmat, fill=False):
         b.link(vc.outputs["Color"], b.i(vmix, "B"))
         rgb_s = b.o(vmix, "Result")
         # material randomization (hue / saturation / value offsets computed per dot)
-        hsv_a = attr("bgp_flat_hsv")
-        sx = b.sep(hsv_a.outputs["Vector"])
+        sx = b.sep(attr("bgp_flat_hsv").outputs["Vector"])
         hsv = b.n("ShaderNodeHueSaturation")
         b.link(b.math('ADD', sx[0], 0.5), hsv.inputs["Hue"])
         b.link(b.math('ADD', sx[1], 1.0), hsv.inputs["Saturation"])
@@ -278,10 +323,8 @@ def flat_material(gpmat, fill=False):
         if g.mode == 'LINE':      # caps: only the half outside the ribbon (no double alpha)
             out_side = b.math('GREATER_THAN', b.math('MULTIPLY', loc[0], attr("bgp_flat_capdir").outputs["Fac"]), -1e-4)
             mask = b.math('MULTIPLY', mask, out_side)
-        a_s = b.math('MULTIPLY', mask, a_s if a_s is not None else 1.0)
-        a_s = b.math('MULTIPLY', a_s, attr("bgp_flat_op").outputs["Fac"])
-        a_s = b.math('MULTIPLY', a_s, float(g.color[3]))
-        mat.diffuse_color = rgb + (g.color[3],)
+        a_s = b.math('MULTIPLY', b.math('MULTIPLY', mask, a_s), attr("bgp_flat_op").outputs["Fac"])
+    lp = b.n("ShaderNodeLightPath")
     emit = b.n("ShaderNodeEmission")
     b.link(rgb_s, emit.inputs["Color"])
     emit.inputs["Strength"].default_value = 1.0
@@ -290,20 +333,45 @@ def flat_material(gpmat, fill=False):
     b.link(rgb_s, lit.inputs["Base Color"])
     lit.inputs["Roughness"].default_value = 1.0
     b.set(lit, "Specular IOR Level", 0.0)
+    # Cycles: bounced (diffuse) light sees the paint, not a lamp, so emissive strokes do not glow
+    emitting = b.math('MULTIPLY', attr("bgp_flat_emit").outputs["Fac"],
+                      b.math('SUBTRACT', 1.0, lp.outputs["Is Diffuse Ray"]))
     shade = b.n("ShaderNodeMixShader")
-    b.link(attr("bgp_flat_emit").outputs["Fac"], shade.inputs[0])
+    b.link(emitting, shade.inputs[0])
     b.link(lit.outputs[0], shade.inputs[1])
     b.link(emit.outputs[0], shade.inputs[2])
     tr = b.n("ShaderNodeBsdfTransparent")
     mixs = b.n("ShaderNodeMixShader")
     # like Grease Pencil, the flat strokes cast no shadow (paint on a wall does not either)
-    lp = b.n("ShaderNodeLightPath")
     a_s = b.math('MULTIPLY', a_s, b.math('SUBTRACT', 1.0, lp.outputs["Is Shadow Ray"]))
     b.link(b.math('MINIMUM', b.math('MAXIMUM', a_s, 0.0), 1.0), mixs.inputs[0])
     b.link(tr.outputs[0], mixs.inputs[1])
     b.link(shade.outputs[0], mixs.inputs[2])
     b.link(mixs.outputs[0], out.inputs["Surface"])
+    _tidy_material(nt)
+    _set_material_values(mat, values)
+    mat[_MAT_STRUCT_KEY] = structure
     return mat
+
+
+def _tidy_material(nt):
+    """Lay the generated nodes out left to right by their distance from the output."""
+    out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'), None)
+    if out is None:
+        return
+    depth = {out: 0}
+    queue = [out]
+    while queue:
+        node = queue.pop(0)
+        for link in nt.links:
+            if link.to_node == node and depth.get(link.from_node, -1) < depth[node] + 1:
+                depth[link.from_node] = depth[node] + 1
+                queue.append(link.from_node)
+    rows = {}
+    for node, level in sorted(depth.items(), key=lambda item: item[1]):
+        row = rows.setdefault(level, 0)
+        node.location = (-level * 220.0, -row * 160.0)
+        rows[level] = row + 1
 
 
 # ---------------------------------------------------------------- geometry nodes
@@ -856,8 +924,30 @@ def build_tree(obj):
     emit.inputs["Name"].default_value = "bgp_flat_emit"
     b.link(b.o(gi, SOCKET_EMISSION), b.i(emit, "Value"))
     b.link(emit.outputs[0], out.inputs[0])
+    _ensure_cycles_bounces(obj, slots)
     tree[_SIG_KEY] = signature(obj)
     return tree
+
+
+def _ensure_cycles_bounces(obj, slots):
+    """Raise Cycles' Transparent bounces so overlapping see-through dots do not render black.
+
+    Every flat stroke is a see-through surface for Cycles, and dense Dots overlap a
+    lot (a 5% spacing stacks about 20 quads): past the limit (8 by default) Cycles
+    stops the ray and the pixel turns black. The value is only ever raised.
+    """
+    needed = 64
+    for index in slots:
+        g = obj.material_slots[index].material.grease_pencil
+        if g.mode != 'LINE' and g.placement_mode == 'RADIUS':
+            needed = max(needed, int(200.0 / max(float(g.placement_radius_spacing), 1.0)) + 32)
+    needed = min(needed, 1024)
+    for scene in bpy.data.scenes:
+        cycles = getattr(scene, "cycles", None)
+        if cycles is None or scene.objects.get(obj.name) is None:
+            continue
+        if cycles.transparent_max_bounces < needed:
+            cycles.transparent_max_bounces = needed
 
 
 # ---------------------------------------------------------------- signature
@@ -1073,6 +1163,56 @@ class BGP_OT_GPFlatRebuild(Operator):
         return {'FINISHED'}
 
 
+def _shader_editor(context):
+    """A Shader Editor of the current screen, or one in a new window."""
+    for area in context.screen.areas:
+        if area.type == 'NODE_EDITOR' and area.ui_type == 'ShaderNodeTree':
+            return area
+    bpy.ops.wm.window_new()
+    window = context.window_manager.windows[-1]
+    area = max(window.screen.areas, key=lambda a: a.width * a.height)
+    area.ui_type = 'ShaderNodeTree'
+    return area
+
+
+class BGP_OT_GPFlatEditMaterial(Operator):
+    bl_idname = "bgp.gp_flat_edit_material"
+    bl_label = "Edit Flat Material"
+    bl_description = (
+        "Show the nodes of this flat material in a Shader Editor (pinned, since the material is not in the "
+        "object's slots). Your edits stay: later changes of the Grease Pencil material only update the "
+        "GP Color, GP Alpha, GP Mix, GP Texture and GP Pixel Size nodes"
+    )
+    bl_options = {'REGISTER'}
+
+    material: StringProperty(name="Material")
+
+    def execute(self, context):
+        mat = bpy.data.materials.get(self.material)
+        if mat is None or mat.node_tree is None:
+            self.report({'WARNING'}, "The flat material is not built yet")
+            return {'CANCELLED'}
+        area = _shader_editor(context)
+        space = area.spaces.active
+        space.pin = True
+        space.node_tree = mat.node_tree
+        area.tag_redraw()
+        window = next((w for w in context.window_manager.windows if area in w.screen.areas[:]), None)
+        bpy.app.timers.register(lambda: _frame_nodes(window, area), first_interval=0.1)
+        return {'FINISHED'}
+
+
+def _frame_nodes(window, area):
+    """Frame all nodes once the Shader Editor has drawn the new tree."""
+    try:
+        region = next(r for r in area.regions if r.type == 'WINDOW')
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            bpy.ops.node.view_all()
+    except (ReferenceError, RuntimeError, StopIteration, TypeError):
+        pass
+    return None
+
+
 # ---------------------------------------------------------------- UI
 def draw_influence(layout, obj):
     settings = obj.bgp_gp_flat
@@ -1102,6 +1242,23 @@ def draw_influence(layout, obj):
     sub.active = settings.use_material_pass_filter
     sub.prop(settings, "material_pass_filter", text="")
     sub.prop(settings, "invert_material_pass_filter", text="", icon='ARROW_LEFTRIGHT')
+
+
+def draw_materials(layout, obj):
+    """One row per flat material, with a button that opens its nodes."""
+    col = layout.column(align=True)
+    for index in affected_slots(obj, obj.bgp_gp_flat):
+        gpmat = obj.material_slots[index].material
+        for fill in (False, True):
+            name = _MAT_PREFIX + ("Fill " if fill else "") + gpmat.name
+            if name not in bpy.data.materials:
+                continue
+            row = col.row(align=True)
+            row.label(text=name, icon='MATERIAL')
+            row.operator(BGP_OT_GPFlatEditMaterial.bl_idname, text="", icon='NODETREE').material = name
+    scene = bpy.context.scene
+    if getattr(scene.render, "engine", "") == 'CYCLES' and hasattr(scene, "cycles"):
+        layout.prop(scene.cycles, "transparent_max_bounces", text="Cycles Transparent Bounces")
 
 
 def _flat_modifier_of(context, panel):
@@ -1143,6 +1300,10 @@ class BGP_PT_GPFlatModifier(Panel):
         header.label(text="Influence")
         if body is not None:
             draw_influence(body, obj)
+        header, body = layout.panel("bgp_gp_flat_materials", default_closed=True)
+        header.label(text="Materials")
+        if body is not None:
+            draw_materials(body, obj)
         row = layout.row()
         row.operator(BGP_OT_GPFlatRebuild.bl_idname, icon='FILE_REFRESH')
 
@@ -1155,7 +1316,7 @@ def draw_header_toggle(self, context):
     self.layout.prop(obj.bgp_gp_flat, "enabled", text="", icon=ICON)
 
 
-CLASSES = (BGP_GPFlatSettings, BGP_OT_GPFlatRebuild)
+CLASSES = (BGP_GPFlatSettings, BGP_OT_GPFlatRebuild, BGP_OT_GPFlatEditMaterial)
 # A background process draws no panel: only the interactive one gets it.
 UI_CLASSES = (BGP_PT_GPFlatModifier,)
 
