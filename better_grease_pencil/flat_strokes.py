@@ -379,7 +379,7 @@ def _tidy_material(nt):
 # Prepare / Ribbon / Dots / Fill"). The node group of an object only routes its
 # strokes: one row per material, each row a few nodes (select the material,
 # run the shared group, set the flat material).
-_SHARED_VERSION = 4
+_SHARED_VERSION = 5
 _VERSION_KEY = "bgp_flat_version"
 SOCKET_GAP = "Layer Gap"
 SOCKET_EMISSION = "Emission"
@@ -601,6 +601,7 @@ def _build_dots(tree):
     _socket(tree, "Curves", 'NodeSocketGeometry')
     for name, kind, default, _read in _DOTS_INPUTS:
         _socket(tree, name, kind, default=default)
+    _socket(tree, SOCKET_GAP, 'NodeSocketFloat', default=0.0005)
     _socket(tree, "Mesh", 'NodeSocketGeometry', 'OUTPUT')
     b = B(tree)
     gi = b.n("NodeGroupInput", x=-400)
@@ -625,6 +626,7 @@ def _build_dots(tree):
     placed = b.switch('GEOMETRY', b.math('COMPARE', mode, 1.0, 0.1), res.outputs["Curve"], sub.outputs["Curve"])
     sp = b.n("GeometryNodeSplineParameter")
     placed = b.store(placed, "bgp_flat_len", sp.outputs["Length"])
+    placed = b.store(placed, "bgp_flat_t", sp.outputs["Factor"])
     pts = b.n("GeometryNodeCurveToPoints", mode='EVALUATED')
     b.link(placed, pts.inputs["Curve"])
     n = b.named("bgp_flat_n", 'FLOAT_VECTOR').outputs["Attribute"]
@@ -655,6 +657,14 @@ def _build_dots(tree):
     b.link(spin.outputs["Rotation"], rr.inputs["Rotate By"])
     points = b.store(pts.outputs["Points"], "bgp_flat_hsv", hsv, 'FLOAT_VECTOR')
     points = b.store(points, "bgp_flat_op", b.math('MULTIPLY', b.named("bgp_flat_op").outputs["Attribute"], op_mul))
+    # the dots of a stroke climb a little, within half a Layer Gap: Cycles does not stack
+    # see-through faces at the same depth, so coplanar dots would show only one of them
+    climb = b.n("GeometryNodeSetPosition")
+    b.link(points, climb.inputs["Geometry"])
+    step = b.math('MULTIPLY', b.named("bgp_flat_t").outputs["Attribute"],
+                  b.math('MULTIPLY', b.math('MAXIMUM', b.o(gi, SOCKET_GAP), 1e-4), 0.45))
+    b.link(b.vmath('SCALE', n, scale=step), climb.inputs["Offset"])
+    points = climb.outputs["Geometry"]
     grid = b.n("GeometryNodeMeshGrid")
     for k, v in (("Size X", 2.0), ("Size Y", 2.0), ("Vertices X", 2), ("Vertices Y", 2)):
         grid.inputs[k].default_value = v
@@ -900,6 +910,7 @@ def build_tree(obj):
                 node = _group_node(tree, groups["Dots"], (250, y))
                 for name, _kind, _default, read in _DOTS_INPUTS:
                     node.inputs[name].default_value = read(g)
+                b.link(b.o(gi, SOCKET_GAP), node.inputs[SOCKET_GAP])
             b.link(part, node.inputs["Curves"])
             sm = b.n("GeometryNodeSetMaterial", x=550, y=y)
             b.link(node.outputs["Mesh"], sm.inputs["Geometry"])
