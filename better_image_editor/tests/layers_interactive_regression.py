@@ -34,6 +34,7 @@ import addon_utils  # noqa: E402
 
 addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 layers = importlib.import_module(PACKAGE_NAME + ".layers")
+render = importlib.import_module(PACKAGE_NAME + ".layers_render")
 
 ESSENTIALS = "brushes/essentials_brushes-mesh_texture.blend/Brush/"
 SIZE = 128
@@ -205,6 +206,27 @@ def run():
     ex, ey = mapping.to_region(64, 8)
     edge = screen_pixel(ex, ey) if screen else (1.0, 0.0, 0.0, 1.0)
     check("the editor shows the stroke", center[2] > 0.8 and center[0] < 0.2, center)
+    if screen:
+        # The overlay's colors match the editor's own display of the image.
+        background = image.bie_layers[1].image
+        background.pixels.foreach_set([0.5, 0.25, 0.75, 1.0] * (SIZE * SIZE))
+        background.update()
+        layers.update_document(image)
+        yield 0.3
+        _window, _area, region = editor()
+        px, py = layers.editing.ViewMapping(region, image).to_region(64, 8)
+        overlay = screen_pixel(px, py)
+        op("bie.image_layers_show_composite")
+        yield 0.3
+        _window, _area, region = editor()
+        px, py = layers.editing.ViewMapping(region, image).to_region(64, 8)
+        native = screen_pixel(px, py)
+        check("the overlay shows the colors the editor shows", max(abs(a - b) for a, b in zip(overlay, native)) < 0.02, (overlay, native))
+        op("bie.image_layers_paint")
+        background.pixels.foreach_set([1.0, 0.0, 0.0, 1.0] * (SIZE * SIZE))
+        background.update()
+        layers.update_document(image)
+        yield 0.3
     check("over the Background layer", edge[0] > 0.8 and edge[2] < 0.2, edge)
 
     # 6. Visibility and opacity.
@@ -218,6 +240,56 @@ def run():
     mixed = pixel(image, 64, 64)
     check("opacity mixes the layer", abs(mixed[0] - 0.5) < 0.02 and abs(mixed[2] - 0.5) < 0.02, mixed)
     image.bie_layers[0].opacity = 1.0
+
+    # 6b. Blend modes, Clipping Mask, masks and Lock Alpha.
+    image.bie_layers[0].blend_mode = "MULTIPLY"
+    check("Multiply: blue on red is black", pixel(image, 64, 64)[:3] == (0.0, 0.0, 0.0), pixel(image, 64, 64))
+    image.bie_layers[0].blend_mode = "NORMAL"
+    op("bie.image_layer_add")
+    fill = image.bie_layers[0]
+    fill.name = "Fill"
+    fill.image.pixels.foreach_set([0.0, 1.0, 0.0, 1.0] * (SIZE * SIZE))
+    fill.image.update()
+    op("bie.image_layer_clipping", index=0)
+    check("Clipping Mask on", fill.clipping)
+    check("a clipped layer shows on the layer below", pixel(image, 64, 64)[:3] == (0.0, 1.0, 0.0), pixel(image, 64, 64))
+    check("and nowhere else", pixel(image, 64, 5)[:3] == (1.0, 0.0, 0.0), pixel(image, 64, 5))
+    gpu_pixels = render.read_texture(render.gpu_composite(image, layers.lock_for))
+    cpu_pixels = render.cpu_composite(image, layers.lock_for)
+    check("GPU and CPU merge alike", float(abs(gpu_pixels - cpu_pixels).max()) < 0.01, float(abs(gpu_pixels - cpu_pixels).max()))
+    op("bie.image_layer_mask_add")
+    check("Add Mask paints the mask", image.bie_edit_mask and space.image == fill.mask, space.image.name)
+    mask = [1.0] * (SIZE * SIZE * 4)
+    for y in range(SIZE):
+        for x in range(64):
+            index = (y * SIZE + x) * 4
+            mask[index:index + 3] = (0.0, 0.0, 0.0)
+    fill.mask.pixels.foreach_set(mask)
+    fill.mask.update()
+    layers.update_document(image)
+    check("black in the mask hides the layer", pixel(image, 58, 64)[:3] == (0.0, 0.0, 1.0), pixel(image, 58, 64))
+    check("white shows it", pixel(image, 70, 64)[:3] == (0.0, 1.0, 0.0), pixel(image, 70, 64))
+    yield 0.3
+    mapping = layers.editing.ViewMapping(region, image)
+    if screen:
+        mx, my = mapping.to_region(58.5, 64.5)
+        shown = screen_pixel(mx, my)
+        check("the editor shows the mask's effect while painting the mask", shown[2] > 0.8 and shown[1] < 0.2, shown)
+    op("bie.image_layer_remove")
+    check("Remove deletes the layer and its mask", [layer.name for layer in image.bie_layers] == ["Layer", "Background"],
+          [layer.name for layer in image.bie_layers])
+    check("and shows the next layer", space.image == image.bie_layers[0].image, space.image.name)
+
+    top = image.bie_layers[0]
+    top.lock_alpha = True
+    settings.color = (1.0, 1.0, 0.0)
+    yield from drag(cx, cy - 150, cx, cy + 150, steps=20)
+    yield 0.4
+    check("Lock Alpha paints the layer's pixels", pixel(top.image, 64, 64)[:2] == (1.0, 1.0), pixel(top.image, 64, 64))
+    check("the stroke went past the layer's pixels", pixel(top.image, 64, 84)[:2] == (1.0, 1.0), pixel(top.image, 64, 84))
+    check("and kept its transparency there", pixel(top.image, 64, 84)[3] == 0.0, pixel(top.image, 64, 84))
+    check("the composite too", pixel(image, 64, 84)[:3] == (1.0, 0.0, 0.0), pixel(image, 64, 84))
+    top.lock_alpha = False
 
     # 7. Picking the Background shows it; Paint on the composite moves to the layer.
     image.bie_layers_index = 1
@@ -241,8 +313,8 @@ def run():
     yield 1.0
     image = bpy.data.images["BIE Layers Test"]
     check("layers survive reopening", [layer.name for layer in image.bie_layers] == ["Layer", "Background"])
-    check("their pixels too", pixel(image.bie_layers[0].image, 64, 64)[2] > 0.9, pixel(image.bie_layers[0].image, 64, 64))
-    check("and the composite", pixel(image, 64, 64)[:3] == (0.0, 0.0, 1.0), pixel(image, 64, 64))
+    check("their pixels too", pixel(image.bie_layers[0].image, 64, 64)[:3] == (1.0, 1.0, 0.0), pixel(image.bie_layers[0].image, 64, 64))
+    check("and the composite", pixel(image, 64, 64)[:3] == (1.0, 1.0, 0.0), pixel(image, 64, 64))
 
     window = bpy.context.window_manager.windows[0]
     area = max(window.screen.areas, key=lambda a: a.width * a.height)
@@ -256,12 +328,12 @@ def run():
     check("Merge Down leaves one layer", len(image.bie_layers) == 1)
     check("and deletes the merged layer image", merged_away not in bpy.data.images, merged_away)
     check("the editor shows the layer below", space.image == image.bie_layers[0].image, getattr(space.image, "name", None))
-    check("with both layers in it", pixel(image.bie_layers[0].image, 64, 64)[:3] == (0.0, 0.0, 1.0)
+    check("with both layers in it", pixel(image.bie_layers[0].image, 64, 64)[:3] == (1.0, 1.0, 0.0)
           and pixel(image.bie_layers[0].image, 64, 5)[:3] == (1.0, 0.0, 0.0))
     op("bie.image_layer_add")
     op("bie.image_layers_flatten")
     check("Flatten removes the layers", len(image.bie_layers) == 0)
-    check("and keeps the composite", pixel(image, 64, 64)[:3] == (0.0, 0.0, 1.0), pixel(image, 64, 64))
+    check("and keeps the composite", pixel(image, 64, 64)[:3] == (1.0, 1.0, 0.0), pixel(image, 64, 64))
     check("the editor shows the image again", space.image == image, getattr(space.image, "name", None))
 
 
