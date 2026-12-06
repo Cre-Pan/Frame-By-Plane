@@ -15,6 +15,7 @@
 Blender exits with code 1 when a check fails.
 """
 
+import ctypes
 import importlib
 import os
 import sys
@@ -29,15 +30,54 @@ import addon_utils  # noqa: E402
 addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 layers = importlib.import_module(PACKAGE_NAME + ".layers")
 render = importlib.import_module(PACKAGE_NAME + ".layers_render")
+selection = importlib.import_module(PACKAGE_NAME + ".selection")
 filters = importlib.import_module(PACKAGE_NAME + ".image_filters")
 
 SIZE = 64
 FAILS = []
+
+_X11 = ctypes.CDLL("libX11.so.6")
+_XTEST = ctypes.CDLL("libXtst.so.6")
+_X11.XOpenDisplay.restype = ctypes.c_void_p
+_X11.XStringToKeysym.argtypes = (ctypes.c_char_p,)
+_X11.XStringToKeysym.restype = ctypes.c_ulong
+_X11.XKeysymToKeycode.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
+_DISPLAY = ctypes.c_void_p(_X11.XOpenDisplay(None))
+
+
+def x_move(x, y):
+    window = bpy.context.window_manager.windows[0]
+    _XTEST.XTestFakeMotionEvent(_DISPLAY, -1, int(window.x + x), int(window.height - y), 0)
+    _X11.XFlush(_DISPLAY)
+
+
+def x_key(name, press):
+    code = _X11.XKeysymToKeycode(_DISPLAY, _X11.XStringToKeysym(name.encode()))
+    _XTEST.XTestFakeKeyEvent(_DISPLAY, code, 1 if press else 0, 0)
+    _X11.XFlush(_DISPLAY)
+
+
+def x_tap(name, shift=False):
+    if shift:
+        x_key("Shift_L", True)
+    x_key(name, True)
+    x_key(name, False)
+    if shift:
+        x_key("Shift_L", False)
 STATE = {}
 
 
 def log(*args):
     print("BIETEST", *args, flush=True)
+
+
+def kept_in_file(name):
+    """Whether the image ``name`` still has users other than editors (screens)."""
+    image = bpy.data.images.get(name)
+    if image is None:
+        return False
+    users = bpy.data.user_map(subset=[image]).get(image, set())
+    return any(not isinstance(user, bpy.types.Screen) for user in users)
 
 
 def check(name, ok, detail=""):
@@ -180,7 +220,7 @@ def run():
     layers.set_active(document, 0)
     op("bie.image_layer_remove")
     check("Remove on a group deletes its layers", names(document) == [("Red", "LAYER", False), ("Background", "LAYER", False)], names(document))
-    check("and their images", "BIE Groups Test · Blue" not in bpy.data.images)
+    check("and their images are not kept in the file", not kept_in_file("BIE Groups Test · Blue"))
 
     # Text layers.
     layers.set_active(document, 0)
@@ -243,6 +283,94 @@ def run():
     composite = pixels(document)
     check("and the composite", abs(float(composite[12, 12, 0]) - 0.5) < 0.03, composite[12, 12])
     check("the curves are kept in the file", filters.curves_node() is not None)
+
+    # A fresh editor and image after reopening.
+    window = bpy.context.window_manager.windows[0]
+    area = max(window.screen.areas, key=lambda a: a.width * a.height)
+    area.type = "IMAGE_EDITOR"
+    space = area.spaces.active
+    STATE.update(window=window, area=area)
+    document = bpy.data.images.new("BIE Import Test", SIZE, SIZE, alpha=True)
+    fill(document, (0.2, 0.6, 0.9, 1.0))
+    space.image = document
+    space.mode = "PAINT"
+    yield 0.3
+
+    # Flatten, then Undo: the layers come back with their pixels.
+    op("bie.image_layer_add")
+    fill(document.bie_layers[0].image, (1.0, 0.0, 0.0, 1.0), (0, 0, 16, 16))
+    layers.update_document(document)
+    with override():
+        bpy.ops.ed.undo_push(message="two layers")
+    yield 0.2
+    op("bie.image_layers_flatten")
+    with override():
+        bpy.ops.ed.undo_push(message="flatten")
+    yield 0.2
+    with override():
+        bpy.ops.ed.undo()
+    yield 0.5
+    document = bpy.data.images["BIE Import Test"]
+    background = pixels(document.bie_layers[-1].image) if len(document.bie_layers) == 2 else None
+    check("Undo after Flatten brings the layers back", len(document.bie_layers) == 2, names(document))
+    check("with the Background's pixels (not black)", background is not None and np.allclose(background[40, 40], (0.2, 0.6, 0.9, 1.0), atol=0.01),
+          None if background is None else background[40, 40])
+    composite = pixels(document)
+    check("and the composite", np.allclose(composite[40, 40, :3], (0.2, 0.6, 0.9), atol=0.01) and np.allclose(composite[4, 4, :3], (1.0, 0.0, 0.0), atol=0.01),
+          (composite[40, 40], composite[4, 4]))
+
+    # Picking Select Box shows the gizmo of the active layer.
+    layers.set_active(document, 0)
+    selection.clear_selection()
+    with override():
+        bpy.ops.wm.tool_set_by_id(name=selection.SELECT_TOOL_IDS[0], space_type="IMAGE_EDITOR")
+    yield 0.4
+    state = selection.selection(None, document.bie_layers[0].image)
+    check("Select Box selects the active layer's pixels", state is not None and tuple(selection.selection_box(state)) == (0, 0, 16, 16),
+          state and selection.selection_box(state))
+    selection.clear_selection()
+    with override():
+        bpy.ops.wm.tool_set_by_id(name="builtin_brush.paint", space_type="IMAGE_EDITOR")
+    yield 0.3
+
+    # An image of the file as a layer, fitted.
+    source = bpy.data.images.new("Wide Texture", 32, 16, alpha=True)
+    wide = np.zeros((16, 32, 4), dtype=np.float32)
+    wide[...] = (0.0, 1.0, 0.0, 1.0)
+    source.pixels.foreach_set(wide.ravel())
+    source.update()
+    result = op("bie.image_layer_from_image", image="Wide Texture", placement="FIT")
+    added = document.bie_layers[0]
+    values = pixels(added.image)
+    check("Image as Layer adds a layer", "FINISHED" in result and added.name == "Wide Texture", names(document))
+    check("fitted: as wide as the image, centered", np.allclose(values[32, 2, :3], (0.0, 1.0, 0.0), atol=0.01)
+          and values[10, 32, 3] < 0.01 and values[54, 32, 3] < 0.01 and values[20, 32, 3] > 0.99, (values[32, 2], values[10, 32], values[20, 32]))
+    path = os.path.join(bpy.app.tempdir, "bie_wide_texture.png")
+    source.filepath_raw = path
+    source.file_format = "PNG"
+    source.save()
+    count = len(bpy.data.images)
+    result = op("bie.image_layer_from_file", filepath=path, placement="STRETCH")
+    values = pixels(document.bie_layers[0].image)
+    check("Open Image as Layer, stretched", "FINISHED" in result and np.allclose(values[2, 2, :3], (0.0, 1.0, 0.0), atol=0.01)
+          and np.allclose(values[60, 60, :3], (0.0, 1.0, 0.0), atol=0.01), values[2, 2])
+    check("without keeping the opened file as an extra image", len(bpy.data.images) == count + 1, (len(bpy.data.images), count))
+
+    # Typing a text on the image: Shift+Enter makes a new line, Enter is done.
+    region = next(r for r in area.regions if r.type == "WINDOW")
+    x_move(region.x + region.width // 2, region.y + region.height // 2)
+    yield 0.2
+    with override():
+        bpy.ops.bie.image_layer_text_add("INVOKE_DEFAULT")
+    yield 0.3
+    for key, shift in (("A", True), ("b", False), ("Return", True), ("c", False), ("Return", False)):
+        x_tap(key, shift)
+        yield 0.15
+    yield 0.3
+    text = document.bie_layers[0]
+    check("typing on the image", text.is_text and text.text == "Ab\\nc", repr(text.text))
+    rows = np.nonzero(pixels(text.image)[..., 3] > 0.5)[0]
+    check("on two lines", rows.size > 0 and (rows.max() - rows.min()) > text.text_size, (rows.size and int(rows.max() - rows.min()), text.text_size))
 
 
 def main():

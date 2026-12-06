@@ -57,7 +57,7 @@ THUMBNAIL_SIZE = 96
 
 _MSGBUS_OWNER = object()
 _HANDLER = {"handle": None}
-_STATE = {"painting": False, "syncing": False}
+_STATE = {"painting": False, "syncing": False, "select_tool": None}
 # Image Editor spaces whose sidebar was already opened on the Layers tab.
 _OPENED_SPACES = set()
 # Image name -> Lock: the alpha a Lock Alpha layer keeps.
@@ -471,7 +471,9 @@ def show_active_layer(document):
 
 def _retire_image(image, replacement):
     """Show ``replacement`` where ``image`` (a layer or mask just taken out) was
-    shown, then delete ``image`` when nothing else uses it."""
+    shown. The image itself stays in memory without users: Undo brings its layer
+    back with its pixels (a deleted image would come back black, its pixels
+    lost), and the file does not keep it when saved."""
     if image is None:
         return
     _STATE["syncing"] = True
@@ -484,14 +486,6 @@ def _retire_image(image, replacement):
         _STATE["syncing"] = False
     _LOCKS.pop(image.name, None)
     render.forget_lock(image.name)
-    try:
-        # Editors keep an extra user on the images they showed: only data
-        # blocks other than screens keep the image.
-        users = bpy.data.user_map(subset=[image]).get(image, set())
-        if not any(not isinstance(user, bpy.types.Screen) for user in users):
-            bpy.data.images.remove(image)
-    except DATA_ERRORS as exc:
-        warn_once("image_layers.remove", "Could not delete a layer image", exc)
 
 
 # -- property callbacks -----------------------------------------------------------------
@@ -785,6 +779,68 @@ def _painting():
     return False
 
 
+def select_layer_pixels(image):
+    """Select the pixels of the layer ``image`` (its alpha bounds), so the
+    selection gizmo moves, scales and rotates them. False when it is empty."""
+    from . import raster, selection
+
+    try:
+        pixels = editing.read_pixels(image)
+    except (*DATA_ERRORS, MemoryError):
+        return False
+    box = raster.mask_box(pixels[..., 3] > 1.0e-4)
+    if box is None:
+        return False
+    x0, y0, x1, y1 = box
+    selection.set_selection(image, [("ADD", selection.box_polygon((float(x0), float(y0)), (float(x1), float(y1))))])
+    return True
+
+
+def _select_tool_layer():
+    """(tool, layer image) when an editor paints a layer with a select tool."""
+    from . import selection
+
+    wm = getattr(bpy.context, "window_manager", None)
+    for window in tuple(getattr(wm, "windows", ()) or ()):
+        try:
+            tool = window.workspace.tools.from_space_image_mode("PAINT", create=False)
+        except (*DATA_ERRORS, TypeError):
+            continue
+        idname = getattr(tool, "idname", "")
+        if idname not in selection.SELECT_TOOL_IDS:
+            continue
+        for area in tuple(getattr(window.screen, "areas", ()) or ()):
+            if area.type != "IMAGE_EDITOR":
+                continue
+            space = area.spaces.active
+            image = getattr(space, "image", None)
+            if space.mode != "PAINT" or image is None or has_layers(image):
+                continue
+            document, _index, is_mask = find_owner(image)
+            if document is not None and not is_mask:
+                return idname, image, area
+    return None
+
+
+def _follow_select_tool():
+    """Picking a select tool (or another layer while one is picked) shows the
+    gizmo of the active layer: its pixels get selected, unless something is."""
+    from . import selection
+
+    found = _select_tool_layer()
+    key = (found[0], found[1].name) if found else None
+    if key == _STATE["select_tool"]:
+        return
+    _STATE["select_tool"] = key
+    if found is None:
+        return
+    _idname, image, area = found
+    if selection.selection(None, image) is not None:
+        return
+    if select_layer_pixels(image):
+        area.tag_redraw()
+
+
 def _watch():
     """Write the composite when a stroke (or a pixel tool) ends."""
     try:
@@ -792,6 +848,8 @@ def _watch():
         if _STATE["painting"] and not painting:
             stroke_ended()
         _STATE["painting"] = painting
+        if not painting:
+            _follow_select_tool()
     except DATA_ERRORS as exc:
         warn_once("image_layers.watch", "Could not follow the painting in the Image Editor", exc)
     return WATCH_INTERVAL
@@ -1421,7 +1479,7 @@ class BIE_OT_ImageLayerGroupToggle(_ExistingLayerOperator, Operator):
 
 
 class BIE_OT_ImageLayerTextAdd(_LayerOperator, Operator):
-    """Add a text layer above the active one: its text, font, size, color and place stay editable"""
+    """Add a text layer above the active one and type its text on the image: its text, font, size, color and place stay editable"""
 
     bl_idname = "bie.image_layer_text_add"
     bl_label = "Add Text Layer"
@@ -1447,6 +1505,248 @@ class BIE_OT_ImageLayerTextAdd(_LayerOperator, Operator):
         if space.image == document and space.mode == "PAINT":
             space.image = painted_image(document)
         return {"FINISHED"}
+
+    def invoke(self, context, _event):
+        self.text = ""
+        result = self.execute(context)
+        if "FINISHED" in result:
+            bpy.ops.bie.image_layer_text_type("INVOKE_DEFAULT")
+        return result
+
+
+TYPING_HINT = "Type the text  ·  Shift+Enter: new line  ·  Click the image: move it there  ·  Enter: done  ·  Esc: cancel"
+
+
+class BIE_OT_ImageLayerTextType(_ExistingLayerOperator, Operator):
+    """Type the text of the text layer on the image. Shift+Enter starts a new line, a click on the image moves the text there, Enter is done, Esc cancels"""
+
+    bl_idname = "bie.image_layer_text_type"
+    bl_label = "Type Text"
+    bl_options = {"REGISTER", "UNDO", "BLOCKING"}
+
+    @classmethod
+    def poll(cls, context):
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        return layer is not None and layer.is_text
+
+    def invoke(self, context, _event):
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        self._document_name = document.name
+        self._uid = ensure_uid(layer)
+        self._original = (layer.text, layer.text_x, layer.text_y)
+        self._text = layer.text
+        context.window_manager.modal_handler_add(self)
+        try:
+            context.workspace.status_text_set(TYPING_HINT)
+        except DATA_ERRORS:
+            pass
+        self._draw()
+        return {"RUNNING_MODAL"}
+
+    def _layer(self):
+        document = bpy.data.images.get(self._document_name)
+        if document is None:
+            return None, None
+        for layer in document.bie_layers:
+            if layer.uid == self._uid:
+                return document, layer
+        return document, None
+
+    def _draw(self, caret=True):
+        document, layer = self._layer()
+        if layer is None:
+            return
+        _STATE["syncing"] = True
+        try:
+            # A caret at the end while typing.
+            layer.text = self._text + ("|" if caret else "")
+        finally:
+            _STATE["syncing"] = False
+        if update_text_layer(document, layer):
+            update_document(document, thumbnails=False)
+
+    def _finish(self, context, keep):
+        try:
+            context.workspace.status_text_set(None)
+        except DATA_ERRORS:
+            pass
+        _document, layer = self._layer()
+        if layer is None:
+            return {"CANCELLED"}
+        if not keep:
+            _STATE["syncing"] = True
+            try:
+                layer.text, layer.text_x, layer.text_y = self._original
+            finally:
+                _STATE["syncing"] = False
+            self._text = self._original[0]
+        self._draw(caret=False)
+        update_thumbnail(layer.image)
+        return {"FINISHED"} if keep else {"CANCELLED"}
+
+    def _place(self, context, event):
+        """Move the text to a click on the image; False when the click is elsewhere."""
+        document, layer = self._layer()
+        for area in context.window.screen.areas:
+            if area.type != "IMAGE_EDITOR":
+                continue
+            region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            if region is None:
+                continue
+            x, y = event.mouse_x - region.x, event.mouse_y - region.y
+            if not (0 <= x < region.width and 0 <= y < region.height):
+                continue
+            if document_for(area.spaces.active.image) != document:
+                return False
+            mapping = editing.ViewMapping(region, document)
+            px, py = mapping.to_pixel(x, y)
+            _STATE["syncing"] = True
+            try:
+                layer.text_x = px / max(1, mapping.width)
+                layer.text_y = py / max(1, mapping.height)
+            finally:
+                _STATE["syncing"] = False
+            return True
+        return False
+
+    def modal(self, context, event):
+        _document, layer = self._layer()
+        if layer is None:
+            return self._finish(context, False)
+        if event.type == "ESC" and event.value == "PRESS":
+            return self._finish(context, False)
+        if event.type in {"RET", "NUMPAD_ENTER"} and event.value == "PRESS":
+            if event.shift:
+                self._text += "\\n"
+                self._draw()
+                return {"RUNNING_MODAL"}
+            return self._finish(context, True)
+        if event.type == "BACK_SPACE" and event.value == "PRESS":
+            if self._text.endswith("\\n"):
+                self._text = self._text[:-2]
+            else:
+                self._text = self._text[:-1]
+            self._draw()
+            return {"RUNNING_MODAL"}
+        if event.type == "LEFTMOUSE" and event.value == "PRESS":
+            if self._place(context, event):
+                self._draw()
+                return {"RUNNING_MODAL"}
+            return self._finish(context, True)
+        if event.type == "RIGHTMOUSE" and event.value == "PRESS":
+            return self._finish(context, True)
+        if event.value == "PRESS" and event.unicode and not (event.ctrl or event.alt or event.oskey) and event.unicode.isprintable():
+            self._text += event.unicode
+            self._draw()
+            return {"RUNNING_MODAL"}
+        if event.type in {"MIDDLEMOUSE", "WHEELUPMOUSE", "WHEELDOWNMOUSE", "TRACKPADPAN", "TRACKPADZOOM", "MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+            return {"PASS_THROUGH"}  # pan and zoom while typing
+        return {"RUNNING_MODAL"}
+
+
+_IMAGE_ITEMS = []
+
+
+def _importable_images(_self, context):
+    _space, document = _context_document(context)
+    taken = {document.name} if document is not None else set()
+    if document is not None:
+        for layer in document.bie_layers:
+            taken.update(image.name for image in (layer.image, layer.mask) if image is not None)
+    items = []
+    for image in bpy.data.images:
+        if image.name in taken or image.type in {"RENDER_RESULT", "COMPOSITING"}:
+            continue
+        items.append((image.name, image.name, image.filepath or "", "IMAGE_DATA", len(items)))
+    _IMAGE_ITEMS[:] = items or [("", "No other images", "", "INFO", 0)]  # Blender needs the strings kept alive
+    return _IMAGE_ITEMS
+
+
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".exr", ".webp", ".bmp", ".tga", ".psd", ".hdr")
+
+
+def import_image_layer(document, source, placement):
+    """A new layer above the active one with the pixels of ``source``."""
+    straight = render.read_straight(source)
+    pixels = render.place_image(straight, tuple(document.size), placement)
+    label = source.name
+    if label.lower().endswith(IMAGE_SUFFIXES):
+        label = label.rsplit(".", 1)[0]
+    layer = add_layer(document, label)
+    render.write_straight(layer.image, pixels)
+    layer.image.update()
+    update_document(document)
+    update_all_thumbnails(document)
+    show_active_layer(document)
+    return layer
+
+
+class _ImportLayerOperator(_LayerOperator):
+    placement: EnumProperty(name="Placement", items=render.PLACEMENTS, default="FIT")
+
+    def _import(self, context, source):
+        space, document = _context_document(context)
+        try:
+            width, height = source.size
+            if width <= 0 or height <= 0:
+                raise RuntimeError("no pixels")
+            import_image_layer(document, source, self.placement)
+        except (*DATA_ERRORS, MemoryError) as exc:
+            self.report({"ERROR"}, f"Could not read the image: {exc}")
+            return {"CANCELLED"}
+        if space.image == document and space.mode == "PAINT":
+            space.image = painted_image(document)
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerFromImage(_ImportLayerOperator, Operator):
+    """Add an image or texture already in the file as a new layer"""
+
+    bl_idname = "bie.image_layer_from_image"
+    bl_label = "Image as Layer"
+    bl_property = "image"
+
+    image: EnumProperty(name="Image", items=_importable_images)
+
+    def invoke(self, context, _event):
+        context.window_manager.invoke_search_popup(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        source = bpy.data.images.get(self.image)
+        if source is None:
+            self.report({"WARNING"}, "Pick an image")
+            return {"CANCELLED"}
+        return self._import(context, source)
+
+
+class BIE_OT_ImageLayerFromFile(_ImportLayerOperator, Operator):
+    """Open an image file as a new layer"""
+
+    bl_idname = "bie.image_layer_from_file"
+    bl_label = "Open Image as Layer"
+
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_image: BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+    filter_folder: BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+
+    def invoke(self, context, _event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        before = set(bpy.data.images)
+        try:
+            source = bpy.data.images.load(self.filepath, check_existing=True)
+        except (RuntimeError, OSError) as exc:
+            self.report({"ERROR"}, f"Could not open the image: {exc}")
+            return {"CANCELLED"}
+        result = self._import(context, source)
+        if source not in before and source.users == 0:
+            bpy.data.images.remove(source)  # only its pixels were needed
+        return result
 
 
 class BIE_OT_ImageLayerRasterize(_ExistingLayerOperator, Operator):
@@ -1698,6 +1998,10 @@ class BIE_PT_image_layers(Panel):
         column.operator(BIE_OT_ImageLayerMove.bl_idname, text="", icon="TRIA_UP").direction = "UP"
         column.operator(BIE_OT_ImageLayerMove.bl_idname, text="", icon="TRIA_DOWN").direction = "DOWN"
 
+        row = layout.row(align=True)
+        row.operator(BIE_OT_ImageLayerFromFile.bl_idname, text="Open Image", icon="FILE_FOLDER")
+        row.operator(BIE_OT_ImageLayerFromImage.bl_idname, text="Image", icon="IMAGE_DATA")
+
         if layer is None:
             return
         if is_group(layer) or group_of(document, layer) >= 0:
@@ -1733,6 +2037,7 @@ class BIE_PT_image_layers(Panel):
         row = box.row(align=True)
         row.label(text="Text", icon="FONT_DATA")
         row.operator(BIE_OT_ImageLayerRasterize.bl_idname, text="", icon="BRUSH_DATA")
+        box.operator(BIE_OT_ImageLayerTextType.bl_idname, icon="OUTLINER_DATA_FONT")
         box.prop(layer, "text", text="")
         row = box.row(align=True)
         row.prop(layer, "text_size")
@@ -1782,6 +2087,9 @@ classes = (
     BIE_OT_ImageLayerUngroup,
     BIE_OT_ImageLayerGroupToggle,
     BIE_OT_ImageLayerTextAdd,
+    BIE_OT_ImageLayerTextType,
+    BIE_OT_ImageLayerFromImage,
+    BIE_OT_ImageLayerFromFile,
     BIE_OT_ImageLayerRasterize,
     BIE_OT_ImageLayersFlatten,
     BIE_OT_ImageLayersShowComposite,

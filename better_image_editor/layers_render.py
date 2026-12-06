@@ -637,6 +637,75 @@ class first_pass_target:
         return False
 
 
+# -- importing images ------------------------------------------------------------------
+
+PLACEMENTS = (
+    ("FIT", "Fit", "Scale the image to fit inside, keeping its proportions"),
+    ("FILL", "Fill", "Scale the image to cover everything, keeping its proportions (the edges are cut)"),
+    ("STRETCH", "Stretch", "Scale the image to the size of the document"),
+    ("CENTER", "Original Size", "Keep the image's size, in the center"),
+)
+
+
+def resize_straight(straight, width, height):
+    """Bilinear resize of straight pixels (merged premultiplied, so the edges of
+    transparent areas do not darken)."""
+    source_height, source_width = straight.shape[:2]
+    if (source_width, source_height) == (width, height):
+        return np.array(straight, copy=True)
+    work = np.array(straight, dtype=np.float32, copy=True)
+    work[..., :3] *= work[..., 3:4]
+
+    def axis(target, source):
+        positions = np.clip((np.arange(target, dtype=np.float32) + 0.5) * (source / target) - 0.5, 0.0, source - 1)
+        low = np.floor(positions).astype(np.int64)
+        high = np.minimum(low + 1, source - 1)
+        return low, high, (positions - low).astype(np.float32)
+
+    if width < source_width or height < source_height:
+        # Shrinking a lot: average blocks first, so details do not alias.
+        step_x = max(1, source_width // max(1, width))
+        step_y = max(1, source_height // max(1, height))
+        if step_x > 1 or step_y > 1:
+            cut_h = (source_height // step_y) * step_y
+            cut_w = (source_width // step_x) * step_x
+            work = work[:cut_h, :cut_w].reshape(cut_h // step_y, step_y, cut_w // step_x, step_x, 4).mean(axis=(1, 3))
+            source_height, source_width = work.shape[:2]
+    y0, y1, fy = axis(height, source_height)
+    x0, x1, fx = axis(width, source_width)
+    top = work[y0][:, x0] * (1.0 - fx)[None, :, None] + work[y0][:, x1] * fx[None, :, None]
+    bottom = work[y1][:, x0] * (1.0 - fx)[None, :, None] + work[y1][:, x1] * fx[None, :, None]
+    result = top * (1.0 - fy)[:, None, None] + bottom * fy[:, None, None]
+    alpha = result[..., 3:4]
+    result[..., :3] = np.where(alpha > 1.0e-6, result[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
+    return result
+
+
+def place_image(straight, size, placement="FIT"):
+    """``straight`` pixels placed on a transparent image of ``size``."""
+    width, height = int(size[0]), int(size[1])
+    source_height, source_width = straight.shape[:2]
+    if placement == "STRETCH":
+        target = (width, height)
+    else:
+        if placement == "FIT":
+            scale = min(width / source_width, height / source_height)
+        elif placement == "FILL":
+            scale = max(width / source_width, height / source_height)
+        else:
+            scale = 1.0
+        target = (max(1, round(source_width * scale)), max(1, round(source_height * scale)))
+    pixels = resize_straight(straight, *target)
+    result = np.zeros((height, width, 4), dtype=np.float32)
+    left = (width - target[0]) // 2
+    bottom = (height - target[1]) // 2
+    x0, y0 = max(0, left), max(0, bottom)
+    x1, y1 = min(width, left + target[0]), min(height, bottom + target[1])
+    if x1 > x0 and y1 > y0:
+        result[y0:y1, x0:x1] = pixels[y0 - bottom:y1 - bottom, x0 - left:x1 - left]
+    return result
+
+
 # -- text layers ------------------------------------------------------------------------
 
 _FONTS = {}

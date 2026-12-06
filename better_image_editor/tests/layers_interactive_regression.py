@@ -64,6 +64,15 @@ def log(*args):
     print("BIETEST", *args, flush=True)
 
 
+def kept_in_file(name):
+    """Whether the image ``name`` still has users other than editors (screens)."""
+    image = bpy.data.images.get(name)
+    if image is None:
+        return False
+    users = bpy.data.user_map(subset=[image]).get(image, set())
+    return any(not isinstance(user, bpy.types.Screen) for user in users)
+
+
 def check(name, ok, detail=""):
     print("BIETEST", "PASS" if ok else "FAIL", name, "" if ok else detail, flush=True)
     if not ok:
@@ -326,7 +335,7 @@ def run():
     merged_away = image.bie_layers[0].image.name
     op("bie.image_layer_merge_down")
     check("Merge Down leaves one layer", len(image.bie_layers) == 1)
-    check("and deletes the merged layer image", merged_away not in bpy.data.images, merged_away)
+    check("and the merged layer image is not kept in the file", not kept_in_file(merged_away), merged_away)
     check("the editor shows the layer below", space.image == image.bie_layers[0].image, getattr(space.image, "name", None))
     check("with both layers in it", pixel(image.bie_layers[0].image, 64, 64)[:3] == (1.0, 1.0, 0.0)
           and pixel(image.bie_layers[0].image, 64, 5)[:3] == (1.0, 0.0, 0.0))

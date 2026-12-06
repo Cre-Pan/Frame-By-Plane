@@ -14,8 +14,13 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
 * **Layer groups**: folders with their own blend mode, opacity and visibility, opened and closed
   in the list; moving a layer (arrows or grip) steps into and out of groups, a group moves with
   its layers; Ungroup keeps them, Remove deletes them.
-* **Text layers**: text, font, size, color, position, alignment and line spacing stay editable
-  (type `\n` for a new line); Rasterize Text to paint on it.
+* **Text layers**: type the text right on the image (Shift+Enter for a new line, a click moves
+  it, Enter is done, Esc cancels); text, font, size, color, position, alignment and line spacing
+  stay editable. Rasterize Text to paint on it.
+* **Images as layers**: Open Image (a file) or Image (one already in the file, such as a
+  texture) adds it as a layer, fitted, filled, stretched or at its own size.
+* Picking a **select tool** selects the active layer's pixels, so its gizmo is there to move,
+  scale and rotate the layer.
 * **Filters** (Blur, Sharpen, Add Noise, Pixelate, Make Seamless) and **Adjustments**
   (Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves with Blender's curve editor,
   Invert, Desaturate) in Image > Filters, Image > Adjustments and the Layers tab, on the active
