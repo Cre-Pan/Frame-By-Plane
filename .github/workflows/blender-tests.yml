@@ -322,7 +322,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test in interactive_regression paint_bars_interactive_regression layers_interactive_regression; do
+          for test in interactive_regression paint_bars_interactive_regression layers_interactive_regression filters_interactive_regression; do
             xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
               --factory-startup --gpu-backend opengl --python-exit-code 1 \
               --python "better_image_editor/tests/$test.py"

@@ -1339,6 +1339,23 @@ class BIE_PT_image_layers(Panel):
         layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="IMAGE_DATA")
 
 
+class BIE_PT_image_layer_tools(Panel):
+    bl_space_type = "IMAGE_EDITOR"
+    bl_region_type = "UI"
+    bl_category = PANEL_CATEGORY
+    bl_label = "Filters and Adjustments"
+    bl_order = 1
+
+    @classmethod
+    def poll(cls, context):
+        return getattr(context.space_data, "type", "") == "IMAGE_EDITOR" and getattr(context.space_data, "image", None) is not None
+
+    def draw(self, context):
+        from . import image_filters
+
+        image_filters.draw_panel_buttons(self.layout)
+
+
 classes = (
     BIE_ImageLayer,
     BIE_OT_ImageLayerAdd,
@@ -1356,6 +1373,7 @@ classes = (
     BIE_OT_ImageLayersPaint,
     BIE_UL_image_layers,
     BIE_PT_image_layers,
+    BIE_PT_image_layer_tools,
 )
 
 _PROPERTIES = ("bie_layers", "bie_layers_index", "bie_edit_mask")

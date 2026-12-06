@@ -2,12 +2,20 @@
 
 Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease Pencil Draw mode.
 
-* **Layers** in the sidebar's Layers tab, opened once when an editor starts painting: a layer
-  list with thumbnails, visibility and opacity (add, delete, duplicate, merge down, reorder,
-  flatten). The first `+` keeps the image as the Background layer. The editor paints the active
-  layer and shows the whole stack while you paint; the image itself always holds the composite of
-  the visible layers, so materials and Image > Save see the sum. Layers are packed into the
-  .blend. Single images only (no sequences, movies or UDIM tiles).
+* **Layers** in the sidebar's Layers tab, opened once when an editor starts painting. The list
+  follows Frame By Plane's layer list: grip to drag, Clipping Mask, thumbnail, name, mask,
+  blend/opacity badge, Lock Alpha and visibility. Blend modes (Normal, Multiply, Screen, Overlay,
+  Darken, Lighten, Add, Subtract, Difference), opacity, layer masks (white shows, black hides),
+  Clipping Mask on the layer below and Lock Alpha; add, delete, duplicate, merge down, reorder and
+  flatten. The first `+` keeps the image as the Background layer. The editor paints the active
+  layer (or its mask) and shows the whole stack while you paint; the image itself always holds the
+  composite of the visible layers, so materials and Image > Save see the sum. Layers are packed
+  into the .blend. Single images only (no sequences, movies or UDIM tiles).
+* **Filters** (Blur, Sharpen, Add Noise, Pixelate, Make Seamless) and **Adjustments**
+  (Brightness/Contrast, Hue/Saturation/Value, Levels, Invert, Desaturate) in Image > Filters,
+  Image > Adjustments and the Layers tab, on the active layer and only inside the pixel selection
+  when there is one; **Transform** selects the layer's pixels and shows the gizmo to move, scale
+  and rotate them.
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
 * **Erase tool** right below Paint, with an eraser brush; Paint and Erase each keep their own
@@ -44,4 +52,6 @@ xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend 
     --python-exit-code 1 --python better_image_editor/tests/paint_bars_interactive_regression.py
 xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
     --python-exit-code 1 --python better_image_editor/tests/layers_interactive_regression.py
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
+    --python-exit-code 1 --python better_image_editor/tests/filters_interactive_regression.py
 ```

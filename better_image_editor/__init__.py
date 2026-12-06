@@ -1,4 +1,4 @@
-"""Better Image Editor: paint layers, Erase tool, paint bars and Randomize, shape tools and
+"""Better Image Editor: paint layers, filters and adjustments, Erase tool, paint bars and Randomize, shape tools and
 Quick Shape, pixel selection with copy, paste, duplicate and move.
 
 Image Editor tools that grew in Frame By Plane, released as their own add-on.
@@ -17,6 +17,7 @@ _MODULE_NAMES = (
     "paint_tools",
     "selection",
     "shape_tools",
+    "image_filters",
 )
 _BACKGROUND_SKIP = set()
 

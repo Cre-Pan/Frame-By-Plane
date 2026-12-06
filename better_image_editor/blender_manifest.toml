@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "better_image_editor"
 version = "1.0.0"
 name = "Better Image Editor"
-tagline = "Paint layers, Erase tool, shapes, Quick Shape, pixel selection"
+tagline = "Paint layers, filters, shapes, Quick Shape, pixel selection"
 maintainer = "Alessandro Pannoli <pannoli312@gmail.com>"
 type = "add-on"
 

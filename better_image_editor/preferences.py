@@ -75,6 +75,7 @@ class BIE_AddonPreferences(AddonPreferences):
         box.label(text="Also in this add-on", icon='IMAGE')
         col = box.column(align=True)
         col.label(text="Paint layers with opacity, in the Layers tab of the Image Editor sidebar")
+        col.label(text="Filters and Adjustments in the Image menu and the Layers tab")
         col.label(text="Erase tool and Randomize in the Image Editor Paint toolbar")
         col.label(text="Shape tools and Quick Shape in the Paint toolbar")
         col.label(text="Pixel selection: Copy, Cut, Paste, Duplicate, Move and Delete")
