@@ -120,6 +120,15 @@ def test_flat_strokes_monkey():
         assert "User Edit" in flat_black.node_tree.nodes
         color = tuple(flat_black.node_tree.nodes["GP Color"].outputs[0].default_value)[:3]
         assert all(abs(a - b) < 1e-4 for a, b in zip(color, (0.2, 0.4, 0.6))), color
+        # renaming the Grease Pencil material keeps the edited flat material
+        obj.material_slots["Black"].material.name = "Ink"
+        flat.build_tree(obj)
+        assert flat_black.name == "Flat Strokes Ink" and "User Edit" in flat_black.node_tree.nodes
+        # a renamed modifier is still the Flat Strokes one: no second modifier when toggled
+        mod.name = "My Flat"
+        obj.bgp_gp_flat.enabled = False
+        obj.bgp_gp_flat.enabled = True
+        assert obj.bgp_gp_flat.enabled and sum(m.type == 'NODES' for m in obj.modifiers) == 1
         # overlapping see-through strokes need more than the 8 Cycles transparent bounces
         assert bpy.context.scene.cycles.transparent_max_bounces >= 64
     finally:

@@ -186,6 +186,22 @@ _MAT_VERSION = 2
 _MAT_STRUCT_KEY = "bgp_flat_struct"
 
 
+_MAT_LINK_KEYS = {False: "bgp_flat_material", True: "bgp_flat_fill_material"}
+_MAT_SOURCE_KEY = "bgp_flat_source"
+
+
+def flat_material_of(gpmat, fill=False):
+    """The flat material made for a Grease Pencil material, followed through renames."""
+    mat = gpmat.get(_MAT_LINK_KEYS[fill])
+    # a duplicated Grease Pencil material copies the link: only the source's own counts
+    if isinstance(mat, bpy.types.Material) and mat.library is None and mat.get(_MAT_SOURCE_KEY) == gpmat:
+        return mat
+    mat = bpy.data.materials.get(_MAT_PREFIX + ("Fill " if fill else "") + gpmat.name)
+    if mat is None or mat.library is not None or mat.get(_MAT_SOURCE_KEY, gpmat) != gpmat:
+        return None
+    return mat
+
+
 def _material_values(g, fill):
     """Values of the generated material that follow the Grease Pencil material, by node name."""
     if fill:
@@ -237,7 +253,15 @@ def flat_material(gpmat, fill=False):
     Line/Dots/Squares mode).
     """
     name = _MAT_PREFIX + ("Fill " if fill else "") + gpmat.name
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat = flat_material_of(gpmat, fill)
+    if mat is None:
+        mat = bpy.data.materials.new(name)
+    elif mat.name != name and name not in bpy.data.materials:
+        mat.name = name          # the Grease Pencil material was renamed: keep the edited flat one
+    if gpmat.get(_MAT_LINK_KEYS[fill]) != mat:
+        gpmat[_MAT_LINK_KEYS[fill]] = mat
+    if mat.get(_MAT_SOURCE_KEY) != gpmat:
+        mat[_MAT_SOURCE_KEY] = gpmat
     g = gpmat.grease_pencil
     values = _material_values(g, fill)
     color = values["GP Color"][:3] + (values["GP Alpha"],)
@@ -999,7 +1023,17 @@ def signature(obj):
 
 # ---------------------------------------------------------------- per-object switch
 def modifier(obj):
-    return obj.modifiers.get(MOD_NAME) if obj is not None else None
+    """The Flat Strokes modifier: by name, or by its generated node group once the user renamed it."""
+    if obj is None:
+        return None
+    mod = obj.modifiers.get(MOD_NAME)
+    if mod is not None and mod.type == 'NODES':
+        return mod
+    for mod in obj.modifiers:
+        tree = getattr(mod, "node_group", None) if mod.type == 'NODES' else None
+        if tree is not None and tree.get(_TREE_KEY):
+            return mod
+    return None
 
 
 def is_on(obj):
@@ -1043,7 +1077,7 @@ def remove(obj):
 
 def _flat_objects():
     for obj in bpy.data.objects:
-        if obj.type == 'GREASEPENCIL' and obj.library is None and obj.modifiers.get(MOD_NAME) is not None:
+        if obj.type == 'GREASEPENCIL' and obj.library is None and modifier(obj) is not None:
             yield obj
 
 
@@ -1261,9 +1295,10 @@ def draw_materials(layout, obj):
     for index in affected_slots(obj, obj.bgp_gp_flat):
         gpmat = obj.material_slots[index].material
         for fill in (False, True):
-            name = _MAT_PREFIX + ("Fill " if fill else "") + gpmat.name
-            if name not in bpy.data.materials:
+            mat = flat_material_of(gpmat, fill)
+            if mat is None:
                 continue
+            name = mat.name
             row = col.row(align=True)
             row.label(text=name, icon='MATERIAL')
             row.operator(BGP_OT_GPFlatEditMaterial.bl_idname, text="", icon='NODETREE').material = name
@@ -1340,7 +1375,10 @@ def register():
     append_handler_once(bpy.app.handlers.depsgraph_update_post, bgp_gp_flat_depsgraph)
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
     if header is not None:
-        header.append(draw_header_toggle)
+        # first, not last: in Draw Mode the brush settings fill the tool header and an
+        # appended icon falls off its right edge, so the toggle looked gone
+        header.remove(draw_header_toggle) if draw_header_toggle in getattr(header.draw, "_draw_funcs", ()) else None
+        header.prepend(draw_header_toggle)
 
 
 def unregister():
