@@ -651,6 +651,7 @@ def _fbp_rig_for_plane(plane):
     return None
 
 
+@bpy.app.handlers.persistent
 def fbp_frame_stack_depsgraph_update(scene, depsgraph=None):
     """Follow Frame Stack inputs edited in the Modifiers panel.
 
@@ -658,6 +659,10 @@ def fbp_frame_stack_depsgraph_update(scene, depsgraph=None):
     decide which drawings the atlas needs (and Start Frame where a fixed
     stack starts), so a change there syncs the layer right away instead of at
     the next frame change. Everything else is read by the group itself.
+
+    Persistent: without it Blender dropped the handler on the first file
+    load, and Frame Stack stopped following the Modifiers panel until the
+    add-on was re-enabled.
     """
     if fbp_undo_guard_active() or depsgraph is None:
         return

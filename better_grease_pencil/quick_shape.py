@@ -1409,8 +1409,10 @@ def _unregister_keymaps():
             pass
 
 
-# Header toggle: shown in the Tool Header in Grease Pencil Draw mode, next
-# to Draw on Back, it switches the Quick Shape preference on and off.
+# Header toggle: shown first in the Tool Header in Grease Pencil Draw mode,
+# it switches the Quick Shape preference on and off. Appended after the brush
+# settings it fell off the right end of the header on narrow Viewports, so it
+# is drawn before them.
 HEADER_ICON = "GEOMETRY_SET"
 
 
@@ -1427,7 +1429,7 @@ def _register_header():
     _unregister_header()
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
     if header is not None:
-        header.append(draw_quick_shape_header)
+        header.prepend(draw_quick_shape_header)
 
 
 def _unregister_header():

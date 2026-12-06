@@ -38,7 +38,12 @@ from bpy.types import Operator, WorkSpaceTool
 from . import editing
 from . import raster
 from ._shared.lazy_numpy import np  # NumPy loads on first use, not at Blender start
-from ._shared.registration import register_classes, unregister_classes
+from ._shared.registration import (
+    append_handler_once,
+    register_classes,
+    remove_handlers_by_name,
+    unregister_classes,
+)
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
 
@@ -1004,8 +1009,22 @@ classes = (
 )
 
 
+@bpy.app.handlers.persistent
+def bie_image_selection_load_post(*_args):
+    """A new file starts without a selection.
+
+    The selection is keyed by image name and size, so an "Untitled" image of
+    the same size in the next file showed (and cut) the old file's selection.
+    The clipboard stays: copying between files is wanted.
+    """
+    _SELECTION.clear()
+    _FLOATING.clear()
+    _GESTURE.clear()
+
+
 def register():
     register_classes(classes)
+    append_handler_once(bpy.app.handlers.load_post, bie_image_selection_load_post)
     if bpy.app.background:
         return
     _register_tools()
@@ -1014,6 +1033,7 @@ def register():
 
 
 def unregister():
+    remove_handlers_by_name(bpy.app.handlers.load_post, bie_image_selection_load_post.__name__)
     editing.remove_overlay(_draw_overlay)
     _unregister_keymaps()
     _unregister_tools()

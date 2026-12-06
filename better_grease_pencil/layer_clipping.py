@@ -28,7 +28,12 @@ from __future__ import annotations
 import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy.types import Operator
-from ._shared.registration import register_classes, unregister_classes
+from ._shared.registration import (
+    append_handler_once,
+    register_classes,
+    remove_handlers_by_name,
+    unregister_classes,
+)
 
 from ._shared.icons import icon_kwargs
 
@@ -467,17 +472,12 @@ CLASSES = (BGP_OT_ToggleGPNodeClipping,)
 def register():
     register_classes(CLASSES)
     _install_panel_override()
-    handlers = bpy.app.handlers.depsgraph_update_post
-    if _on_depsgraph_update not in handlers:
-        handlers.append(_on_depsgraph_update)
+    # Replaces a stale generation left by an interrupted reload, not only an
+    # identical function object.
+    append_handler_once(bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update)
 
 
 def unregister():
-    handlers = bpy.app.handlers.depsgraph_update_post
-    for handler in tuple(handlers):
-        if getattr(handler, "__name__", "") == _on_depsgraph_update.__name__ and getattr(
-            handler, "__module__", ""
-        ) == __name__:
-            handlers.remove(handler)
+    remove_handlers_by_name(bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update.__name__)
     _remove_panel_override()
     unregister_classes(CLASSES)
