@@ -1,7 +1,8 @@
 """Filters and color adjustments for the Image Editor, and Transform Layer.
 
 Filters: Blur, Sharpen, Add Noise, Pixelate and Make Seamless. Adjustments:
-Brightness/Contrast, Hue/Saturation/Value, Levels and Invert. They change the
+Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves (Blender's
+curve editor) and Invert. They change the
 image the editor paints (with layers: the active layer, or its mask), only
 inside the pixel selection when there is one, and each is one Ctrl+Z (see
 ``editing.PixelEdit``). They work in the display encoding with straight
@@ -47,6 +48,8 @@ def target_image(context):
             image = layers.painted_image(image)
     except ImportError:
         pass
+    if image is None:
+        return None  # a layer group: nothing to paint
     try:
         width, height = image.size
     except DATA_ERRORS:
@@ -369,6 +372,99 @@ class BIE_OT_ImageAdjustDesaturate(_PixelOperator, Operator):
         return pixels
 
 
+# -- Color Curves ------------------------------------------------------------------------
+#
+# Blender's curve editor needs a CurveMapping stored in the file: it is the one
+# of an RGB Curves node, in a hidden node group kept with a fake user.
+
+CURVES_GROUP = ".BIE Color Curves"
+CURVES_NODE = "Curves"
+CURVE_SAMPLES = 1024
+
+
+def curves_node(create=False):
+    group = bpy.data.node_groups.get(CURVES_GROUP)
+    if group is None:
+        if not create:
+            return None
+        group = bpy.data.node_groups.new(CURVES_GROUP, "ShaderNodeTree")
+        group.use_fake_user = True
+    node = group.nodes.get(CURVES_NODE)
+    if node is None:
+        if not create:
+            return None
+        node = group.nodes.new("ShaderNodeRGBCurve")
+        node.name = CURVES_NODE
+    return node
+
+
+def curve_tables(mapping, samples=CURVE_SAMPLES):
+    """Lookup tables (R, G, B, combined) of ``mapping`` over 0..1."""
+    mapping.initialize()
+    positions = np.linspace(0.0, 1.0, samples, dtype=np.float32)
+    return [
+        np.array([mapping.evaluate(curve, float(x)) for x in positions], dtype=np.float32)
+        for curve in mapping.curves[:4]
+    ], positions
+
+
+def apply_curves(pixels, mapping):
+    """``mapping`` on straight display colors: the combined curve, then each channel's."""
+    tables, positions = curve_tables(mapping)
+    for channel in range(3):
+        values = np.clip(pixels[..., channel], 0.0, 1.0)
+        values = np.interp(values, positions, tables[3])
+        pixels[..., channel] = np.interp(np.clip(values, 0.0, 1.0), positions, tables[channel])
+    return pixels
+
+
+def reset_curves(node):
+    mapping = node.mapping
+    for curve in mapping.curves:
+        points = curve.points
+        while len(points) > 2:
+            points.remove(points[1])
+        points[0].location = (0.0, 0.0)
+        points[1].location = (1.0, 1.0)
+    mapping.update()
+
+
+class BIE_OT_ImageAdjustCurves(_PixelOperator, Operator):
+    """Color Curves: change the tones of the colors with curves (all channels, red, green, blue)"""
+
+    bl_idname = "bie.image_adjust_curves"
+    bl_label = "Color Curves"
+
+    def invoke(self, context, _event):
+        curves_node(create=True)
+        return context.window_manager.invoke_props_dialog(self, width=320)
+
+    def draw(self, _context):
+        node = curves_node()
+        if node is None:
+            return
+        layout = self.layout
+        layout.template_curve_mapping(node, "mapping", type="COLOR")
+        layout.operator(BIE_OT_ImageCurvesReset.bl_idname, icon="LOOP_BACK")
+
+    def process(self, pixels):
+        node = curves_node(create=True)
+        return apply_curves(pixels, node.mapping)
+
+
+class BIE_OT_ImageCurvesReset(Operator):
+    """Put the color curves back to straight lines"""
+
+    bl_idname = "bie.image_curves_reset"
+    bl_label = "Reset Curves"
+    bl_options = {"REGISTER", "INTERNAL"}
+
+    def execute(self, _context):
+        node = curves_node(create=True)
+        reset_curves(node)
+        return {"FINISHED"}
+
+
 # -- Transform Layer ----------------------------------------------------------------------
 
 
@@ -434,6 +530,7 @@ class BIE_MT_image_adjustments(Menu):
         layout.operator(BIE_OT_ImageAdjustBrightnessContrast.bl_idname, icon="LIGHT_SUN")
         layout.operator(BIE_OT_ImageAdjustHSV.bl_idname, icon="COLOR")
         layout.operator(BIE_OT_ImageAdjustLevels.bl_idname, icon="SEQ_HISTOGRAM")
+        layout.operator(BIE_OT_ImageAdjustCurves.bl_idname, icon="FCURVE")
         layout.separator()
         layout.operator(BIE_OT_ImageAdjustInvert.bl_idname, icon="IMAGE_ZDEPTH")
         layout.operator(BIE_OT_ImageAdjustDesaturate.bl_idname, icon="IMAGE_RGB")
@@ -451,6 +548,9 @@ def draw_panel_buttons(layout):
     row = layout.row(align=True)
     row.menu(BIE_MT_image_filters.bl_idname, icon="MODIFIER")
     row.menu(BIE_MT_image_adjustments.bl_idname, icon="COLOR")
+    row = layout.row(align=True)
+    row.operator_context = "INVOKE_DEFAULT"
+    row.operator(BIE_OT_ImageAdjustCurves.bl_idname, icon="FCURVE")
     layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
 
 
@@ -465,6 +565,8 @@ classes = (
     BIE_OT_ImageAdjustLevels,
     BIE_OT_ImageAdjustInvert,
     BIE_OT_ImageAdjustDesaturate,
+    BIE_OT_ImageAdjustCurves,
+    BIE_OT_ImageCurvesReset,
     BIE_OT_ImageTransformLayer,
     BIE_MT_image_filters,
     BIE_MT_image_adjustments,

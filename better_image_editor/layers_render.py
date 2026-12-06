@@ -22,6 +22,7 @@ A layer with Lock Alpha keeps the alpha it had before the stroke.
 
 from __future__ import annotations
 
+import blf
 import gpu
 from gpu_extras.batch import batch_for_shader
 from mathutils import Matrix
@@ -79,14 +80,32 @@ def layer_mask(layer, size):
     return mask
 
 
-def plan(document, lock_alpha=None):
-    """The visible layers of ``document`` to merge, bottom first.
+class GroupStep:
+    """A group: its layers merged on their own, then merged as one layer."""
 
-    ``lock_alpha(image)`` gives the alpha a locked layer keeps (or None)."""
-    size = tuple(document.size)
+    __slots__ = ("layer", "steps")
+
+    def __init__(self, layer, steps):
+        self.layer = layer
+        self.steps = steps
+
+
+def is_group(layer):
+    return getattr(layer, "kind", "LAYER") == "GROUP"
+
+
+def _layer_steps(layers, size, lock_alpha):
+    """Steps for ``layers`` (bottom first) of one level: the document or a group."""
     steps = []
     base = None  # (layer, visible) of the last unclipped layer
-    for layer in reversed(document.bie_layers):
+    for layer, children in layers:
+        if children is not None:
+            base = None  # nothing clips on a group
+            if layer.visible and layer.opacity > 0.0:
+                inner = _layer_steps(children, size, lock_alpha)
+                if inner:
+                    steps.append(GroupStep(layer, inner))
+            continue
         image = layer.image
         usable = _size_ok(image, size)
         clipped = bool(layer.clipping) and base is not None
@@ -103,6 +122,27 @@ def plan(document, lock_alpha=None):
         else:
             steps.append(Step(layer, image, layer_mask(layer, size), None, None, lock))
     return steps
+
+
+def plan(document, lock_alpha=None):
+    """What to merge for ``document``, bottom first: ``Step`` for a layer,
+    ``GroupStep`` for a group. ``lock_alpha(image)`` gives the alpha a
+    locked layer keeps (or None)."""
+    size = tuple(document.size)
+    top_level = []
+    pending = {}
+    for layer in reversed(document.bie_layers):
+        parent = str(getattr(layer, "parent", "") or "")
+        if is_group(layer):
+            top_level.append((layer, pending.pop(str(layer.uid), [])))
+        elif parent:
+            pending.setdefault(parent, []).append((layer, None))
+        else:
+            top_level.append((layer, None))
+    # Layers whose group is gone merge as if they were not in one.
+    for orphans in pending.values():
+        top_level.extend(orphans)
+    return _layer_steps(top_level, size, lock_alpha)
 
 
 # -- NumPy ----------------------------------------------------------------------------
@@ -173,10 +213,16 @@ def merge_step(result, source, alpha, mode):
     result[..., 3:4] = a + (1.0 - a) * ab
 
 
-def cpu_composite(document, lock_alpha=None):
-    width, height = (int(v) for v in document.size)
-    result = np.zeros((height, width, 4), dtype=np.float32)
-    for step in plan(document, lock_alpha):
+def _cpu_merge(steps, shape):
+    result = np.zeros(shape, dtype=np.float32)
+    for step in steps:
+        if isinstance(step, GroupStep):
+            inner = _cpu_merge(step.steps, shape)
+            alpha = inner[..., 3]
+            source = np.array(inner, copy=True)
+            source[..., :3] = np.where(alpha[..., None] > 1.0e-6, inner[..., :3] / np.where(alpha[..., None] > 1.0e-6, alpha[..., None], 1.0), 0.0)
+            merge_step(result, source, alpha * np.float32(step.layer.opacity), step.layer.blend_mode)
+            continue
         source = read_straight(step.image)
         alpha = source[..., 3] if step.lock is None else step.lock.array
         alpha = alpha * np.float32(step.layer.opacity)
@@ -189,6 +235,11 @@ def cpu_composite(document, lock_alpha=None):
             alpha = alpha * base_alpha
         merge_step(result, source, alpha, step.layer.blend_mode)
     return result
+
+
+def cpu_composite(document, lock_alpha=None):
+    width, height = (int(v) for v in document.size)
+    return _cpu_merge(plan(document, lock_alpha), (height, width, 4))
 
 
 # -- GPU ------------------------------------------------------------------------------
@@ -260,6 +311,11 @@ void main()
     }
     vec4 below = texture(dst, uv);
     vec4 source = straight(texture(src, uv), src_encoding);
+    if ((flags & 16) != 0) {
+        /* a merged group: premultiplied, already display encoded */
+        vec4 texel = texture(src, uv);
+        source = vec4(texel.a > 1e-6 ? texel.rgb / texel.a : vec3(0.0), clamp(texel.a, 0.0, 1.0));
+    }
     float alpha = (flags & 4) != 0 ? texture(lock_alpha, uv).r : source.a;
     alpha *= opacity;
     if ((flags & 1) != 0) {
@@ -387,9 +443,11 @@ def gpu_composite(document, lock_alpha=None, slot="main"):
     if program is None:
         return None
     size = (int(document.size[0]), int(document.size[1]))
+    steps = plan(document, lock_alpha)
     first, second = _offscreens(size, slot)
+    groups = _offscreens(size, slot + ".group") if any(isinstance(step, GroupStep) for step in steps) else None
     with no_depth():
-        return _merge_passes(document, lock_alpha, program, first, second)
+        return _merge_passes(steps, program, first, second, groups)
 
 
 class no_depth:
@@ -410,31 +468,37 @@ class no_depth:
         return False
 
 
-def _merge_passes(document, lock_alpha, program, first, second):
+def _merge_passes(steps, program, first, second, group_buffers):
     batch = _fullscreen_batch(program)
     white = _white()
     identity = Matrix.Identity(4)
     with first.bind():
         gpu.state.active_framebuffer_get().clear(color=(0.0, 0.0, 0.0, 0.0))
     read, write = first, second
-    for step in plan(document, lock_alpha):
-        source = gpu.texture.from_image(step.image)
+    for step in steps:
         flags = 0
         mask = base = base_mask = lock = white
         base_encoding = 1
-        if step.mask is not None:
-            flags |= 1
-            mask = gpu.texture.from_image(step.mask)
-        if step.base is not None:
-            flags |= 2
-            base = gpu.texture.from_image(step.base)
-            base_encoding = _encoding(step.base, base)
-            if step.base_mask is not None:
-                flags |= 8
-                base_mask = gpu.texture.from_image(step.base_mask)
-        if step.lock is not None:
-            flags |= 4
-            lock = lock_texture(step.lock)
+        if isinstance(step, GroupStep):
+            source = _merge_passes(step.steps, program, group_buffers[0], group_buffers[1], None)
+            flags |= 16
+            src_encoding = 1
+        else:
+            source = gpu.texture.from_image(step.image)
+            src_encoding = _encoding(step.image, source)
+            if step.mask is not None:
+                flags |= 1
+                mask = gpu.texture.from_image(step.mask)
+            if step.base is not None:
+                flags |= 2
+                base = gpu.texture.from_image(step.base)
+                base_encoding = _encoding(step.base, base)
+                if step.base_mask is not None:
+                    flags |= 8
+                    base_mask = gpu.texture.from_image(step.base_mask)
+            if step.lock is not None:
+                flags |= 4
+                lock = lock_texture(step.lock)
         with write.bind():
             with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
                 gpu.matrix.load_identity()
@@ -445,7 +509,7 @@ def _merge_passes(document, lock_alpha, program, first, second):
                 _uniform_int(program, "pass_kind", 2)
                 _uniform_int(program, "blend", BLEND_INDEX.get(step.layer.blend_mode, 0))
                 _uniform_int(program, "flags", flags)
-                _uniform_int(program, "src_encoding", _encoding(step.image, source))
+                _uniform_int(program, "src_encoding", src_encoding)
                 _uniform_int(program, "base_encoding", base_encoding)
                 _uniform_float(program, "opacity", float(step.layer.opacity))
                 _uniform_sampler(program, "dst", read.texture_color)
@@ -573,7 +637,89 @@ class first_pass_target:
         return False
 
 
+# -- text layers ------------------------------------------------------------------------
+
+_FONTS = {}
+
+
+def font_id(path):
+    """blf font for ``path`` (a font file), Blender's own font when empty or unreadable."""
+    path = str(path or "")
+    if not path:
+        return 0
+    if path not in _FONTS:
+        try:
+            import bpy
+
+            loaded = blf.load(bpy.path.abspath(path))
+        except (OSError, RuntimeError, ValueError):
+            loaded = -1
+        _FONTS[path] = loaded if loaded is not None and loaded >= 0 else 0
+    return _FONTS[path]
+
+
+def text_lines(text):
+    """Lines of a text layer: "\\n" typed in the text field starts a new line."""
+    return str(text or "").replace("\\n", "\n").split("\n")
+
+
+def render_text(size, text, *, font_path="", text_size=48, color=(0.0, 0.0, 0.0, 1.0),
+                center=(0.5, 0.5), align="CENTER", line_spacing=1.2):
+    """``text`` drawn with blf on a transparent image of ``size``: premultiplied,
+    display encoded, as a NumPy array (h, w, 4)."""
+    width, height = int(size[0]), int(size[1])
+    font = font_id(font_path)
+    lines = text_lines(text)
+    pixel_size = max(1.0, float(text_size))
+    blf.size(font, pixel_size)
+    widths = [blf.dimensions(font, line)[0] for line in lines]
+    block_width = max(widths, default=0.0)
+    step = pixel_size * float(line_spacing)
+    block_height = pixel_size + step * (len(lines) - 1)
+    left = float(center[0]) * width - block_width / 2.0
+    top = float(center[1]) * height + block_height / 2.0
+    projection = Matrix.Identity(4)
+    projection[0][0] = 2.0 / width
+    projection[1][1] = 2.0 / height
+    projection[0][3] = -1.0
+    projection[1][3] = -1.0
+    offscreen = gpu.types.GPUOffScreen(width, height, format="RGBA32F")
+    try:
+        with offscreen.bind(), no_depth():
+            gpu.state.active_framebuffer_get().clear(color=(0.0, 0.0, 0.0, 0.0))
+            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                gpu.matrix.load_identity()
+                gpu.matrix.load_projection_matrix(projection)
+                gpu.state.blend_set("ALPHA")
+                blf.color(font, float(color[0]), float(color[1]), float(color[2]), float(color[3]))
+                for number, (line, line_width) in enumerate(zip(lines, widths)):
+                    if align == "LEFT":
+                        x = left
+                    elif align == "RIGHT":
+                        x = left + block_width - line_width
+                    else:
+                        x = left + (block_width - line_width) / 2.0
+                    # The baseline sits about 0.78 of the size under the top of a line.
+                    y = top - number * step - pixel_size * 0.78
+                    blf.position(font, round(x), round(y), 0.0)
+                    blf.draw(font, line)
+                gpu.state.blend_set("NONE")
+        pixels = read_texture(offscreen.texture_color)
+    finally:
+        offscreen.free()
+    return np.clip(pixels.reshape(height, width, 4), 0.0, 1.0)
+
+
 def free():
+    for path, font in list(_FONTS.items()):
+        if font:
+            try:
+                import bpy
+
+                blf.unload(bpy.path.abspath(path))
+            except (RuntimeError, ValueError):
+                pass
+    _FONTS.clear()
     for _size, pair in _GPU["offscreens"].values():
         for offscreen in pair:
             try:

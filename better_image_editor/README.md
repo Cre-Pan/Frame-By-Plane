@@ -11,10 +11,15 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   layer (or its mask) and shows the whole stack while you paint; the image itself always holds the
   composite of the visible layers, so materials and Image > Save see the sum. Layers are packed
   into the .blend. Single images only (no sequences, movies or UDIM tiles).
+* **Layer groups**: folders with their own blend mode, opacity and visibility, opened and closed
+  in the list; moving a layer (arrows or grip) steps into and out of groups, a group moves with
+  its layers; Ungroup keeps them, Remove deletes them.
+* **Text layers**: text, font, size, color, position, alignment and line spacing stay editable
+  (type `\n` for a new line); Rasterize Text to paint on it.
 * **Filters** (Blur, Sharpen, Add Noise, Pixelate, Make Seamless) and **Adjustments**
-  (Brightness/Contrast, Hue/Saturation/Value, Levels, Invert, Desaturate) in Image > Filters,
-  Image > Adjustments and the Layers tab, on the active layer and only inside the pixel selection
-  when there is one; **Transform** selects the layer's pixels and shows the gizmo to move, scale
+  (Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves with Blender's curve editor,
+  Invert, Desaturate) in Image > Filters, Image > Adjustments and the Layers tab, on the active
+  layer and only inside the pixel selection when there is one; **Transform** selects the layer's pixels and shows the gizmo to move, scale
   and rotate them.
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
@@ -54,4 +59,6 @@ xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend 
     --python-exit-code 1 --python better_image_editor/tests/layers_interactive_regression.py
 xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
     --python-exit-code 1 --python better_image_editor/tests/filters_interactive_regression.py
+xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
+    --python-exit-code 1 --python better_image_editor/tests/groups_text_curves_interactive_regression.py
 ```

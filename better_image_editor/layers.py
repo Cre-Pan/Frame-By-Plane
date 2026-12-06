@@ -27,10 +27,12 @@ Image sequences, movies, tiled (UDIM) images and render results have no layers.
 
 from __future__ import annotations
 
+import uuid
+
 import bpy
 import gpu
 from bpy.app.handlers import persistent
-from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, PointerProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup, UIList
 
 from . import editing, layers_render as render
@@ -129,13 +131,135 @@ def active_layer(document):
 
 
 def painted_image(document):
-    """What the editors paint for ``document``: the active layer or its mask."""
+    """What the editors paint for ``document``: the active layer or its mask
+    (nothing for a group)."""
     layer = active_layer(document)
-    if layer is None:
+    if layer is None or is_group(layer):
         return None
     if document.bie_edit_mask and layer.mask is not None:
         return layer.mask
     return layer.image
+
+
+# -- groups -----------------------------------------------------------------------------
+#
+# A group is an item of the list with no image (``kind`` GROUP). Its layers
+# follow it in the list and name it in ``parent`` (the group's ``uid``). Groups
+# hold layers, not other groups.
+
+is_group = render.is_group
+
+
+def ensure_uid(layer):
+    if not layer.uid:
+        layer.uid = uuid.uuid4().hex[:12]
+    return layer.uid
+
+
+def group_of(document, layer):
+    """Index of the group ``layer`` is in, else -1."""
+    parent = str(layer.parent or "")
+    if not parent or is_group(layer):
+        return -1
+    for index, item in enumerate(document.bie_layers):
+        if is_group(item) and item.uid == parent:
+            return index
+    return -1
+
+
+def group_end(document, index):
+    """Index past the last layer of the group at ``index`` (``index + 1`` for a
+    layer or an empty group)."""
+    layers = document.bie_layers
+    end = index + 1
+    if not is_group(layers[index]):
+        return end
+    uid = layers[index].uid
+    while end < len(layers) and not is_group(layers[end]) and layers[end].parent == uid:
+        end += 1
+    return end
+
+
+def unit_start(document, index):
+    """First index of what moves as one with the item at ``index`` seen from
+    outside a group: the group's header for a layer in a group."""
+    group = group_of(document, document.bie_layers[index])
+    return group if group >= 0 else index
+
+
+def _reorder(document, order):
+    """Put the items in ``order`` (a list of their current indices)."""
+    current = list(range(len(document.bie_layers)))
+    for position, original in enumerate(order):
+        where = current.index(original)
+        if where != position:
+            document.bie_layers.move(where, position)
+            current.insert(position, current.pop(where))
+
+
+def move_step(document, index, direction):
+    """Move the item at ``index`` one step up (-1) or down (+1), into and out
+    of groups. Returns its new index, or -1 when it cannot move."""
+    layers = document.bie_layers
+    count = len(layers)
+    item = layers[index]
+    if is_group(item):
+        end = group_end(document, index)
+        block = list(range(index, end))
+        if direction < 0:
+            if index == 0:
+                return -1
+            start = unit_start(document, index - 1)
+            order = list(range(start)) + block + list(range(start, index)) + list(range(end, count))
+            _reorder(document, order)
+            return start
+        if end >= count:
+            return -1
+        next_end = group_end(document, unit_start(document, end))
+        order = list(range(index)) + list(range(end, next_end)) + block + list(range(next_end, count))
+        _reorder(document, order)
+        return index + (next_end - end)
+    group = group_of(document, item)
+    if direction < 0:
+        if index == 0:
+            return -1
+        above = layers[index - 1]
+        if group >= 0:
+            if index - 1 == group:
+                item.parent = ""  # out of the group, above it
+                document.bie_layers.move(index, index - 1)
+                return index - 1
+            document.bie_layers.move(index, index - 1)
+            return index - 1
+        above_group = index - 1 if is_group(above) else group_of(document, above)
+        if above_group >= 0:
+            header = layers[above_group]
+            if header.collapsed:
+                document.bie_layers.move(index, above_group)  # over a closed group
+                return above_group
+            item.parent = ensure_uid(header)  # into the group, as its last layer
+            return index
+        document.bie_layers.move(index, index - 1)
+        return index - 1
+    if group >= 0:
+        if index + 1 < count and not is_group(layers[index + 1]) and layers[index + 1].parent == item.parent:
+            document.bie_layers.move(index, index + 1)
+            return index + 1
+        item.parent = ""  # out of the group, below it
+        return index
+    if index + 1 >= count:
+        return -1
+    below = layers[index + 1]
+    if is_group(below):
+        if below.collapsed:
+            end = group_end(document, index + 1)
+            document.bie_layers.move(index, end - 1)  # under a closed group
+            return end - 1
+        item.parent = ensure_uid(below)  # into the group, as its first layer
+        document.bie_layers.move(index, index + 1)
+        return index + 1
+    document.bie_layers.move(index, index + 1)
+    return index + 1
 
 
 def _usable(layer, document):
@@ -425,6 +549,42 @@ def _on_active_changed(self, _context):
     redraw_editors()
 
 
+def update_text_layer(document, layer):
+    """Draw a text layer's text into its image again."""
+    if not layer.is_text or not _usable(layer, document):
+        return False
+    if bpy.app.background:
+        warn_once("image_layers.text_background", "Text layers are drawn on the GPU: not without a window")
+        return False
+    try:
+        pixels = render.render_text(
+            tuple(document.size), layer.text, font_path=layer.text_font, text_size=layer.text_size,
+            color=tuple(layer.text_color), center=(layer.text_x, layer.text_y),
+            align=layer.text_align, line_spacing=layer.line_spacing,
+        )
+        render.write_premultiplied(layer.image, pixels)
+        layer.image.update()
+    except (*DATA_ERRORS, MemoryError, Exception) as exc:  # noqa: BLE001 - GPU errors are plain Exception
+        warn_once("image_layers.text", "Could not draw the text layer", exc)
+        return False
+    return True
+
+
+def _on_text_changed(self, _context):
+    if _STATE["syncing"]:
+        return
+    document = _owner_document(self)
+    if document is None:
+        return
+    if update_text_layer(document, self):
+        update_document(document, thumbnails=False)
+        update_thumbnail(self.image)
+
+
+def _on_collapsed_changed(self, _context):
+    redraw_editors()
+
+
 def _on_edit_mask_changed(self, _context):
     if _STATE["syncing"]:
         return
@@ -458,9 +618,35 @@ class BIE_ImageLayer(PropertyGroup):
         default=False, update=_on_lock_changed,
     )
     use_mask: BoolProperty(name="Use Mask", description="Hide parts of the layer with its mask", default=True, update=_on_layer_changed)
+    # Groups
+    kind: EnumProperty(
+        name="Kind", items=(("LAYER", "Layer", "A layer with its own pixels"), ("GROUP", "Group", "A folder of layers")),
+        default="LAYER",
+    )
+    uid: StringProperty(name="Identifier", default="")
+    parent: StringProperty(name="Group", description="The group the layer is in", default="")
+    collapsed: BoolProperty(name="Collapsed", description="Hide the layers of the group in the list", default=False, update=_on_collapsed_changed)
+    # Text layers
+    is_text: BoolProperty(name="Text Layer", description="The layer's pixels are drawn from its text", default=False)
+    text: StringProperty(name="Text", description="The text of the layer. Type \\n for a new line", default="Text", update=_on_text_changed)
+    text_size: IntProperty(name="Size", description="Height of the letters in pixels", min=1, soft_max=1000, default=64, subtype="PIXEL", update=_on_text_changed)
+    text_color: FloatVectorProperty(
+        name="Color", subtype="COLOR_GAMMA", size=4, min=0.0, max=1.0, default=(0.0, 0.0, 0.0, 1.0), update=_on_text_changed,
+    )
+    text_font: StringProperty(name="Font", description="Font file (empty: Blender's font)", subtype="FILE_PATH", default="", update=_on_text_changed)
+    text_x: FloatProperty(name="X", description="Center of the text, from the left edge", min=-1.0, max=2.0, soft_min=0.0, soft_max=1.0, default=0.5, subtype="FACTOR", update=_on_text_changed)
+    text_y: FloatProperty(name="Y", description="Center of the text, from the bottom edge", min=-1.0, max=2.0, soft_min=0.0, soft_max=1.0, default=0.5, subtype="FACTOR", update=_on_text_changed)
+    text_align: EnumProperty(
+        name="Align", items=(("LEFT", "Left", "", "ALIGN_LEFT", 0), ("CENTER", "Center", "", "ALIGN_CENTER", 1), ("RIGHT", "Right", "", "ALIGN_RIGHT", 2)),
+        default="CENTER", update=_on_text_changed,
+    )
+    line_spacing: FloatProperty(name="Line Spacing", min=0.5, max=4.0, default=1.2, update=_on_text_changed)
 
 
 # -- creating layers --------------------------------------------------------------------
+
+
+TEXT_PROPERTIES = ("is_text", "text", "text_size", "text_color", "text_font", "text_x", "text_y", "text_align", "line_spacing")
 
 
 def _new_layer_image(document, label, *, mask=False):
@@ -495,6 +681,7 @@ def _insert_layer(document, image, label, index):
     layer = document.bie_layers.add()
     layer.image = image
     layer.name = label
+    layer.uid = uuid.uuid4().hex[:12]
     last = len(document.bie_layers) - 1
     document.bie_layers.move(last, index)
     return document.bie_layers[index]
@@ -515,14 +702,26 @@ def start_document(document):
 
 
 def add_layer(document, label="Layer"):
+    """A transparent layer above the active one: inside the active group, as
+    its first layer, or in the group of the active layer."""
     if not has_layers(document):
         start_document(document)
     index = int(document.bie_layers_index)
+    current = document.bie_layers[index]
+    parent = ""
+    if is_group(current):
+        parent = ensure_uid(current)
+        index += 1
+    elif group_of(document, current) >= 0:
+        parent = current.parent
     label = _unique_label(document, label)
     image = _new_layer_image(document, label)
     _STATE["syncing"] = True
     try:
-        _insert_layer(document, image, label, index)
+        layer = _insert_layer(document, image, label, index)
+        layer.parent = parent
+        if parent:
+            document.bie_layers[group_of(document, layer)].collapsed = False
         document.bie_layers_index = index
         document.bie_edit_mask = False
     finally:
@@ -782,7 +981,7 @@ class BIE_OT_ImageLayerAdd(_LayerOperator, Operator):
 
 
 class BIE_OT_ImageLayerRemove(_ExistingLayerOperator, Operator):
-    """Delete the active layer. Removing the last layer keeps the image as it is now"""
+    """Delete the active layer, or the active group and its layers. Removing the last layer keeps the image as it is now"""
 
     bl_idname = "bie.image_layer_remove"
     bl_label = "Remove Layer"
@@ -790,11 +989,14 @@ class BIE_OT_ImageLayerRemove(_ExistingLayerOperator, Operator):
     def execute(self, context):
         _space, document = _context_document(context)
         index = int(document.bie_layers_index)
-        layer = document.bie_layers[index]
-        images = (layer.image, layer.mask)
+        end = group_end(document, index)
+        images = []
+        for layer in document.bie_layers[index:end]:
+            images.extend(image for image in (layer.image, layer.mask) if image is not None)
         _STATE["syncing"] = True
         try:
-            document.bie_layers.remove(index)
+            for position in reversed(range(index, end)):
+                document.bie_layers.remove(position)
             document.bie_layers_index = max(0, min(index, len(document.bie_layers) - 1))
             document.bie_edit_mask = False
         finally:
@@ -809,20 +1011,23 @@ class BIE_OT_ImageLayerRemove(_ExistingLayerOperator, Operator):
         return {"FINISHED"}
 
 
-def move_layer(document, index, target):
-    if not (0 <= index < len(document.bie_layers) and 0 <= target < len(document.bie_layers)) or index == target:
+def move_layer(document, index, direction):
+    """Move the item at ``index`` one step up (-1) or down (+1), into and out
+    of groups, and keep it active."""
+    if not 0 <= index < len(document.bie_layers):
         return False
     _STATE["syncing"] = True
     try:
-        document.bie_layers.move(index, target)
-        document.bie_layers_index = target
+        target = move_step(document, index, direction)
+        if target >= 0:
+            document.bie_layers_index = target
     finally:
         _STATE["syncing"] = False
-    return True
+    return target >= 0
 
 
 class BIE_OT_ImageLayerMove(_ExistingLayerOperator, Operator):
-    """Move the active layer up or down in the stack"""
+    """Move the active layer up or down in the stack, into and out of groups"""
 
     bl_idname = "bie.image_layer_move"
     bl_label = "Move Layer"
@@ -832,7 +1037,7 @@ class BIE_OT_ImageLayerMove(_ExistingLayerOperator, Operator):
     def execute(self, context):
         _space, document = _context_document(context)
         index = int(document.bie_layers_index)
-        if not move_layer(document, index, index - 1 if self.direction == "UP" else index + 1):
+        if not move_layer(document, index, -1 if self.direction == "UP" else 1):
             return {"CANCELLED"}
         update_document(document)
         return {"FINISHED"}
@@ -852,7 +1057,7 @@ class BIE_OT_ImageLayerDrag(_ExistingLayerOperator, Operator):
         if document is None or not 0 <= self.index < len(document.bie_layers):
             return {"CANCELLED"}
         self._document_name = document.name
-        self._original = [layer.image.name if layer.image else "" for layer in document.bie_layers]
+        self._original = [(ensure_uid(layer), layer.parent) for layer in document.bie_layers]
         self._original_index = int(document.bie_layers_index)
         self._anchor = int(event.mouse_y)
         try:
@@ -886,8 +1091,8 @@ class BIE_OT_ImageLayerDrag(_ExistingLayerOperator, Operator):
             delta = int(event.mouse_y) - self._anchor
             while abs(delta) >= self._step:
                 index = int(document.bie_layers_index)
-                target = index - 1 if delta > 0 else index + 1  # up the screen = up the stack
-                if not move_layer(document, index, target):
+                # Up the screen = up the stack.
+                if not move_layer(document, index, -1 if delta > 0 else 1):
                     self._anchor = int(event.mouse_y)
                     break
                 self._moved = True
@@ -897,16 +1102,14 @@ class BIE_OT_ImageLayerDrag(_ExistingLayerOperator, Operator):
             return {"RUNNING_MODAL"}
         if event.type in {"ESC", "RIGHTMOUSE"}:
             # Back to the order the drag started from.
-            for position, name in enumerate(self._original):
-                current = next((i for i, layer in enumerate(document.bie_layers) if layer.image and layer.image.name == name), -1)
-                if current >= 0 and current != position:
-                    _STATE["syncing"] = True
-                    try:
-                        document.bie_layers.move(current, position)
-                    finally:
-                        _STATE["syncing"] = False
             _STATE["syncing"] = True
             try:
+                for position, (uid, parent) in enumerate(self._original):
+                    current = next((i for i, layer in enumerate(document.bie_layers) if layer.uid == uid), -1)
+                    if current >= 0 and current != position:
+                        document.bie_layers.move(current, position)
+                    if current >= 0:
+                        document.bie_layers[position].parent = parent
                 document.bie_layers_index = self._original_index
             finally:
                 _STATE["syncing"] = False
@@ -955,7 +1158,7 @@ class BIE_OT_ImageLayerClipping(_ExistingLayerOperator, Operator):
         _space, document = _context_document(context)
         if document is None or not 0 <= properties.index < len(document.bie_layers):
             return cls.__doc__
-        if properties.index >= len(document.bie_layers) - 1:
+        if properties.index >= len(document.bie_layers) - 1 or is_group(document.bie_layers[properties.index]):
             return "Clipping Mask: there is no layer below to clip on"
         layer = document.bie_layers[properties.index]
         below = document.bie_layers[properties.index + 1]
@@ -964,7 +1167,7 @@ class BIE_OT_ImageLayerClipping(_ExistingLayerOperator, Operator):
 
     def execute(self, context):
         _space, document = _context_document(context)
-        if not 0 <= self.index < len(document.bie_layers) - 1:
+        if not 0 <= self.index < len(document.bie_layers) - 1 or is_group(document.bie_layers[self.index]):
             self.report({"WARNING"}, "There is no layer below to clip on")
             return {"CANCELLED"}
         layer = document.bie_layers[self.index]
@@ -998,7 +1201,7 @@ class BIE_OT_ImageLayerDuplicate(_ExistingLayerOperator, Operator):
         _STATE["syncing"] = True
         try:
             layer = _insert_layer(document, image, label, index)
-            for name in ("opacity", "visible", "blend_mode", "clipping", "lock_alpha", "use_mask"):
+            for name in ("opacity", "visible", "blend_mode", "clipping", "lock_alpha", "use_mask", "parent", *TEXT_PROPERTIES):
                 setattr(layer, name, getattr(source, name))
             layer.mask = mask
             document.bie_layers_index = index
@@ -1022,7 +1225,14 @@ class BIE_OT_ImageLayerMergeDown(_ExistingLayerOperator, Operator):
     @classmethod
     def poll(cls, context):
         _space, document = _context_document(context)
-        return has_layers(document) and int(document.bie_layers_index) < len(document.bie_layers) - 1
+        if not has_layers(document):
+            return False
+        index = int(document.bie_layers_index)
+        if index >= len(document.bie_layers) - 1:
+            return False
+        upper, lower = document.bie_layers[index], document.bie_layers[index + 1]
+        # Within one level: two layers of the same group, or two outside groups.
+        return not is_group(upper) and not is_group(lower) and group_of(document, upper) == group_of(document, lower)
 
     def execute(self, context):
         _space, document = _context_document(context)
@@ -1048,6 +1258,7 @@ class BIE_OT_ImageLayerMergeDown(_ExistingLayerOperator, Operator):
             render.merge_step(result, source, alpha, upper.blend_mode)
         render.write_premultiplied(lower.image, result)
         lower.image.update()
+        lower.is_text = False  # its pixels are not only its text any more
         images = (upper.image, upper.mask)
         _STATE["syncing"] = True
         try:
@@ -1076,7 +1287,7 @@ class BIE_OT_ImageLayerMaskAdd(_ExistingLayerOperator, Operator):
     def poll(cls, context):
         _space, document = _context_document(context)
         layer = active_layer(document)
-        return layer is not None and layer.mask is None
+        return layer is not None and layer.mask is None and not is_group(layer)
 
     def execute(self, context):
         _space, document = _context_document(context)
@@ -1126,6 +1337,133 @@ class BIE_OT_ImageLayerMaskRemove(_ExistingLayerOperator, Operator):
         update_document(document)
         _retire_image(mask, layer.image)
         show_active_layer(document)
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerGroupAdd(_ExistingLayerOperator, Operator):
+    """Put the active layer in a new group. With a group, or a layer in a group, active: add an empty group above it"""
+
+    bl_idname = "bie.image_layer_group_add"
+    bl_label = "Add Group"
+
+    def execute(self, context):
+        _space, document = _context_document(context)
+        index = int(document.bie_layers_index)
+        current = document.bie_layers[index]
+        wrap = not is_group(current) and group_of(document, current) < 0
+        index = unit_start(document, index)
+        label = _unique_label(document, "Group")
+        _STATE["syncing"] = True
+        try:
+            group = document.bie_layers.add()
+            group.kind = "GROUP"
+            group.name = label
+            uid = ensure_uid(group)
+            document.bie_layers.move(len(document.bie_layers) - 1, index)
+            if wrap:
+                document.bie_layers[index + 1].parent = uid
+            document.bie_layers_index = index
+            document.bie_edit_mask = False
+        finally:
+            _STATE["syncing"] = False
+        update_document(document)
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerUngroup(_ExistingLayerOperator, Operator):
+    """Take the layers out of the active group and delete the group"""
+
+    bl_idname = "bie.image_layer_ungroup"
+    bl_label = "Ungroup"
+
+    @classmethod
+    def poll(cls, context):
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        return layer is not None and (is_group(layer) or group_of(document, layer) >= 0)
+
+    def execute(self, context):
+        _space, document = _context_document(context)
+        index = unit_start(document, int(document.bie_layers_index))
+        end = group_end(document, index)
+        _STATE["syncing"] = True
+        try:
+            for layer in document.bie_layers[index + 1:end]:
+                layer.parent = ""
+            document.bie_layers.remove(index)
+            document.bie_layers_index = min(index, len(document.bie_layers) - 1)
+        finally:
+            _STATE["syncing"] = False
+        update_document(document)
+        show_active_layer(document)
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerGroupToggle(_ExistingLayerOperator, Operator):
+    """Open or close the group in the list"""
+
+    bl_idname = "bie.image_layer_group_toggle"
+    bl_label = "Open or Close Group"
+    bl_options = {"REGISTER", "INTERNAL"}
+
+    index: IntProperty(name="Group", default=-1, options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        _space, document = _context_document(context)
+        if not 0 <= self.index < len(document.bie_layers) or not is_group(document.bie_layers[self.index]):
+            return {"CANCELLED"}
+        group = document.bie_layers[self.index]
+        group.collapsed = not group.collapsed
+        active = int(document.bie_layers_index)
+        if group.collapsed and self.index < active < group_end(document, self.index):
+            set_active(document, self.index)  # the active layer is hidden: pick the group
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerTextAdd(_LayerOperator, Operator):
+    """Add a text layer above the active one: its text, font, size, color and place stay editable"""
+
+    bl_idname = "bie.image_layer_text_add"
+    bl_label = "Add Text Layer"
+
+    text: StringProperty(name="Text", default="Text", options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        space, document = _context_document(context)
+        layer = add_layer(document, "Text")
+        _STATE["syncing"] = True
+        try:
+            layer.is_text = True
+            layer.text = self.text
+            layer.text_size = max(8, int(document.size[1]) // 8)
+        finally:
+            _STATE["syncing"] = False
+        layer = active_layer(document)
+        if not update_text_layer(document, layer):
+            self.report({"WARNING"}, "Could not draw the text")
+        update_document(document)
+        update_all_thumbnails(document)
+        show_active_layer(document)
+        if space.image == document and space.mode == "PAINT":
+            space.image = painted_image(document)
+        return {"FINISHED"}
+
+
+class BIE_OT_ImageLayerRasterize(_ExistingLayerOperator, Operator):
+    """Keep the text layer's pixels and paint on them: the text is not editable any more"""
+
+    bl_idname = "bie.image_layer_rasterize"
+    bl_label = "Rasterize Text"
+
+    @classmethod
+    def poll(cls, context):
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        return layer is not None and layer.is_text
+
+    def execute(self, context):
+        _space, document = _context_document(context)
+        active_layer(document).is_text = False
         return {"FINISHED"}
 
 
@@ -1198,13 +1536,53 @@ class BIE_UL_image_layers(UIList):
 
     bl_idname = "BIE_UL_image_layers"
 
+    def filter_items(self, context, data, propname):
+        items = getattr(data, propname)
+        closed = {item.uid for item in items if is_group(item) and item.collapsed and item.uid}
+        flags = []
+        name_filter = self.filter_name.lower()
+        for item in items:
+            shown = not (not is_group(item) and item.parent and item.parent in closed)
+            if shown and name_filter:
+                shown = name_filter in item.name.lower()
+                if self.use_filter_invert:
+                    shown = not shown
+            flags.append(self.bitflag_filter_item if shown else 0)
+        return flags, []
+
+    def _draw_group(self, layout, document, item, index):
+        row = layout.row(align=True)
+        left = row.row(align=True)
+        left.operator(BIE_OT_ImageLayerDrag.bl_idname, text="", icon="GRIP_V", emboss=False).index = index
+        left.operator(
+            BIE_OT_ImageLayerGroupToggle.bl_idname, text="", emboss=False,
+            icon="RIGHTARROW" if item.collapsed else "DOWNARROW_HLT",
+        ).index = index
+        left.label(text="", icon="FILE_FOLDER")
+        name = row.row(align=True)
+        name.active = bool(item.visible)
+        name.prop(item, "name", text="", emboss=False)
+        right = row.row(align=True)
+        right.alignment = "RIGHT"
+        badge = render.BLEND_SHORT.get(item.blend_mode)
+        if badge or item.opacity < 1.0:
+            info = right.row(align=True)
+            info.active = bool(item.visible)
+            info.label(text=" ".join(part for part in (badge, f"{round(item.opacity * 100)}%" if item.opacity < 1.0 else "") if part))
+        right.prop(item, "visible", text="", emboss=False, icon="HIDE_OFF" if item.visible else "HIDE_ON")
+
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         document = data
+        if is_group(item):
+            self._draw_group(layout, document, item, index)
+            return
         editing_mask = bool(document.bie_edit_mask) and index == document.bie_layers_index
         row = layout.row(align=True)
 
         left = row.row(align=True)
         left.operator(BIE_OT_ImageLayerDrag.bl_idname, text="", icon="GRIP_V", emboss=False).index = index
+        if item.parent and group_of(document, item) >= 0:
+            left.label(text="", icon="BLANK1")  # a layer of a group
         clip = left.row(align=True)
         clip.enabled = index < len(document.bie_layers) - 1
         clip.operator(
@@ -1215,6 +1593,8 @@ class BIE_UL_image_layers(UIList):
         image = item.image
         thumb = left.row(align=True)
         thumb.active = bool(item.visible)
+        if item.is_text and image is not None:
+            thumb.operator(BIE_OT_ImageLayerEdit.bl_idname, text="", icon="FONT_DATA", emboss=False).index = index
         if image is not None:
             op = thumb.operator(
                 BIE_OT_ImageLayerEdit.bl_idname, text="", icon_value=layout.icon(image),
@@ -1310,6 +1690,8 @@ class BIE_PT_image_layers(Panel):
         column.operator(BIE_OT_ImageLayerAdd.bl_idname, text="", icon="ADD")
         column.operator(BIE_OT_ImageLayerRemove.bl_idname, text="", icon="REMOVE")
         column.separator()
+        column.operator(BIE_OT_ImageLayerGroupAdd.bl_idname, text="", icon="NEWFOLDER")
+        column.operator(BIE_OT_ImageLayerTextAdd.bl_idname, text="", icon="FONT_DATA")
         column.operator(BIE_OT_ImageLayerDuplicate.bl_idname, text="", icon="DUPLICATE")
         column.operator(BIE_OT_ImageLayerMergeDown.bl_idname, text="", icon="TRIA_DOWN_BAR")
         column.separator()
@@ -1318,6 +1700,13 @@ class BIE_PT_image_layers(Panel):
 
         if layer is None:
             return
+        if is_group(layer) or group_of(document, layer) >= 0:
+            layout.operator(BIE_OT_ImageLayerUngroup.bl_idname, icon="FILE_PARENT")
+        if is_group(layer):
+            layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="IMAGE_DATA")
+            return
+        if layer.is_text:
+            self.draw_text(layout, layer)
         if not _usable(layer, document):
             layout.label(text="This layer is not the size of the image", icon="ERROR")
         row = layout.row(align=True)
@@ -1337,6 +1726,27 @@ class BIE_PT_image_layers(Panel):
             row.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Apply", icon="CHECKMARK").apply = True
             row.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Delete", icon="TRASH").apply = False
         layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="IMAGE_DATA")
+
+    @staticmethod
+    def draw_text(layout, layer):
+        box = layout.box()
+        row = box.row(align=True)
+        row.label(text="Text", icon="FONT_DATA")
+        row.operator(BIE_OT_ImageLayerRasterize.bl_idname, text="", icon="BRUSH_DATA")
+        box.prop(layer, "text", text="")
+        row = box.row(align=True)
+        row.prop(layer, "text_size")
+        row.prop(layer, "text_color", text="")
+        box.prop(layer, "text_font", text="", icon="FILE_FONT")
+        row = box.row(align=True)
+        row.prop(layer, "text_x", slider=True)
+        row.prop(layer, "text_y", slider=True)
+        row = box.row(align=True)
+        row.prop(layer, "text_align", expand=True)
+        box.prop(layer, "line_spacing")
+        hint = box.row()
+        hint.scale_y = 0.7
+        hint.label(text="Rasterize to paint on the text", icon="INFO")
 
 
 class BIE_PT_image_layer_tools(Panel):
@@ -1368,6 +1778,11 @@ classes = (
     BIE_OT_ImageLayerMergeDown,
     BIE_OT_ImageLayerMaskAdd,
     BIE_OT_ImageLayerMaskRemove,
+    BIE_OT_ImageLayerGroupAdd,
+    BIE_OT_ImageLayerUngroup,
+    BIE_OT_ImageLayerGroupToggle,
+    BIE_OT_ImageLayerTextAdd,
+    BIE_OT_ImageLayerRasterize,
     BIE_OT_ImageLayersFlatten,
     BIE_OT_ImageLayersShowComposite,
     BIE_OT_ImageLayersPaint,
