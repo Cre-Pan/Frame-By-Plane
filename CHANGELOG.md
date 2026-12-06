@@ -27,6 +27,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 ### Better Image Editor (new add-on)
 
 - **Better Image Editor** (`better_image_editor/` in this repository) brings to the Image Editor's Paint mode: the Tool Settings bar and toolbar shown once when an editor starts painting, an **Erase** tool right below Paint, **Randomize** in the Stroke popover, **shape tools** (Line, Arrow, Arc, Rectangle, Ellipse, Polygon, Star) and **Quick Shape**, and **pixel selection** (Box, Ellipse, Lasso) with copy, cut, paste (also from the system clipboard), duplicate, move with a gizmo and delete. These were developed for Frame By Plane and are released only here. The Erase tool needs Blender 5.3 (in 5.2 activating an eraser brush jumps back to the Paint tool); everything else works in 5.2 too.
+- **Layers** for the Image Editor: a Layers tab in the sidebar (opened once when an editor starts painting) with a layer list, thumbnails, visibility and opacity, add, delete, duplicate, merge down, reorder and flatten. The editor paints the active layer and draws the whole stack while painting; the image always holds the composite of the visible layers, written when a stroke or a pixel tool ends, on Undo/Redo and before saving. Layer images are packed into the .blend.
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 
