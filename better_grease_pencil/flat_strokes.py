@@ -1362,6 +1362,48 @@ def draw_header_toggle(self, context):
     self.layout.prop(obj.bgp_gp_flat, "enabled", text="", icon=ICON)
 
 
+# The icon goes right after the active tool's settings (in Draw Mode after Advanced, Stroke and
+# Cursor), not with Header.append: appended items come after the spacer, at the far right edge.
+_PATCH_ATTR = "_bgp_flat_original_draw_tool_settings"
+
+
+def _tool_settings_with_toggle(self, context, *args, **kwargs):
+    original = getattr(type(self), _PATCH_ATTR, None) or getattr(bpy.types.VIEW3D_HT_tool_header, _PATCH_ATTR)
+    result = original(self, context, *args, **kwargs)
+    try:
+        draw_header_toggle(self, context)
+    except DATA_ERRORS:
+        pass
+    return result
+
+
+def _patch_tool_header():
+    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
+    if header is None or not hasattr(header, "draw_tool_settings"):
+        return
+    current = header.draw_tool_settings
+    if getattr(current, "__name__", "") == _tool_settings_with_toggle.__name__:
+        # an earlier generation of this add-on: keep its original, swap in the new wrapper
+        header.draw_tool_settings = _tool_settings_with_toggle
+        return
+    setattr(header, _PATCH_ATTR, current)
+    header.draw_tool_settings = _tool_settings_with_toggle
+
+
+def _unpatch_tool_header():
+    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
+    if header is None:
+        return
+    original = getattr(header, _PATCH_ATTR, None)
+    if original is not None and getattr(header.draw_tool_settings, "__name__", "") == _tool_settings_with_toggle.__name__:
+        header.draw_tool_settings = original
+        delattr(header, _PATCH_ATTR)
+    for name in ("draw_header_toggle",):      # earlier versions drew it with Header.prepend/append
+        for func in tuple(getattr(header.draw, "_draw_funcs", ())):
+            if getattr(func, "__name__", "") == name and getattr(func, "__module__", "") == __name__:
+                header.remove(func)
+
+
 CLASSES = (BGP_GPFlatSettings, BGP_OT_GPFlatRebuild, BGP_OT_GPFlatEditMaterial)
 # A background process draws no panel: only the interactive one gets it.
 UI_CLASSES = (BGP_PT_GPFlatModifier,)
@@ -1373,21 +1415,11 @@ def register():
         register_classes(UI_CLASSES)
     bpy.types.Object.bgp_gp_flat = PointerProperty(type=BGP_GPFlatSettings)
     append_handler_once(bpy.app.handlers.depsgraph_update_post, bgp_gp_flat_depsgraph)
-    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
-    if header is not None:
-        # first, not last: in Draw Mode the brush settings fill the tool header and an
-        # appended icon falls off its right edge, so the toggle looked gone
-        header.remove(draw_header_toggle) if draw_header_toggle in getattr(header.draw, "_draw_funcs", ()) else None
-        header.prepend(draw_header_toggle)
+    _patch_tool_header()
 
 
 def unregister():
-    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
-    if header is not None:
-        try:
-            header.remove(draw_header_toggle)
-        except (ValueError, RuntimeError):
-            pass
+    _unpatch_tool_header()
     remove_handlers_by_name(bpy.app.handlers.depsgraph_update_post, bgp_gp_flat_depsgraph.__name__)
     cancel(_sync_timer)
     if hasattr(bpy.types.Object, "bgp_gp_flat"):
