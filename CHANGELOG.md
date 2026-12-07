@@ -50,6 +50,18 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 - Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
+### Interface pass
+
+- **What's New is a native Blender dialog** with the 10.0 highlights and buttons for All Changes, Tutorial and Report a Bug. The custom splash window, its images and the scripts that built them are gone.
+- **The Frame By Plane tab in the 3D View sidebar works again:** it showed only Retouch Layers, because three panels reused the classes of the Tool tab panels. It is now on by default, and the Tool tab copy hides in the 3D View sidebar while the tab is on (Properties > Tool keeps it).
+- **Camera settings live in Blender's own panels:** Aspect Ratio, Swap, the presets and Size are at the top of Output > Format, and Advanced Render is a sub-panel of Output. The separate Camera and Output panels are removed, so nothing is shown twice. Generate Camera still shows the same settings in its dialog.
+- **Each layer setting is shown once in Properties:** Object Data has an **Image Plane** panel with the name, rig shape, Fit, Transform and Effects, and a button to the Material tab; color, opacity, timing and frames are only in Material > Plane Material. With the rig selected (no Material tab) the Image Plane panel shows them too.
+- **Readable layer names:** the list counts only the columns that are switched on, and the default icon set is Essential. Layer Settings uses icon buttons for the color tag, Fit, Transform and Effects when the sidebar is narrow; the list header reads "Drawings" and the Grease Pencil tools are one row.
+- **Preferences use Blender's collapsible sub-panels**, with less vertical spacing. Hints wrap to the panel width on Blender 5.3.
+- Retouch Layers: the original drawing row reads "Original", and a still image shows its file name as the current drawing.
+- Better Grease Pencil: the shape settings (Width, Height, Corners, Roundness) are a popover in the tool header named after the shape, so the header no longer runs off screen; in the sidebar they are labelled rows.
+- Better Image Editor: the empty layer list says how to start, Transform Layer is in the layer menu and the Image menu, and the sidebar keeps only the Filters and Adjustments menus.
+
 ### Asset libraries for effects
 
 - **Plane effects load from a bundled .blend:** the 108 shader and geometry effect groups now ship in `assets/effects_library`, generated from the Python builders by `tools/build_effects_library.py`. Adding an effect appends its group instead of building it; heavy effects open up to 30 times faster (Stained Glass 1.84 s to 0.06 s, Gaussian Blur 1.23 s to 0.04 s). A group is used only when its revision matches the effect; otherwise the builder makes it as before. The folder is also a Blender asset library (Frame by Plane > Plane > Effects, Masks, Deform).

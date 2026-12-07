@@ -4723,7 +4723,6 @@ class FBP_OT_RenderChecked(Operator):
         col.label(text="The render would use the previous setup.")
         layout.separator(factor=0.5)
         row = layout.row(align=True)
-        row.scale_y = 1.2
         for choice, text, icon in (
             ('UPDATE', "Update", 'FILE_REFRESH'),
             ('IGNORE', "Ignore", 'RENDER_STILL'),

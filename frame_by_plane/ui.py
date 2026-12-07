@@ -89,15 +89,25 @@ def _fbp_ui_preferences(context):
 
 
 def _fbp_properties_panel_enabled(context):
-    """Return whether the standard Properties/Tool control panels are enabled."""
+    """Return whether the Tool-tab copy of the control panels is shown here.
+
+    The copy is meant for Properties > Tool. In the 3D View sidebar the same
+    panels would sit above the active tool's settings, so they are left out
+    there while the dedicated Frame By Plane tab is on.
+    """
     prefs = _fbp_ui_preferences(context)
-    return bool(getattr(prefs, 'show_control_panel_properties', True)) if prefs else True
+    if not (bool(getattr(prefs, 'show_control_panel_properties', True)) if prefs else True):
+        return False
+    space = getattr(context, "space_data", None) if context is not None else None
+    if str(getattr(space, "type", "") or "") == 'VIEW_3D':
+        return not _fbp_n_panel_enabled(context)
+    return True
 
 
 def _fbp_n_panel_enabled(context):
     """Return whether the dedicated Frame By Plane N-Panel is enabled."""
     prefs = _fbp_ui_preferences(context)
-    return bool(getattr(prefs, 'show_control_panel_n_panel', False)) if prefs else False
+    return bool(getattr(prefs, 'show_control_panel_n_panel', True)) if prefs else True
 
 
 def _fbp_panel_section_enabled(context, section):
@@ -1291,17 +1301,20 @@ def _fbp_draw_uilist_header_controls(header, context, profile_id, *, native_laye
     controls = header.row(align=True)
     controls.alignment = "RIGHT"
     filter_cell = controls.row(align=True)
-    fbp_set_ui_units_x(filter_cell, 5.75)
+    compact = is_compact(context)
+    if not compact:
+        fbp_set_ui_units_x(filter_cell, 5.75)
+    filter_text = "" if compact else "Filter"
     if native_layer_filter:
         filter_cell.popover(
             panel="FBP_PT_layer_filters_popover",
-            text="Filter",
+            text=filter_text,
             icon="FILTER",
         )
     else:
         filter_op = filter_cell.operator(
             "fbp.uilist_filter_popup",
-            text="Filter",
+            text=filter_text,
             icon="FILTER",
         )
         filter_op.profile = profile_id
@@ -2944,25 +2957,6 @@ def _fbp_name_plus(layout):
     row.label(text="+")
 
 
-class FBP_PT_OutputAnchor(Panel):
-    """Invisible top-of-context anchor for Frame By Plane Output panels."""
-
-    bl_label = ""
-    bl_idname = "FBP_PT_output_anchor"
-    bl_space_type = 'PROPERTIES'
-    bl_region_type = 'WINDOW'
-    bl_context = 'output'
-    bl_options = {'HIDE_HEADER'}
-    bl_order = 0
-
-    @classmethod
-    def poll(cls, context):
-        return getattr(context, "scene", None) is not None
-
-    def draw(self, _context):
-        pass
-
-
 class FBP_PT_OutputRender(Panel):
     bl_label = "Advanced Render"
     bl_description = (
@@ -2973,9 +2967,9 @@ class FBP_PT_OutputRender(Panel):
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
     bl_context = 'output'
-    bl_parent_id = 'FBP_PT_output_anchor'
+    # Inside Blender's own Output panel, next to the path it writes.
+    bl_parent_id = 'RENDER_PT_output'
     bl_options = {"DEFAULT_CLOSED"}
-    bl_order = 0
 
     def draw_header(self, context):
         self.layout.prop(context.scene, "fbp_render_advanced", text="")
@@ -2993,7 +2987,6 @@ class FBP_PT_OutputRender(Panel):
             icon=ui_icon("settings.project_folder"),
         )
         row = project.row(align=False)
-        row.scale_y = 1.05
         row.prop(sc, "fbp_project_path", text="")
         if not str(getattr(sc, "fbp_project_path", "") or "").strip():
             from .render_output import fbp_blender_project
@@ -3226,7 +3219,6 @@ class FBP_PT_ProjectDoctor(Panel):
             )
             layout.separator(factor=0.5)
             row = layout.row(align=True)
-            row.scale_y = 1.4
             scan = row.operator("fbp.project_health_check", text="Scan Project", icon="VIEWZOOM")
             scan.repair = False
             return
@@ -3260,7 +3252,6 @@ class FBP_PT_ProjectDoctor(Panel):
             when.label(text=scan_time, icon="TIME")
 
         actions = summary.row(align=True)
-        actions.scale_y = 1.15
         scan = actions.operator("fbp.project_health_check", text="Scan Again", icon="FILE_REFRESH")
         scan.repair = False
         repair_row = actions.row(align=True)
@@ -3333,7 +3324,6 @@ class FBP_PT_ProjectDoctor(Panel):
         if fix_action or navigation_action:
             detail.separator(factor=0.3)
             buttons = detail.row(align=True)
-            buttons.scale_y = 1.15
             if fix_action:
                 fix = buttons.operator(
                     "fbp.fix_project_health_issue",
@@ -3522,7 +3512,6 @@ class FBP_MT_CompositorEffectListActions(Menu):
 def _fbp_draw_compositor_setup_row(layout, scene):
     """On/off, Refresh and Live Update for the managed compositor setup."""
     row = layout.row(align=True)
-    row.scale_y = 1.1
     row.operator(
         "fbp.compositor_toggle", text="Compositor", icon='NODE_COMPOSITING',
         depress=bool(getattr(scene, "fbp_experimental_compositor", False)),
@@ -3577,7 +3566,6 @@ class FBP_PT_OutputCompositor(Panel):
                 icon='NODE_COMPOSITING',
             )
             enable = content.row(align=False)
-            enable.scale_y = 1.1
             enable.operator(
                 "fbp.compositor_toggle", text="Enable Compositor Tools", icon='NODE_COMPOSITING',
             )
@@ -3586,7 +3574,6 @@ class FBP_PT_OutputCompositor(Panel):
         _fbp_draw_compositor_setup_row(content, sc)
         section_header(content, "Render", icon='IMAGE_ALPHA')
         render_opt_in = content.row(align=False)
-        render_opt_in.scale_y = 1.1
         render_opt_in.prop(
             sc,
             "fbp_compositor_render_enabled",
@@ -3879,7 +3866,6 @@ class FBP_PT_CompositorNodeSidebar(Panel):
                 icon='NODE_COMPOSITING',
             )
             enable = layout.row(align=False)
-            enable.scale_y = 1.1
             enable.operator(
                 "fbp.compositor_toggle", text="Enable Compositor Tools", icon='NODE_COMPOSITING',
             )
@@ -3929,63 +3915,6 @@ class FBP_PT_CompositorNodeSidebar(Panel):
         )
         add_effect.action = 'ADD'
         actions.operator("fbp.compositor_repair_rebuild", text="Sync", icon='FILE_REFRESH')
-
-class FBP_PT_CameraSettings(Panel):
-    bl_label = "Frame By Plane Camera"
-    bl_description = "Camera settings used by Frame By Plane generation and camera fitting"
-    bl_idname = "FBP_PT_camera_settings"
-    bl_space_type = 'PROPERTIES'
-    bl_region_type = 'WINDOW'
-    bl_context = 'data'
-    bl_parent_id = 'DATA_PT_context_camera'
-    bl_order = 0
-
-    @classmethod
-    def poll(cls, context):
-        obj = getattr(context, "object", None)
-        return bool(obj and getattr(obj, "type", None) == 'CAMERA')
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon=ui_icon("settings.camera_tab"))
-
-    def draw(self, context):
-        layout = configure_layout(self.layout)
-        sc = context.scene
-        camera_data = getattr(getattr(context, "object", None), "data", None)
-        if camera_data is None:
-            return
-
-        camera = layout.box()
-        configure_layout(camera)
-        section_header(camera, "Lens and Framing", icon=ui_icon("settings.camera_tab"))
-        row = adaptive_row(camera, context)
-        row.prop(camera_data, "type", text="Projection", icon=ui_icon("settings.projection"))
-        if camera_data.type == 'ORTHO':
-            row.prop(camera_data, "ortho_scale", text="Scale", icon='VIEW_CAMERA_UNSELECTED')
-        else:
-            row.prop(camera_data, "lens", text="Lens", icon='CAMERA_DATA')
-
-        output = layout.box()
-        section_header(output, "Output Format", icon=ui_icon("settings.camera_frame"))
-        from .camera_output import draw_camera_output
-        draw_camera_output(output, sc, context)
-
-        section_gap(layout)
-        setup = layout.box()
-        configure_layout(setup)
-        section_header(setup, "Clipping and Generation", icon="TOOL_SETTINGS")
-        row = adaptive_row(setup, context)
-        row.prop(camera_data, "clip_start", text="Clip Start")
-        row.prop(camera_data, "clip_end", text="Clip End")
-
-        row = adaptive_row(setup, context)
-        row.prop(sc, "fbp_gen_camera", text="Create Camera", toggle=True, icon='CAMERA_DATA')
-        row.prop(sc, "fbp_cam_pivot", text="Cursor Pivot", toggle=True, icon='PIVOT_CURSOR')
-        row = setup.row(align=True)
-        row.prop(sc, "fbp_auto_scale", text="Fit Layers to Camera", toggle=True, icon='FULLSCREEN_ENTER')
-        row.prop(sc, "fbp_fit_mode", text="")
-        setup.prop(sc, "fbp_camera_fit_source_aspect", text="Use Source Aspect on Import", icon='IMAGE_DATA')
-
 
 def fbp_scene_has_cached_rigs(context):
     """Use the bounded scene index instead of rebuilding UI object lists."""
@@ -4440,7 +4369,7 @@ class FBP_PT_GreasePencilStack(Panel):
         gp_icon = ui_label_icon_kwargs("menu.gp_layer")
         header = section_header(
             box,
-            "Grease Pencil Layers",
+            "Drawings",
             icon=gp_icon.get("icon", "GREASEPENCIL"),
             icon_value=gp_icon.get("icon_value", 0),
             count=gp_count,
@@ -4449,15 +4378,12 @@ class FBP_PT_GreasePencilStack(Panel):
         draw_gp_layer_tree_uilist(box, context, min_rows=FBP_UI_LIST_MIN_ROWS)
         _fbp_draw_layer_side_toolbar(row, context, mode='GP')
 
-        # Keep advanced GP operations in the same compact three-button pattern
-        # used by the other Frame By Plane tool strips.
-        tools = layout.box()
-        configure_layout(tools)
-        section_header(tools, "Grease Pencil Tools", icon="TOOL_SETTINGS")
-        tool_row = adaptive_row(tools, context)
+        # One aligned button group under the list, as Blender does for list
+        # operations, instead of a titled box of full-width buttons.
+        tool_row = layout.row(align=True)
         tool_row.operator('fbp.collapse_gp_canvases_to_one', text='Collapse', icon=ui_icon('menu.gp_layer'))
         tool_row.operator('fbp.split_gp_canvas_layers', text='Split', icon=ui_icon('sequence.split'))
-        tool_row.operator('fbp.use_grease_pencil_as_mask', text='Use as Mask', icon='CLIPUV_HLT')
+        tool_row.operator('fbp.use_grease_pencil_as_mask', text='Mask', icon='CLIPUV_HLT')
 
 
 def _fbp_native_active_effect(rig):
@@ -5126,18 +5052,19 @@ class FBP_PT_Sequence(Panel):
         box = layout.box()
         configure_layout(box)
 
-        identity = box.row(align=False)
-        split = identity.split(factor=0.58, align=False)
-        left = split.row(align=False)
-        tag = left.row(align=False)
-        fbp_set_ui_units_x(tag, 5.25)
-        tag.prop(rig, "fbp_color_tag", text="")
-        shape = left.row(align=False)
-        fbp_set_ui_units_x(shape, 4.25)
+        # Color tag and rig shape are icon buttons (their names are in the
+        # tooltips), so the layer name keeps the width of the sidebar.
+        compact = is_compact(context)
+        identity = box.row(align=True)
+        identity.prop(rig, "fbp_color_tag", text="", icon_only=True)
         whole_group = _fbp_whole_group_selected(context)
-        shape.operator("fbp.rig_shape_popup", text="Group Rig" if whole_group is not None else "Rig Shape")
-        name = split.row(align=False)
-        name.scale_x = 0.90
+        identity.operator(
+            "fbp.rig_shape_popup",
+            text="Group Rig" if whole_group is not None else "Rig Shape",
+            icon='MESH_PLANE',
+        )
+        identity.separator(factor=0.5)
+        name = identity.row(align=False)
         if len(selected_rigs) == 1:
             name.prop(rig, "fbp_layer_name", text="", icon=ui_icon("sequence.header"))
         else:
@@ -5145,17 +5072,15 @@ class FBP_PT_Sequence(Panel):
 
         _fbp_draw_layer_look_row(box, rig, selected_rigs, mixed_backends)
 
-        row = box.row(align=False)
-        if len(selected_rigs) > 1:
-            fit_row = row.row(align=True)
-            fit_row.operator("fbp.multi_fit_camera", text="Fit", icon=ui_icon("sequence.fit"))
-            fit_row.operator_menu_enum("fbp.multi_fit_camera", "mode", text="", icon='DOWNARROW_HLT')
-        else:
-            fit_row = row.row(align=True)
-            fit_row.operator("fbp.fit_camera", icon=ui_icon("sequence.fit"), text="Fit")
-            fit_row.operator_menu_enum("fbp.fit_camera", "mode", text="", icon='DOWNARROW_HLT')
-        row.operator("fbp.popup_transform", text="Transform", icon=ui_icon("sequence.transform"))
-        row.operator("fbp.open_effects_masks", text="Effects & Masks", icon='SHADERFX')
+        # One aligned group; in a narrow sidebar the buttons keep their icons
+        # and drop the text instead of showing "Trans..." and "Effect...".
+        row = box.row(align=True)
+        fit_operator = "fbp.multi_fit_camera" if len(selected_rigs) > 1 else "fbp.fit_camera"
+        row.operator(fit_operator, text="Fit", icon=ui_icon("sequence.fit"))
+        row.operator_menu_enum(fit_operator, "mode", text="", icon='DOWNARROW_HLT')
+        row.separator(factor=0.5)
+        row.operator("fbp.popup_transform", text="" if compact else "Transform", icon=ui_icon("sequence.transform"))
+        row.operator("fbp.open_effects_masks", text="" if compact else "Effects & Masks", icon='SHADERFX')
         if mixed_backends:
             summary = layout.box()
             configure_layout(summary)
@@ -5179,12 +5104,13 @@ class FBP_PT_Sequence(Panel):
         _fbp_draw_color_plane_appearance(layout, context, rig)
 
 
-class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
-    """Layers panel shown in the standard 3D View Tool tab.
+class FBP_PT_ToolLayerStack(Panel):
+    """Layers panel shown in Properties > Tool (the Tool category).
 
-    The Preferences label calls this location "Properties" to match the
-    established Frame By Plane wording, while Blender exposes it as the Tool
-    category of the 3D View sidebar.
+    It shares the drawing code of FBP_PT_LayerStack but does not subclass it:
+    registering a subclass of a registered Panel makes Blender lose the Python
+    class of the parent ("unable to get Python class for RNA struct"), and the
+    dedicated Frame By Plane tab then stays empty.
     """
 
     bl_label = "Layers"
@@ -5193,6 +5119,9 @@ class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 0
+    bl_space_type = FBP_PT_LayerStack.bl_space_type
+    bl_region_type = FBP_PT_LayerStack.bl_region_type
+    draw_header = FBP_PT_LayerStack.draw_header
 
     @classmethod
     def poll(cls, context):
@@ -5204,7 +5133,7 @@ class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
     def draw(self, context):
         _fbp_draw_tool_layer_stack_or_create(self, context)
 
-class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
+class FBP_PT_ToolGreasePencilStack(Panel):
     """Grease Pencil panel shown in the standard 3D View Tool tab."""
 
     bl_label = "Grease Pencil"
@@ -5213,6 +5142,9 @@ class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 1
+    bl_space_type = FBP_PT_GreasePencilStack.bl_space_type
+    bl_region_type = FBP_PT_GreasePencilStack.bl_region_type
+    draw_header = FBP_PT_GreasePencilStack.draw_header
 
     @classmethod
     def poll(cls, context):
@@ -5227,7 +5159,7 @@ class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
 
 
 
-class FBP_PT_ToolSequence(FBP_PT_Sequence):
+class FBP_PT_ToolSequence(Panel):
     """Selected-layer settings shown in the standard 3D View Tool tab."""
 
     bl_label = "Layer Settings"
@@ -5236,6 +5168,9 @@ class FBP_PT_ToolSequence(FBP_PT_Sequence):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 2
+    bl_space_type = FBP_PT_Sequence.bl_space_type
+    bl_region_type = FBP_PT_Sequence.bl_region_type
+    draw_header = FBP_PT_Sequence.draw_header
 
     @classmethod
     def poll(cls, context):
@@ -5249,11 +5184,43 @@ class FBP_PT_ToolSequence(FBP_PT_Sequence):
         _fbp_draw_tool_sequence_or_hint(self, context)
 
 
+def _fbp_draw_plane_data(layout, context, rig):
+    """Object Data copy of the layer itself: name, rig shape, fit and transform.
+
+    Look, timing, frames and Color Plane appearance are material settings and
+    live only in Properties > Material (Plane Material), so the two tabs show
+    each setting once.
+    """
+    layout = configure_layout(layout)
+    box = configure_layout(layout.box())
+    identity = box.row(align=True)
+    identity.prop(rig, "fbp_color_tag", text="", icon_only=True)
+    identity.operator("fbp.rig_shape_popup", text="Rig Shape", icon='MESH_PLANE')
+    identity.separator(factor=0.5)
+    identity.row(align=False).prop(rig, "fbp_layer_name", text="", icon=ui_icon("sequence.header"))
+
+    row = box.row(align=True)
+    row.operator("fbp.fit_camera", text="Fit", icon=ui_icon("sequence.fit"))
+    row.operator_menu_enum("fbp.fit_camera", "mode", text="", icon='DOWNARROW_HLT')
+    row.separator(factor=0.5)
+    row.operator("fbp.popup_transform", text="Transform", icon=ui_icon("sequence.transform"))
+    row.operator("fbp.open_effects_masks", text="Effects", icon='SHADERFX')
+
+    active = getattr(context, "object", None)
+    space = getattr(context, "space_data", None)
+    if getattr(active, "type", "") != 'MESH':
+        # The rig is active: it has no Material tab, so its material settings
+        # are drawn here instead (still shown once per tab).
+        _fbp_draw_plane_material(layout, context, rig)
+    elif getattr(space, "type", "") == 'PROPERTIES':
+        layout.prop_enum(space, "context", 'MATERIAL', text="Color, Timing and Frames")
+
+
 class FBP_PT_ImagePlaneData(Panel):
     """Selected Frame By Plane layer in Blender's Object Data Properties."""
 
-    bl_label = "Frame By Plane Image"
-    bl_description = "Edit the selected Frame By Plane image plane like native image data"
+    bl_label = "Image Plane"
+    bl_description = "Name, rig shape, camera fit and transform of the selected Frame By Plane layer"
     bl_idname = "FBP_PT_image_plane_data"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
@@ -5271,17 +5238,18 @@ class FBP_PT_ImagePlaneData(Panel):
         )
 
     def draw(self, context):
-        # Reuse the canonical Layer Settings implementation so the Properties
-        # and 3D View versions cannot drift apart.
-        FBP_PT_Sequence.draw(self, context)
+        rig = _fbp_image_properties_rig(context)
+        if rig is None:
+            return
+        _fbp_draw_plane_data(self.layout, context, rig)
 
 
 def _fbp_draw_plane_material(layout, context, rig):
     """Material-tab copy of the plane's look, frames and Color Plane appearance.
 
     Every block is the same function Layer Settings draws in the sidebar, so the
-    two places cannot drift apart. Identity, camera fit and transform stay in
-    Layer Settings because they are not material settings.
+    two places cannot drift apart. Identity, camera fit and transform are in
+    Object Data (Image Plane) because they are not material settings.
     """
     layout = configure_layout(layout)
     look = layout.box()
@@ -6579,7 +6547,6 @@ ui_classes = (
     FBP_UL_PendingTreeList,
     FBP_UL_CompositorLayers,
     FBP_UL_CompositorEffects,
-    FBP_PT_OutputAnchor,
     FBP_PT_OutputRender,
     FBP_PT_ProjectDoctor,
     FBP_PT_PerformanceDashboard,
@@ -6589,7 +6556,6 @@ ui_classes = (
     FBP_MT_CompositorEffectListActions,
     FBP_PT_OutputCompositor,
     FBP_PT_CompositorNodeSidebar,
-    FBP_PT_CameraSettings,
     FBP_PT_FrameByPlaneSidebarAnchor,
     FBP_PT_ToolSidebarAnchor,
     FBP_PT_LayerStack,
@@ -6630,8 +6596,7 @@ def _all_properties_order_classes():
             continue
 
     ordered = [
-        FBP_PT_OutputAnchor,
-        FBP_PT_OutputRender,
+            FBP_PT_OutputRender,
             FBP_PT_ProjectDoctor,
         FBP_PT_PerformanceDashboard,
         FBP_PT_OutputCompositor,
@@ -6639,7 +6604,6 @@ def _all_properties_order_classes():
     layer_status = external.get('FBP_PT_CompositorLayerNodePrototype')
     if layer_status is not None:
         ordered.append(layer_status)
-    ordered.append(FBP_PT_CameraSettings)
     projector = external.get('FBP_PT_ProjectorLight')
     if projector is not None:
         ordered.append(projector)

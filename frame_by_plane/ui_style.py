@@ -25,6 +25,19 @@ def configure_layout(layout, *, property_split=False, decorate=False):
     return layout
 
 
+def _has_native_multiline():
+    """True on Blender builds whose ``UILayout`` has ``label_multiline`` (5.3+).
+
+    Checked on the type, not on the layout: a recording layout (native effect
+    controls) accepts any call and would replay one Blender 5.2 lacks.
+    """
+    try:
+        import bpy
+    except ImportError:
+        return True
+    return "label_multiline" in bpy.types.UILayout.bl_rna.functions
+
+
 def label_multiline(layout, text, *, icon=None, width=58):
     """Draw ``text`` wrapped to the region width.
 
@@ -35,7 +48,7 @@ def label_multiline(layout, text, *, icon=None, width=58):
     text = " ".join(str(text or "").split())
     if not text:
         return
-    native = getattr(layout, "label_multiline", None)
+    native = getattr(layout, "label_multiline", None) if _has_native_multiline() else None
     if native is not None:
         if icon:
             native(text=text, icon=icon)
@@ -97,8 +110,22 @@ def hint_row(layout, text, *, icon="INFO", alert=False, disabled=True):
     row.alert = bool(alert)
     if disabled and not alert:
         row.enabled = False
-    row.label(text=str(text or ""), icon=str(icon or "BLANK1"))
+    # Wrapped, not cut: in a narrow sidebar a one-line hint used to end in
+    # "...". Blender 5.3 wraps to the region; 5.2 splits by an estimate of it.
+    label_multiline(row, str(text or ""), icon=str(icon or "BLANK1"), width=_region_characters())
     return row
+
+
+def _region_characters():
+    """About how many label characters fit across the current region."""
+    try:
+        import bpy
+
+        region = bpy.context.region
+        scale = float(bpy.context.preferences.system.ui_scale or 1.0)
+        return max(20, int(float(region.width) / (7.0 * scale)) - 6)
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        return 58
 
 
 def empty_state(layout, title, detail="", *, icon="INFO", boxed=True):
