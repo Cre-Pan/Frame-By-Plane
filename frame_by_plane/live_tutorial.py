@@ -1473,10 +1473,7 @@ def _image_shader():
             _IMAGE_SHADER = gpu.shader.from_builtin("IMAGE_COLOR")
             _IMAGE_SHADER_SUPPORTS_TINT = True
         except (AttributeError, RuntimeError, SystemError, TypeError, ValueError):
-            try:
-                _IMAGE_SHADER = gpu.shader.from_builtin("IMAGE")
-            except ValueError:
-                _IMAGE_SHADER = gpu.shader.from_builtin("2D_IMAGE")
+            _IMAGE_SHADER = gpu.shader.from_builtin("IMAGE")
             _IMAGE_SHADER_SUPPORTS_TINT = False
     return _IMAGE_SHADER
 
@@ -1764,10 +1761,7 @@ def _draw_custom_icon(
 
 
 def _set_font_size(size: int) -> None:
-    try:
-        blf.size(0, max(8, int(size)))
-    except TypeError:
-        blf.size(0, max(8, int(size)), 72)
+    blf.size(0, max(8, int(size)))
 
 
 def _text_dimensions(text: str, size: int) -> tuple[float, float]:
