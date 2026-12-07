@@ -82,8 +82,66 @@ def test_flat_strokes_influence():
     return "layer group, invert and material influence; rebuild only on change"
 
 
+def test_flat_strokes_monkey():
+    """The node group of an object stays small, fills follow Fill ID, Emission reaches the materials."""
+    flat = importlib.import_module(f"{PACKAGE}.flat_strokes")
+    bpy.ops.object.grease_pencil_add(type='MONKEY')
+    obj = bpy.context.object
+    try:
+        obj.bgp_gp_flat.enabled = True
+        mod = flat.modifier(obj)
+        nodes = len(mod.node_group.nodes)
+        assert nodes < 12 * len(obj.material_slots), nodes
+        assert all(group.name in bpy.data.node_groups for group in flat.shared_groups().values())
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
+        mesh = geometry.mesh
+        names = {getattr(m, "name", "") for m in mesh.materials}
+        assert "Flat Strokes Fill Skin" in names, names
+        # only the two Black strokes with a Fill ID (the pupils) are filled, not the open outlines
+        index = {getattr(m, "name", ""): i for i, m in enumerate(mesh.materials)}
+        fill_black = sum(1 for p in mesh.polygons if p.material_index == index["Flat Strokes Fill Black"])
+        assert 0 < fill_black <= 2, fill_black
+        emit = mesh.attributes["bgp_flat_emit"]
+        assert all(v.value == 1.0 for v in emit.data)
+        inputs = mod.node_group.interface.items_tree
+        ident = next(i.identifier for i in inputs if getattr(i, "name", "") == flat.SOCKET_EMISSION)
+        getattr(mod.properties.inputs, ident).value = False
+        obj.update_tag()     # Blender 5.2 does not tag the object for a Python write to a modifier input
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        geometry = bpy.types.GeometrySet.from_evaluated_object(obj.evaluated_get(depsgraph))
+        mesh = geometry.mesh
+        assert all(v.value == 0.0 for v in mesh.attributes["bgp_flat_emit"].data)
+        # a node added in the Shader Editor survives a colour change of the Grease Pencil material
+        flat_black = bpy.data.materials["Flat Strokes Black"]
+        flat_black.node_tree.nodes.new("ShaderNodeGamma").name = "User Edit"
+        obj.material_slots["Black"].material.grease_pencil.color = (0.2, 0.4, 0.6, 1.0)
+        flat.build_tree(obj)
+        assert "User Edit" in flat_black.node_tree.nodes
+        color = tuple(flat_black.node_tree.nodes["GP Color"].outputs[0].default_value)[:3]
+        assert all(abs(a - b) < 1e-4 for a, b in zip(color, (0.2, 0.4, 0.6))), color
+        # renaming the Grease Pencil material keeps the edited flat material
+        obj.material_slots["Black"].material.name = "Ink"
+        flat.build_tree(obj)
+        assert flat_black.name == "Flat Strokes Ink" and "User Edit" in flat_black.node_tree.nodes
+        # a renamed modifier is still the Flat Strokes one: no second modifier when toggled
+        mod.name = "My Flat"
+        obj.bgp_gp_flat.enabled = False
+        obj.bgp_gp_flat.enabled = True
+        assert obj.bgp_gp_flat.enabled and sum(m.type == 'NODES' for m in obj.modifiers) == 1
+        # overlapping see-through strokes need more than the 8 Cycles transparent bounces
+        assert bpy.context.scene.cycles.transparent_max_bounces >= 64
+    finally:
+        flat.remove(obj)
+        data = obj.data
+        bpy.data.objects.remove(obj)
+        bpy.data.grease_pencils.remove(data)
+    return f"{nodes} nodes in the object's group, Fill ID, Emission, material edits kept"
+
+
 try:
     print("flat strokes:", test_flat_strokes_influence(), flush=True)
+    print("flat strokes monkey:", test_flat_strokes_monkey(), flush=True)
     print("FBPTEST flat strokes: PASS", flush=True)
 except Exception:
     traceback.print_exc()
