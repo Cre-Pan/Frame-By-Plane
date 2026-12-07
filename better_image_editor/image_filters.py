@@ -99,11 +99,15 @@ PREVIEW_INTERVAL = 0.12
 
 
 def _signature(operator):
+    # Only the filter's own settings: the Operator's ``bl_*`` attributes are
+    # RNA properties too, and reading ``bl_cursor_pending`` logs a warning on
+    # every preview tick.
+    settings = operator.properties
     values = []
-    for prop in operator.bl_rna.properties:
+    for prop in settings.bl_rna.properties:
         if prop.identifier == "rna_type":
             continue
-        value = getattr(operator, prop.identifier)
+        value = getattr(settings, prop.identifier)
         try:
             value = tuple(value)
         except TypeError:
