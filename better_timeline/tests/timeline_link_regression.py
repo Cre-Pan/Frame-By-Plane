@@ -2,7 +2,7 @@
 
 Needs a window (the link works on editor regions), so it does not run in the
 background feature gate. On Linux without a display:
-    xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \
+    xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --enable-event-simulate \
         --python-exit-code 1 --python better_timeline/tests/timeline_link_regression.py
 
 Checks, on the factory Layout screen split into a Timeline and a Graph Editor:
@@ -11,6 +11,11 @@ Checks, on the factory Layout screen split into a Timeline and a Graph Editor:
 * the two editors line up although their channel lists differ;
 * hiding the Graph Editor channel list makes it lead and the Timeline follows;
 * zooming/panning either editor makes it lead; opening a sidebar moves nothing;
+* a Timeline zoomed in to nothing (no ruler left) is widened again, and an
+  editor zoomed in deeper than two frames leaves the others at two frames;
+* an editor dragged down to its header is left alone while the others zoom
+  and pan, and lines up again when opened; a view already thrown out to
+  billions of frames is reset;
 * with the toggle off nothing follows; turning it back on realigns;
 * a Timeline showing a scene used as a clip in the Sequencer lines up under
   that clip, follows it when the clip moves, and leads or follows on pan/zoom;
@@ -82,7 +87,17 @@ def step_split():
     _check("toggle on by default", bool(getattr(wm, link.LINK_PROPERTY, False)))
     _check("redraw trigger registered", len(link._DRAW_HANDLES) == 4)
     window = wm.windows[0]
-    area = next(area for area in window.screen.areas if area.type == "DOPESHEET_EDITOR")
+    if getattr(bpy.app, "use_event_simulate", False):
+        # Close the splash screen, which would catch the simulated mouse.
+        window.event_simulate(type="MOUSEMOVE", value="NOTHING", x=20, y=20)
+        window.event_simulate(type="ESC", value="PRESS", x=20, y=20)
+        window.event_simulate(type="ESC", value="RELEASE", x=20, y=20)
+    # The factory Timeline is a strip a few pixels tall: use the 3D Viewport
+    # area instead, so both editors have room for their views.
+    next(area for area in window.screen.areas if area.type == "DOPESHEET_EDITOR").type = "OUTLINER"
+    area = next(area for area in window.screen.areas if area.type == "VIEW_3D")
+    area.type = "DOPESHEET_EDITOR"
+    area.spaces.active.mode = "TIMELINE"
     with bpy.context.temp_override(window=window, area=area):
         bpy.ops.screen.area_split(direction="HORIZONTAL", factor=0.5)
     _window, found = _regions()
@@ -124,6 +139,157 @@ def step_timeline_pan():
     _check("aligned after Timeline pan", _aligned())
     bpy.context.window_manager.btl_link_timelines = False
     _op(0, bpy.ops.view2d.pan, deltax=-300, deltay=0)
+
+
+def _span(region):
+    view = region.view2d
+    return view.region_to_view(float(region.width), 0.0)[0] - view.region_to_view(0.0, 0.0)[0]
+
+
+def _zoom_to_span(area_index, span):
+    _window, found = _regions()
+    region = found[area_index][1]
+    scale = bpy.context.preferences.system.ui_scale
+    _op(area_index, bpy.ops.view2d.zoom, deltax=(_span(region) - span) * 0.5 * scale, deltay=0.0, use_cursor_init=False)
+
+
+def step_collapse():
+    # Zoomed in to nothing, a Timeline loses its ruler and a zoom out step
+    # cannot widen it again: the link has to put it back.
+    window, found = _regions()
+    area, region = found[0]
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        for _step in range(200):
+            bpy.ops.view2d.zoom_in()
+    STATE["collapsed_span"] = _span(region)
+
+
+def step_collapsed():
+    _window, found = _regions()
+    _check("Timeline was collapsed", STATE["collapsed_span"] < link._COLLAPSED_SPAN)
+    _check("collapsed Timeline widened again", _span(found[0][1]) > 10.0)
+    _check("aligned after a collapsed Timeline", _aligned())
+    _zoom_to_span(1, 0.25)
+    _window, found = _regions()
+    view = found[1][1].view2d
+    STATE["graph_middle"] = view.region_to_view(found[1][1].width * 0.5, 0.0)[0]
+
+
+def step_graph_deep():
+    _window, found = _regions()
+    timeline = found[0][1]
+    span = _span(timeline)
+    _check("Timeline keeps a couple of frames when the Graph Editor zooms deeper", 1.9 <= span <= 2.1)
+    view = timeline.view2d
+    left = view.region_to_view(0.0, 0.0)[0]
+    _check("Timeline shows the frames the Graph Editor shows", left <= STATE["graph_middle"] <= left + span)
+    _zoom_to_span(1, 90.0)
+
+
+def step_graph_back():
+    _check("aligned again after the Graph Editor zooms out", _aligned())
+
+
+def _move_edge(delta):
+    """Drag the edge between the two editors by ``delta`` pixels (up is +).
+
+    Done with simulated mouse events, the way a person drags it: the area
+    move operator needs the mouse over the edge.
+    """
+    window, found = _regions()
+    upper = max((area for area, _r in found), key=lambda area: area.y)
+    x, y = upper.x + upper.width // 2, upper.y - 1
+    window.event_simulate(type="MOUSEMOVE", value="NOTHING", x=x, y=y)
+    window.event_simulate(type="LEFTMOUSE", value="PRESS", x=x, y=y)
+    for step in range(1, 9):
+        window.event_simulate(type="MOUSEMOVE", value="NOTHING", x=x, y=y + int(delta * step / 8))
+    window.event_simulate(type="LEFTMOUSE", value="RELEASE", x=x, y=y + int(delta))
+
+
+def _upper():
+    _window, found = _regions()
+    return max(found, key=lambda item: item[0].y)
+
+
+def step_header_only():
+    if not getattr(bpy.app, "use_event_simulate", False):
+        print("[SKIP] header-only steps need --enable-event-simulate", flush=True)
+        for step in HEADER_STEPS[1:]:
+            STEPS.remove(step)
+        return
+    # Dragging the Graph Editor up until the Timeline above it shows only its
+    # header leaves a WINDOW region two pixels tall: the link must leave it
+    # alone, or its view is thrown out to billions of frames (a grey plane).
+    area, _region = _upper()
+    STATE["upper_type"] = area.type
+    STATE["upper_height"] = area.height
+    _move_edge(area.height)
+
+
+def step_header_zoom():
+    area, region = _upper()
+    _check("upper editor shows only its header", region.height < link._MIN_REGION_HEIGHT)
+    _window, found = _regions()
+    lower = next(index for index, (a, _r) in enumerate(found) if a != area)
+    _op(lower, bpy.ops.view2d.zoom, deltax=30, deltay=0)
+    _op(lower, bpy.ops.view2d.pan, deltax=150, deltay=0)
+
+
+def step_header_more():
+    _window, found = _regions()
+    area, _region = _upper()
+    lower = next(index for index, (a, _r) in enumerate(found) if a != area)
+    _op(lower, bpy.ops.view2d.zoom, deltax=-60, deltay=0)
+
+
+def step_header_open():
+    area, region = _upper()
+    view = region.view2d
+    left = view.region_to_view(0.0, 0.0)[0]
+    right = view.region_to_view(float(region.width), 0.0)[0]
+    _check("header-only editor keeps a sane view", abs(left) < 1.0e5 and abs(right) < 1.0e5 and right - left > 1.0)
+    _move_edge(-(STATE["upper_height"] - area.height))
+
+
+def step_header_reopened():
+    area, region = _upper()
+    _check("editor opened again", region.height > 100)
+    _check("aligned after opening the editor again", _aligned())
+
+
+def step_broken_view():
+    # A view already thrown out to billions of frames (as 1.0.1 left it,
+    # maybe saved in a file) cannot be zoomed back: the link resets it.
+    bpy.context.window_manager.btl_link_timelines = False
+    area, _region = _upper()
+    _move_edge(area.height)
+
+
+def step_broken_pan():
+    # What 1.0.1 did: align the region while only its header shows.
+    window, _found = _regions()
+    area, region = _upper()
+    for _attempt in range(4):
+        link._apply_range(window, area, region, 40.0, 160.0)
+    _move_edge(-(STATE["upper_height"] - area.height))
+
+
+def step_broken_link():
+    area, region = _upper()
+    view = region.view2d
+    left = view.region_to_view(0.0, 0.0)[0]
+    STATE["was_broken"] = not (abs(left) < link._FAR_FRAME)
+    bpy.context.window_manager.btl_link_timelines = True
+
+
+def step_broken_fixed():
+    area, region = _upper()
+    view = region.view2d
+    left = view.region_to_view(0.0, 0.0)[0]
+    right = view.region_to_view(float(region.width), 0.0)[0]
+    _check("view was thrown out", STATE["was_broken"])
+    _check("broken view brought back", abs(left) < 1.0e5 and right - left > 1.0)
+    _check("aligned after a broken view", _aligned())
 
 
 def step_off():
@@ -372,7 +538,10 @@ def step_unregister():
 
 
 STATE = {}
-STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan,
+HEADER_STEPS = [step_header_only, step_header_zoom, step_header_more, step_header_open, step_header_reopened,
+                step_broken_view, step_broken_pan, step_broken_link, step_broken_fixed]
+STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom,
+         step_collapse, step_collapsed, step_graph_deep, step_graph_back, *HEADER_STEPS, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan,
          step_rows_start, step_rows_more, step_rows_check, step_sequencer_panels,
          step_scene_end, step_scene_start, step_clip_trim, step_playhead_sequencer, step_playhead_timeline,
          step_playhead_back, step_playhead_panels, step_playing, step_scrubbed, step_unregister]
