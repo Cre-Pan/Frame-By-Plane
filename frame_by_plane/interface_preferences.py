@@ -518,7 +518,14 @@ def fbp_uilist_row_layouts(
     profile_id = str(profile_id or "").upper()
     order = tuple(order or fbp_uilist_icon_order(context, profile_id))
     visible = set(fbp_uilist_visible_columns(context, profile_id))
-    ordered_visible = tuple(key for key in order if key in visible or key == "label")
+    # The icon preset (Full, Essential, Minimal) hides columns as well: count
+    # only the cells that are really drawn, or the hidden ones keep their
+    # width and the name is squeezed to a letter.
+    flags = fbp_uilist_icon_flags(context, profile_id)
+    ordered_visible = tuple(
+        key for key in order
+        if key == "label" or (key in visible and bool(flags.get(key, True)))
+    )
     try:
         label_index = ordered_visible.index("label")
     except ValueError:
@@ -876,13 +883,13 @@ def fbp_uilist_icon_flags(context=None, profile_id=None):
 def _fbp_uilist_icon_flags_uncached(context=None, profile_id=None):
     """Return cached visibility flags, optionally scoped to one UIList profile."""
     prefs = fbp_get_addon_preferences(context)
-    preset = str(getattr(prefs, "uilist_icon_preset", "FULL") or "FULL").upper() if prefs else "FULL"
+    preset = str(getattr(prefs, "uilist_icon_preset", "ESSENTIAL") or "ESSENTIAL").upper() if prefs else "ESSENTIAL"
     if preset == "ESSENTIAL":
         base = _UILIST_FLAGS_ESSENTIAL
     elif preset == "MINIMAL":
         base = _UILIST_FLAGS_MINIMAL
     elif preset != "CUSTOM" or prefs is None:
-        base = _UILIST_FLAGS_FULL
+        base = _UILIST_FLAGS_FULL if preset == "FULL" else _UILIST_FLAGS_ESSENTIAL
     else:
         signature = (
             bool(getattr(prefs, "uilist_show_preview", True)),

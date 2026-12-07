@@ -253,8 +253,6 @@ EXACT_TOOLTIPS = {
     "fbp.audit_compositor_layer_node_prototype": "Check the Layers node without rebuilding it.",
     "fbp.repair_composite_safe": "Repair the composite without replacing your own links.",
     "fbp.apply_image_effects": "Bake the image effects into new images, so they show in Solid view too.",
-    "fbp.whats_new_gpu_popup": "Show what's new in this version.",
-    "fbp.test_whats_new_cover": "Check that the What's New images load.",
     "fbp.open_whats_new_page": "Open the release notes on Blender Extensions.",
     "fbp.open_review_page": "Leave a review on Blender Extensions.",
     "fbp.open_support_page": "Report an issue on GitHub. Nothing is sent automatically.",

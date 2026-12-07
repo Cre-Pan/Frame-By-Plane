@@ -271,49 +271,19 @@ def test_feedback_update_popup_contract(_module):
 
     titles = tuple(item[0] for item in feedback.FBP_PUBLIC_RELEASE_ITEMS)
     assert titles == (
-        "Lattice Puppet Rig",
-        "New Transform Box",
-        "Native Modifiers Panel",
-        "New Effects",
-        "Fewer Popups",
+        "Better Add-ons",
+        "Faster Masks",
+        "Undo You Can Trust",
+        "Cleaner Plane Effects",
         "Blender 5.2 LTS and 5.3",
     )
-    assert all("7.1" not in item[1] for item in feedback.FBP_PUBLIC_RELEASE_ITEMS)
-    # Fresh assets must be decoded once; reused assets still refresh on update.
-    from types import SimpleNamespace
-
-    class FakeImages:
-        def __init__(self):
-            self.count = 0
-            self.reloads = 0
-            self.image = SimpleNamespace(reload=self.reload)
-
-        def __len__(self):
-            return self.count
-
-        def reload(self):
-            self.reloads += 1
-
-        def load(self, _path, check_existing):
-            assert check_existing
-            self.count = 1
-            return self.image
-
-    fake_images = FakeImages()
-    original_bpy = feedback.bpy
-    try:
-        feedback.bpy = SimpleNamespace(data=SimpleNamespace(images=fake_images))
-        assert feedback._load_splash_image_from_disk("cover.png") is fake_images.image
-        assert fake_images.reloads == 0
-        assert feedback._load_splash_image_from_disk("cover.png") is fake_images.image
-        assert fake_images.reloads == 1
-    finally:
-        feedback.bpy = original_bpy
+    # The notes are a native dialog: no release artwork that can go stale.
+    assert not hasattr(feedback, "FBP_OT_WhatsNewGpuPopup")
+    assert not (Path(feedback.__file__).parent / "assets" / "splash").exists()
     return {
         "preferences_detected": True,
         "deadline_suspended": True,
         "release_items": len(titles),
-        "fresh_image_decoded_once": True,
     }
 
 
@@ -330,8 +300,17 @@ def test_control_panel_and_camera_contract(module):
     assert ui.FBP_PT_ToolSidebarAnchor in ui.ui_classes
     assert ui.FBP_PT_LayerStack.bl_parent_id == ui.FBP_PT_FrameByPlaneSidebarAnchor.bl_idname
     assert ui.FBP_PT_ToolLayerStack.bl_parent_id == ui.FBP_PT_ToolSidebarAnchor.bl_idname
-    assert ui.FBP_PT_LayerStack in ui.FBP_PT_ToolLayerStack.__mro__[1:]
-    assert ui.FBP_PT_Sequence in ui.FBP_PT_ToolSequence.__mro__[1:]
+    # The Tool copies share the drawing code but must not subclass the
+    # registered panels: Blender then loses the parent's Python class and the
+    # Frame By Plane tab stays empty.
+    for tool_panel, panel in (
+        (ui.FBP_PT_ToolLayerStack, ui.FBP_PT_LayerStack),
+        (ui.FBP_PT_ToolGreasePencilStack, ui.FBP_PT_GreasePencilStack),
+        (ui.FBP_PT_ToolSequence, ui.FBP_PT_Sequence),
+    ):
+        assert panel not in tool_panel.__mro__[1:]
+        assert tool_panel.draw_header is panel.draw_header
+        assert getattr(bpy.types, panel.bl_idname) is panel, panel.bl_idname
 
     class FakePreferences:
         show_control_panel_properties = True
@@ -363,6 +342,16 @@ def test_control_panel_and_camera_contract(module):
         assert ui.FBP_PT_ToolGreasePencilStack.poll(bpy.context)
         assert ui.FBP_PT_ToolSequence.poll(bpy.context)
         assert ui.FBP_PT_ImagePlaneData.poll(bpy.context)
+        # The Tool-tab copy is for Properties > Tool. In the 3D View sidebar it
+        # is left out while the Frame By Plane tab shows the same panels.
+        from types import SimpleNamespace
+        view3d = SimpleNamespace(space_data=SimpleNamespace(type='VIEW_3D'))
+        properties = SimpleNamespace(space_data=SimpleNamespace(type='PROPERTIES'))
+        assert not ui._fbp_properties_panel_enabled(view3d)
+        assert ui._fbp_properties_panel_enabled(properties)
+        FakePreferences.show_control_panel_n_panel = False
+        assert ui._fbp_properties_panel_enabled(view3d)
+        FakePreferences.show_control_panel_n_panel = True
 
         # No plane in the scene and nothing selected: Layer Settings is
         # hidden in both tabs, the Layers panel (creation UI) stays.
@@ -6991,7 +6980,7 @@ def test_interactive_reload_and_splash(module):
     assert scheduled, "What's New prompt was not scheduled after update"
     pending_retry = feedback._try_show_whats_new_prompt()
     assert pending_retry == feedback.FBP_AUTO_PROMPT_PREFERENCES_POLL_SECONDS
-    assert feedback._ACTIVE_GPU_POPUP is None, "Automatic popup interrupted Preferences"
+    assert not feedback._WHATS_NEW_DIALOG_OPEN, "Automatic popup interrupted Preferences"
     assert prefs.whats_new_last_seen_version == PREVIOUS_RELEASE
 
     for window, screen, area in dedicated_preferences:
@@ -7012,7 +7001,7 @@ def test_interactive_reload_and_splash(module):
     # synchronously after the actual Preferences window has closed.
     post_close_retry = feedback._try_show_whats_new_prompt()
     assert post_close_retry is None, post_close_retry
-    assert feedback._ACTIVE_GPU_POPUP is not None, "Popup did not appear after closing Preferences"
+    assert feedback._WHATS_NEW_DIALOG_OPEN, "Popup did not appear after closing Preferences"
     assert not feedback.fbp_schedule_whats_new_prompt(), "Already presented popup was requeued"
     after = len(bpy.context.window_manager.windows)
     feedback.quiesce_feedback_runtime()

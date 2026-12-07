@@ -89,15 +89,25 @@ def _fbp_ui_preferences(context):
 
 
 def _fbp_properties_panel_enabled(context):
-    """Return whether the standard Properties/Tool control panels are enabled."""
+    """Return whether the Tool-tab copy of the control panels is shown here.
+
+    The copy is meant for Properties > Tool. In the 3D View sidebar the same
+    panels would sit above the active tool's settings, so they are left out
+    there while the dedicated Frame By Plane tab is on.
+    """
     prefs = _fbp_ui_preferences(context)
-    return bool(getattr(prefs, 'show_control_panel_properties', True)) if prefs else True
+    if not (bool(getattr(prefs, 'show_control_panel_properties', True)) if prefs else True):
+        return False
+    space = getattr(context, "space_data", None) if context is not None else None
+    if str(getattr(space, "type", "") or "") == 'VIEW_3D':
+        return not _fbp_n_panel_enabled(context)
+    return True
 
 
 def _fbp_n_panel_enabled(context):
     """Return whether the dedicated Frame By Plane N-Panel is enabled."""
     prefs = _fbp_ui_preferences(context)
-    return bool(getattr(prefs, 'show_control_panel_n_panel', False)) if prefs else False
+    return bool(getattr(prefs, 'show_control_panel_n_panel', True)) if prefs else True
 
 
 def _fbp_panel_section_enabled(context, section):
@@ -5179,12 +5189,13 @@ class FBP_PT_Sequence(Panel):
         _fbp_draw_color_plane_appearance(layout, context, rig)
 
 
-class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
-    """Layers panel shown in the standard 3D View Tool tab.
+class FBP_PT_ToolLayerStack(Panel):
+    """Layers panel shown in Properties > Tool (the Tool category).
 
-    The Preferences label calls this location "Properties" to match the
-    established Frame By Plane wording, while Blender exposes it as the Tool
-    category of the 3D View sidebar.
+    It shares the drawing code of FBP_PT_LayerStack but does not subclass it:
+    registering a subclass of a registered Panel makes Blender lose the Python
+    class of the parent ("unable to get Python class for RNA struct"), and the
+    dedicated Frame By Plane tab then stays empty.
     """
 
     bl_label = "Layers"
@@ -5193,6 +5204,9 @@ class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 0
+    bl_space_type = FBP_PT_LayerStack.bl_space_type
+    bl_region_type = FBP_PT_LayerStack.bl_region_type
+    draw_header = FBP_PT_LayerStack.draw_header
 
     @classmethod
     def poll(cls, context):
@@ -5204,7 +5218,7 @@ class FBP_PT_ToolLayerStack(FBP_PT_LayerStack):
     def draw(self, context):
         _fbp_draw_tool_layer_stack_or_create(self, context)
 
-class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
+class FBP_PT_ToolGreasePencilStack(Panel):
     """Grease Pencil panel shown in the standard 3D View Tool tab."""
 
     bl_label = "Grease Pencil"
@@ -5213,6 +5227,9 @@ class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 1
+    bl_space_type = FBP_PT_GreasePencilStack.bl_space_type
+    bl_region_type = FBP_PT_GreasePencilStack.bl_region_type
+    draw_header = FBP_PT_GreasePencilStack.draw_header
 
     @classmethod
     def poll(cls, context):
@@ -5227,7 +5244,7 @@ class FBP_PT_ToolGreasePencilStack(FBP_PT_GreasePencilStack):
 
 
 
-class FBP_PT_ToolSequence(FBP_PT_Sequence):
+class FBP_PT_ToolSequence(Panel):
     """Selected-layer settings shown in the standard 3D View Tool tab."""
 
     bl_label = "Layer Settings"
@@ -5236,6 +5253,9 @@ class FBP_PT_ToolSequence(FBP_PT_Sequence):
     bl_category = "Tool"
     bl_parent_id = "FBP_PT_tool_sidebar_anchor"
     bl_order = 2
+    bl_space_type = FBP_PT_Sequence.bl_space_type
+    bl_region_type = FBP_PT_Sequence.bl_region_type
+    draw_header = FBP_PT_Sequence.draw_header
 
     @classmethod
     def poll(cls, context):

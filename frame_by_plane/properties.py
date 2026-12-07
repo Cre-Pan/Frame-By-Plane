@@ -973,15 +973,15 @@ class FBP_AddonPreferences(AddonPreferences):
         update=update_node_view_annotations_cb,
     )
     show_control_panel_properties: BoolProperty(
-        name="Properties",
-        description="Show Frame By Plane control panels in Blender Properties and the standard Tool context",
+        name="Properties > Tool",
+        description="Show the Frame By Plane panels in the Tool tab of the Properties editor. When the Frame By Plane tab is off, they also appear in the Tool tab of the 3D View sidebar",
         default=True,
         update=update_interface_preferences_cb,
     )
     show_control_panel_n_panel: BoolProperty(
-        name="N-Panel / Side Panel",
-        description="Show Frame By Plane control panels in the dedicated Frame By Plane tab of the 3D View N-Panel",
-        default=False,
+        name="Frame By Plane Tab",
+        description="Show the Frame By Plane panels in their own Frame By Plane tab of the 3D View sidebar (N)",
+        default=True,
         update=update_interface_preferences_cb,
     )
     shortcut_duplicate_layer: BoolProperty(
@@ -1435,7 +1435,7 @@ class FBP_AddonPreferences(AddonPreferences):
         name="UI List Icon Preset",
         description="Choose how many controls and status icons appear in Frame By Plane UI Lists",
         items=UILIST_ICON_PRESET_ITEMS,
-        default='FULL',
+        default='ESSENTIAL',
         update=update_interface_preferences_cb,
     )
     uilist_label_alignment: EnumProperty(
@@ -2301,17 +2301,17 @@ class FBP_AddonPreferences(AddonPreferences):
                 placement.scale_y = 1.18
                 placement.prop(
                     self,
-                    'show_control_panel_properties',
-                    text='Properties',
+                    'show_control_panel_n_panel',
+                    text='Frame By Plane Tab',
                     toggle=True,
-                    icon=fbp_icon('PROPERTIES'),
+                    icon=fbp_icon('MENU_PANEL'),
                 )
                 placement.prop(
                     self,
-                    'show_control_panel_n_panel',
-                    text='N-Panel / Side Panel',
+                    'show_control_panel_properties',
+                    text='Properties > Tool',
                     toggle=True,
-                    icon=fbp_icon('MENU_PANEL'),
+                    icon=fbp_icon('PROPERTIES'),
                 )
 
                 controls = body.column(align=False)
