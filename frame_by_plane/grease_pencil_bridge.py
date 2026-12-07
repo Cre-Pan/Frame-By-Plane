@@ -8139,7 +8139,6 @@ def draw_gp_mask_settings_ui(layout, context, canvas=None, *, embedded=False, he
     # the closed Grease Pencil Settings section.
     editing = gp_mask_is_being_edited(context, canvas)
     edit_row = root.row(align=True)
-    edit_row.scale_y = 1.2
     edit = edit_row.operator(
         "fbp.edit_grease_pencil_mask",
         text="Done" if editing else "Edit Grease Pencil Mask",

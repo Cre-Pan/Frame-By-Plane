@@ -654,17 +654,17 @@ def draw_image_menu(self, _context):
     layout.separator()
     layout.menu(BIE_MT_image_filters.bl_idname)
     layout.menu(BIE_MT_image_adjustments.bl_idname)
+    layout.operator_context = "INVOKE_DEFAULT"
+    layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
 
 
 def draw_panel_buttons(layout):
-    """Filters, Adjustments and Transform, for the Layers panel."""
+    """Filters and Adjustments menus, for the Layers tab. Curves is in
+    Adjustments; Transform is a layer operation, in the layer list's menu and
+    in Image."""
     row = layout.row(align=True)
     row.menu(BIE_MT_image_filters.bl_idname, icon="MODIFIER")
     row.menu(BIE_MT_image_adjustments.bl_idname, icon="COLOR")
-    row = layout.row(align=True)
-    row.operator_context = "INVOKE_DEFAULT"
-    row.operator(BIE_OT_ImageAdjustCurves.bl_idname, icon="FCURVE")
-    layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
 
 
 classes = (
