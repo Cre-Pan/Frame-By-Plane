@@ -165,6 +165,8 @@ jobs:
         run: |
           "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
             --python better_timeline/tests/background_regression.py
+          "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
+            --python better_timeline/tests/time_tools_regression.py
 
       - name: Interactive tests (Xvfb)
         shell: bash

@@ -1,4 +1,4 @@
-"""Better Timeline: Scrub Bar, Link Timelines, playback buttons and Apply Stepped.
+"""Better Timeline: Scrub Bar, Link Timelines, playback buttons, Apply Stepped and time tools.
 
 Split out of Frame By Plane 9.x. The modules do not depend on each other except
 through the add-on preferences; each one registers and unregisters on its own.
@@ -14,6 +14,7 @@ _MODULE_NAMES = (
     "timeline_link",
     "scrub_bar",
     "graph_stepped_apply",
+    "time_tools",
 )
 
 if "_modules" in globals():
