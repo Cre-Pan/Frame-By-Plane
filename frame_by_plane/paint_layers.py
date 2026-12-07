@@ -939,10 +939,6 @@ def _item_update(self, _context):
     _schedule_refresh(_rig_of_item(self))
 
 
-def _rig_update(self, _context):
-    _schedule_refresh(self)
-
-
 def _target_update(self, _context):
     if self.as_pointer() in _SYNCING:
         return

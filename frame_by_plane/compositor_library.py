@@ -91,13 +91,6 @@ def library_entries(role=None):
     return entries
 
 
-def is_library_effect_tree(tree):
-    try:
-        return bool(tree is not None and tree.get(LIBRARY_ID_KEY) and tree.get("fbp_role") == "effect")
-    except FBP_DATA_ERRORS:
-        return False
-
-
 def _library_groups(key, version):
     for group in tuple(bpy.data.node_groups):
         try:

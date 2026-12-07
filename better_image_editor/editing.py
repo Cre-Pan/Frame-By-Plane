@@ -279,10 +279,6 @@ class ViewMapping:
         return (self.origin[0] + x * self.scale_x, self.origin[1] + y * self.scale_y)
 
 
-def event_pixel(mapping, event):
-    return mapping.to_pixel(float(event.mouse_region_x), float(event.mouse_region_y))
-
-
 # -- overlay drawing ----------------------------------------------------------------
 
 _OVERLAYS = []

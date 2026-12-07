@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 
 from bpy.props import BoolProperty
 from bpy.types import Operator, Panel

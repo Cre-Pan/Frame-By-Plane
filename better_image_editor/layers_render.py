@@ -43,12 +43,6 @@ BLEND_MODES = (
     ("DIFFERENCE", "Difference", "Difference of the colors"),
 )
 BLEND_INDEX = {identifier: index for index, (identifier, _name, _description) in enumerate(BLEND_MODES)}
-BLEND_SHORT = {
-    "MULTIPLY": "Mul", "SCREEN": "Scr", "OVERLAY": "Ovl", "DARKEN": "Dark", "LIGHTEN": "Light",
-    "ADD": "Add", "SUBTRACT": "Sub", "DIFFERENCE": "Diff",
-}
-
-
 # -- which layers draw, and how ------------------------------------------------------
 
 
@@ -552,38 +546,6 @@ def draw_composite(texture, corners):
     gpu.state.blend_set("ALPHA_PREMULT")
     batch.draw(program)
     gpu.state.blend_set("NONE")
-
-
-def thumbnail_pixels(texture, size, longest):
-    """Straight RGBA (h, w, 4) of a premultiplied composite ``texture``,
-    scaled down to ``longest`` pixels."""
-    width, height = size
-    scale = min(1.0, float(longest) / max(width, height, 1))
-    tw, th = max(1, int(round(width * scale))), max(1, int(round(height * scale)))
-    program = shader()
-    offscreen = gpu.types.GPUOffScreen(tw, th, format="RGBA32F")
-    try:
-        white = _white()
-        identity = Matrix.Identity(4)
-        with offscreen.bind(), no_depth():
-            gpu.state.active_framebuffer_get().clear(color=(0.0, 0.0, 0.0, 0.0))
-            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
-                gpu.matrix.load_identity()
-                gpu.matrix.load_projection_matrix(identity)
-                program.bind()
-                _uniform_float(program, "mvp", identity)
-                for name in ("src", "mask", "base", "base_mask", "lock_alpha"):
-                    _uniform_sampler(program, name, white)
-                _uniform_sampler(program, "dst", texture)
-                _uniform_int(program, "pass_kind", 1)
-                gpu.state.blend_set("NONE")
-                _fullscreen_batch(program).draw(program)
-        pixels = read_texture(offscreen.texture_color)
-    finally:
-        offscreen.free()
-    alpha = pixels[..., 3:4]
-    pixels[..., :3] = np.where(alpha > 1.0e-6, pixels[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
-    return np.clip(pixels, 0.0, 1.0)
 
 
 def image_thumbnail(image, longest):
