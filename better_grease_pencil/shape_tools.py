@@ -1017,7 +1017,7 @@ def draw_tool_settings(context, layout, kind):
     if getattr(region, "type", "") == "TOOL_HEADER":
         layout.separator()
         label = next((info[2] for info in _TOOL_INFO if info[0] == kind), "Shape")
-        layout.popover(BGP_PT_GPShapeSettings.bl_idname, text=label, icon="DOWNARROW_HLT")
+        layout.popover(BGP_PT_GPShapeSettings.bl_idname, text=label)
         return
     _draw_shape_settings(layout.column(), settings, kind)
 
@@ -1068,7 +1068,7 @@ def _active_shape_kind(context):
 
 
 class BGP_PT_GPShapeSettings(bpy.types.Panel):
-    """Shape settings of the active shape tool, opened from the Tool Header."""
+    """Size, points and corners of the shape this tool draws"""
 
     bl_idname = "BGP_PT_gp_shape_settings"
     bl_label = "Shape"

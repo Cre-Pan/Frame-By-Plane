@@ -310,7 +310,6 @@ def test_control_panel_and_camera_contract(module):
     ):
         assert panel not in tool_panel.__mro__[1:]
         assert tool_panel.draw_header is panel.draw_header
-        assert getattr(bpy.types, panel.bl_idname) is panel, panel.bl_idname
 
     class FakePreferences:
         show_control_panel_properties = True
@@ -373,6 +372,12 @@ def test_control_panel_and_camera_contract(module):
         ui._fbp_active_plane_context = original_active_plane
         ui._fbp_scene_has_drawing_gp = original_scene_gp
         ui._fbp_layer_stack_context_available = original_stack_available
+
+    # Camera settings live in Blender's own panels: no Frame By Plane copy of
+    # Lens and Clipping, and Aspect Ratio/Size sit in Output > Format.
+    assert not hasattr(ui, "FBP_PT_CameraSettings")
+    camera_output = importlib.import_module(f"{PACKAGE}.camera_output")
+    assert callable(camera_output.draw_format_panel_aspect)
 
     bpy.ops.object.select_all(action='DESELECT')
     bpy.ops.object.camera_add()

@@ -4383,7 +4383,7 @@ class FBP_PT_GreasePencilStack(Panel):
         tool_row = layout.row(align=True)
         tool_row.operator('fbp.collapse_gp_canvases_to_one', text='Collapse', icon=ui_icon('menu.gp_layer'))
         tool_row.operator('fbp.split_gp_canvas_layers', text='Split', icon=ui_icon('sequence.split'))
-        tool_row.operator('fbp.use_grease_pencil_as_mask', text='Use as Mask', icon='CLIPUV_HLT')
+        tool_row.operator('fbp.use_grease_pencil_as_mask', text='Mask', icon='CLIPUV_HLT')
 
 
 def _fbp_native_active_effect(rig):
@@ -5060,7 +5060,7 @@ class FBP_PT_Sequence(Panel):
         whole_group = _fbp_whole_group_selected(context)
         identity.operator(
             "fbp.rig_shape_popup",
-            text="" if compact else ("Group Rig" if whole_group is not None else "Rig Shape"),
+            text="Group Rig" if whole_group is not None else "Rig Shape",
             icon='MESH_PLANE',
         )
         identity.separator(factor=0.5)

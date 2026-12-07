@@ -744,7 +744,7 @@ class FBP_OT_WhatsNewPrompt(Operator):
         col = layout.column(align=False)
         for title, description, icon_key in FBP_PUBLIC_RELEASE_ITEMS:
             item = col.column(align=True)
-            item.label(text=title, icon=fbp_icon(icon_key))
+            item.label(text=title, icon=fbp_icon(icon_key, icon_key))
             detail = item.column(align=True)
             detail.active = False
             label_multiline(detail, str(description), width=70)

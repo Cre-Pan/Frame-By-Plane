@@ -97,8 +97,22 @@ def hint_row(layout, text, *, icon="INFO", alert=False, disabled=True):
     row.alert = bool(alert)
     if disabled and not alert:
         row.enabled = False
-    row.label(text=str(text or ""), icon=str(icon or "BLANK1"))
+    # Wrapped, not cut: in a narrow sidebar a one-line hint used to end in
+    # "...". Blender 5.3 wraps to the region; 5.2 splits by an estimate of it.
+    label_multiline(row, str(text or ""), icon=str(icon or "BLANK1"), width=_region_characters())
     return row
+
+
+def _region_characters():
+    """About how many label characters fit across the current region."""
+    try:
+        import bpy
+
+        region = bpy.context.region
+        scale = float(bpy.context.preferences.system.ui_scale or 1.0)
+        return max(20, int(float(region.width) / (7.0 * scale)) - 6)
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        return 58
 
 
 def empty_state(layout, title, detail="", *, icon="INFO", boxed=True):

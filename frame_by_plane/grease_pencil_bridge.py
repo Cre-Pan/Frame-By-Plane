@@ -8253,7 +8253,7 @@ class FBP_PT_GreasePencilCanvas(Panel):
         configure_layout(top)
         section_header(top, "Active Drawing", icon="GREASEPENCIL")
         row = top.row(align=False)
-        row.prop(canvas, "fbp_color_tag", text="", icon_only=False)
+        row.prop(canvas, "fbp_color_tag", text="", icon_only=True)
         row.prop(canvas, "fbp_layer_name", text="", **ui_icon_kwargs("menu.gp_layer", fallback="menu.gp_layer"))
         row.operator("fbp.delete_grease_pencil_canvas", text="", icon="TRASH")
 
