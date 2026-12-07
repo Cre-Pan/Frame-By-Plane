@@ -690,6 +690,10 @@ class BGP_OT_GPShapeDraw(Operator):
         self._path = [start]
         self._moved = False
         self._params = settings_params(self._settings, self.kind) if self._settings else {}
+        if self.kind in (LINE, ARROW):
+            # A new line or arrow is always straight (two points): only the
+            # gizmo or the Bend field bends the one just drawn.
+            self._params["bend"] = 0.0
         self._shape_id = _next_shape_id(drawing)
         self._snap = quick.quick_shape_settings(context)[2]
         self._update(event)
@@ -710,7 +714,10 @@ class BGP_OT_GPShapeDraw(Operator):
             dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy)
             if length < 1.0e-9:
-                dx, dy, length = 1.0, 0.0, 1.0e-6
+                # No drag yet (the click itself): a tiny shape along x. The
+                # direction must stay a unit vector, or the frame's axes
+                # blow the shape up until the mouse moves.
+                dx, dy, length = 1.0e-6, 0.0, 1.0e-6
             params["rx"] = length / 2.0
             params["ry"] = length / 2.0
             ux, uy = dx / length, dy / length
@@ -808,6 +815,10 @@ class BGP_OT_GPShapeDraw(Operator):
                     settings.size_x, settings.size_y = params["rx"] * 2.0, params["ry"] * 2.0
                 elif self.kind in (LINE, ARROW, ARC):
                     settings.size_x = params["rx"] * 2.0
+                if self.kind in (LINE, ARROW):
+                    # The Bend field shows the new, straight line, so it
+                    # bends this one and never the next.
+                    settings.bend = 0.0
             finally:
                 _UPDATING["active"] = False
         _LAST.clear()

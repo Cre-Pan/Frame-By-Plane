@@ -5,6 +5,7 @@ Ctrl+Z and Redo give back exactly what the user expects:
 
 - pen: one Undo step per click, never a line without the brush's style.
 - shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
+- line_bend: a line bent with the gizmo leaves the next line straight.
 - quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
 
 The input goes through the X server (XTest), so the test needs Linux, X11 and
@@ -405,10 +406,35 @@ def case_quick_shape():
 
 
 
+def _curve_types():
+    current = drawing()
+    return [(int(stroke.curve_type), len(stroke.points)) for stroke in current.strokes]
+
+
+def case_line_bend():
+    gizmo = module("shape_gizmo")
+    yield from gp_draw_setup("bgp.gp_shape_line")
+    _window, _area, region = view3d()
+    cx, cy = region.width // 2, region.height // 2
+    yield from drag(cx - 200, cy, cx, cy)
+    check("line: a new line is straight, two points", _curve_types() == [(1, 2)], _curve_types())
+    # Bend it with the gizmo's middle dot.
+    x, y = _gizmo_part(gizmo.BULGE)
+    yield from drag(int(x), int(y), int(x), int(y) + 60)
+    bent = _curve_types()
+    check("line: the gizmo bends it into a two point Bezier", bent == [(2, 2)], bent)
+    yield from drag(cx + 50, cy - 100, cx + 250, cy - 100)
+    after = _curve_types()
+    check("line: the next line is straight again", after == [(2, 2), (1, 2)], after)
+    check("line: the Bend field shows the new line", bpy.context.scene.bgp_gp_shape_tool.bend == 0.0,
+          bpy.context.scene.bgp_gp_shape_tool.bend)
+
+
 CASES = (
     ("pen", case_pen),
     ("shape_gizmo", case_shape_gizmo),
     ("quick_shape", case_quick_shape),
+    ("line_bend", case_line_bend),
 )
 
 
