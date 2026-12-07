@@ -22,6 +22,10 @@ import bpy
 sys.dont_write_bytecode = True
 
 SOURCE = Path(os.environ["FBP_TEST_SOURCE"]).resolve()
+# The bundled wheels (Pillow, psd-tools) unpacked by run_blender_lts.py: a
+# source-tree run has no extension install to provide them.
+if os.environ.get("FBP_TEST_SITE_PACKAGES"):
+    sys.path.insert(0, os.environ["FBP_TEST_SITE_PACKAGES"])
 REPORT = Path(os.environ["FBP_TEST_REPORT"]).resolve()
 WORKDIR = Path(os.environ.get("FBP_TEST_WORKDIR", REPORT.parent)).resolve()
 SUITE = os.environ.get("FBP_TEST_SUITE", "background")
