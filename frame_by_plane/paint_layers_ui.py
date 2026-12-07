@@ -96,7 +96,9 @@ class FBP_UL_PaintLayers(bpy.types.UIList):
                 mask_path = pl.original_mask_file(layers_dir, basename) if basename else ""
                 _thumb_target(row, mask_path, index=index, target='ORIGINAL_MASK',
                               selected=target == 'ORIGINAL_MASK', fallback='MOD_MASK')
-            row.label(text=item.name or pl.ORIGINAL_DIRNAME)
+            # The folder on disk keeps its name; the row reads like the rest
+            # of the English interface (and is translated with it).
+            row.label(text="Original")
             icons = row.row(align=True)
             icons.alignment = 'RIGHT'
             blank = icons.row(align=True)
@@ -152,7 +154,6 @@ def draw_layers_panel(layout, context):
         return
     active = pl.session_active(rig)
     row = layout.row(align=True)
-    row.scale_y = 1.3
     row.operator(
         "fbp.paint_layers_edit",
         text="Finish Retouch" if active else "Retouch",
@@ -194,7 +195,7 @@ def draw_layers_panel(layout, context):
     elif item is not None and item.is_original and not item.has_mask:
         hint = layout.row()
         hint.enabled = False
-        hint.label(text="The original is never painted: add a mask to hide pixels", icon='INFO')
+        hint.label(text="Mask the original to hide pixels", icon='INFO')
 
 
 class FBP_PT_PaintLayers3D(bpy.types.Panel):

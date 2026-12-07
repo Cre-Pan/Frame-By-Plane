@@ -947,7 +947,6 @@ class FBP_PT_LayerEffectsHint(bpy.types.Panel):
 
     def draw(self, context):
         row = self.layout.row()
-        row.scale_y = 1.3
         row.operator(FBP_OT_ShowLayerEffects.bl_idname, text="Show Layer Effects", icon="MODIFIER")
 
 

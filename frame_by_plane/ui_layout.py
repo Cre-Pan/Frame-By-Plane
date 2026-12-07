@@ -1961,7 +1961,6 @@ def draw_creation_ui(layout, context):
     }.get(mode, ui_icon('create.header'))
 
     selector = layout.row(align=False)
-    selector.scale_y = 1.15
     selector.prop(sc, "fbp_creation_mode", text="Create", icon=mode_icon)
     section_gap(layout)
 
@@ -1979,7 +1978,6 @@ def draw_creation_ui(layout, context):
         _draw_import_alpha_crop_options(box, sc, context)
         section_gap(layout)
         row = layout.row(align=False)
-        row.scale_y = 1.2
         op = row.operator("fbp.import_sequence", text="Create Single Plane", **ui_icon_kwargs("menu.image_plane", fallback="setup.image"))
         op.media_filter = 'IMAGES'
         return
@@ -1996,7 +1994,6 @@ def draw_creation_ui(layout, context):
         box.prop(sc, "fbp_pre_orientation", expand=False)
         section_gap(layout)
         row = layout.row(align=False)
-        row.scale_y = 1.2
         op = row.operator("fbp.import_sequence", text="Create Video Plane", **ui_icon_kwargs("menu.video_plane", fallback="FILE_MOVIE"))
         op.media_filter = 'VIDEO'
         return
@@ -2008,7 +2005,6 @@ def draw_creation_ui(layout, context):
         box.prop(sc, "fbp_pre_orientation", expand=False)
         section_gap(layout)
         row = layout.row(align=False)
-        row.scale_y = 1.2
         row.operator("fbp.import_drawing_plane", text="Create Cutout Plane", **ui_icon_kwargs("menu.cutout_plane", fallback="create.cutout_plane"))
         return
 
@@ -2061,7 +2057,6 @@ def draw_creation_ui(layout, context):
         box.prop(sc, "fbp_pre_orientation", expand=False)
         section_gap(layout)
         row = layout.row(align=False)
-        row.scale_y = 1.2
         op = row.operator(
             "fbp.create_color_plane",
             text=button_text,
@@ -2122,7 +2117,6 @@ def draw_creation_ui(layout, context):
     pending = bool(getattr(sc, "fbp_pending_planes", None) and len(sc.fbp_pending_planes) > 0)
     if is_compact(context):
         primary = layout.row(align=True)
-        primary.scale_y = 1.2
         primary.enabled = pending
         primary.operator("fbp.generate_multiplane", text="Create Multiplane", **ui_icon_kwargs("menu.multiplane", fallback="menu.multiplane"))
         secondary = layout.row(align=True)
@@ -2130,7 +2124,6 @@ def draw_creation_ui(layout, context):
         secondary.operator("fbp.clear_pending_planes", icon=fbp_icon("TRASH"), text="Clear Setup")
     else:
         row = layout.row(align=False)
-        row.scale_y = 1.2
         split = row.split(factor=0.67, align=False)
         left = split.row(align=True)
         right = split.row(align=True)

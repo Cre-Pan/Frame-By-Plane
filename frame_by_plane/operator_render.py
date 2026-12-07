@@ -1239,7 +1239,6 @@ class FBP_OT_BackgroundRenderStatus(Operator):
             open_log.filepath = last_log
         if getattr(sc, 'fbp_background_render_running', False):
             action = layout.row(align=True)
-            action.scale_y = 1.08
             action.operator('fbp.stop_background_render', icon='CANCEL', text='Stop Render')
 
     def execute(self, context):

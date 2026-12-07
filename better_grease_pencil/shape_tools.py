@@ -1006,44 +1006,83 @@ def draw_brush_popovers(context, layout):
 def draw_tool_settings(context, layout, kind):
     """Tool Header: brush, colors, Size, Strength, Stroke Mode, the Draw
     tool's Advanced, Stroke and Cursor popovers, then the shape's own
-    settings."""
+    settings. In the header those sit in one "Shape" popover, so the header
+    still fits a normal window; in the sidebar they are drawn in place."""
     _draw_brush_settings(context, layout)
     draw_brush_popovers(context, layout)
     settings = tool_settings(context)
     if settings is None:
         return
-    layout.separator()
-    row = layout.row(align=True)
+    region = getattr(context, "region", None)
+    if getattr(region, "type", "") == "TOOL_HEADER":
+        layout.separator()
+        label = next((info[2] for info in _TOOL_INFO if info[0] == kind), "Shape")
+        layout.popover(BGP_PT_GPShapeSettings.bl_idname, text=label)
+        return
+    _draw_shape_settings(layout.column(), settings, kind)
+
+
+def _draw_shape_settings(layout, settings, kind):
+    """The shape's own settings, as labelled rows."""
+    layout.use_property_split = True
+    layout.use_property_decorate = False
+    col = layout.column(align=True)
     if kind in BOX_KINDS:
-        row.prop(settings, "size_x", text="X")
-        row.prop(settings, "size_y", text="Y")
+        col.prop(settings, "size_x", text="Width")
+        col.prop(settings, "size_y", text="Height")
     elif kind in (LINE, ARROW, ARC):
-        row.prop(settings, "size_x", text="Length")
-    row = layout.row(align=True)
+        col.prop(settings, "size_x", text="Length")
+    col = layout.column(align=True)
     if kind == POLYGON:
-        row.prop(settings, "sides")
+        col.prop(settings, "sides")
     elif kind == STAR:
-        row.prop(settings, "star_points")
-        row.prop(settings, "inner_radius", text="Inner", slider=True)
+        col.prop(settings, "star_points")
+        col.prop(settings, "inner_radius", text="Inner Radius", slider=True)
     elif kind == ELLIPSE:
-        row.prop(settings, "ellipse_points")
+        col.prop(settings, "ellipse_points")
     elif kind == ARC:
-        row.prop(settings, "arc_angle", text="")
-        row.prop(settings, "arc_points")
+        col.prop(settings, "arc_angle")
+        col.prop(settings, "arc_points")
     elif kind == ARROW:
-        row.prop(settings, "head_size")
+        col.prop(settings, "head_size")
     if kind in (LINE, ARROW):
-        row.prop(settings, "bend", slider=True)
+        col.prop(settings, "bend", slider=True)
     elif kind == SMOOTH:
-        row.prop(settings, "smoothness", slider=True)
+        col.prop(settings, "smoothness", slider=True)
     if kind in CORNER_KINDS:
-        row = layout.row(align=True)
-        sub = row.row(align=True)
-        sub.ui_units_x = 4.5
-        sub.prop(settings, "corner_type", text="")
-        row.prop(settings, "roundness", slider=True)
+        col = layout.column(align=True)
+        col.prop(settings, "corner_type", text="Corners")
+        col.prop(settings, "roundness", slider=True)
         if settings.corner_type == "ROUND":
-            row.prop(settings, "corner_points", text="")
+            col.prop(settings, "corner_points", text="Corner Points")
+
+
+def _active_shape_kind(context):
+    """The kind of the active shape tool, or None."""
+    try:
+        tool = context.workspace.tools.from_space_view3d_mode(context.mode, create=False)
+    except DATA_ERRORS:
+        return None
+    idname = getattr(tool, "idname", "")
+    return next((kind for kind, tool_id in TOOL_IDS.items() if tool_id == idname), None)
+
+
+class BGP_PT_GPShapeSettings(bpy.types.Panel):
+    """Size, points and corners of the shape this tool draws"""
+
+    bl_idname = "BGP_PT_gp_shape_settings"
+    bl_label = "Shape"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "HEADER"
+    bl_ui_units_x = 11
+
+    def draw(self, context):
+        settings = tool_settings(context)
+        kind = _active_shape_kind(context)
+        if settings is None or kind is None:
+            self.layout.label(text="Choose a shape tool")
+            return
+        _draw_shape_settings(self.layout, settings, kind)
 
 
 # -- pen -------------------------------------------------------------------------
@@ -1464,7 +1503,7 @@ def _unregister_tools():
     unregister_tools(_REGISTERED_TOOLS)
 
 
-classes = (BGP_GPShapeToolSettings, BGP_OT_GPShapeDraw, BGP_OT_GPPen, BGP_OT_GPPenEnd)
+classes = (BGP_GPShapeToolSettings, BGP_PT_GPShapeSettings, BGP_OT_GPShapeDraw, BGP_OT_GPPen, BGP_OT_GPPenEnd)
 
 
 def register():
