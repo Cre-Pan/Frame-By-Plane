@@ -20,7 +20,6 @@ _MODULE_NAMES = (
     "image_filters",
     "openraster",
     "layer_styles",
-    "palettes",
 )
 _BACKGROUND_SKIP = set()
 

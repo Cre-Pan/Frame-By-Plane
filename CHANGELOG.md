@@ -16,7 +16,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
-- **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
+- Better Timeline 1.1.0: **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
 
 ### Better Grease Pencil (new add-on)
 
@@ -35,8 +35,6 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **A line bent with the gizmo no longer bends the next ones:** the bend went into the tool's Bend setting, so every following Line (and Arrow) was drawn as an arc. A new line or arrow is now always straight, with two points; only the gizmo or the Bend field bends the one just drawn, into a two point Bezier.
 - **The Pen and Round Corners no longer slow down on big drawings:** with the Pen active, every viewport redraw read the selection one point at a time (about 50 ms per redraw on a drawing of 40,000 points, so orbiting and drawing stuttered), and so did every Pen click. Round Corners read every point of every stroke before rounding the selected ones. They now read the selection in one call per attribute (about 1 ms) and Round Corners reads only the strokes with selected points.
 - **Shape Gizmo, Ctrl on a corner (perspective):** dragging the corner past the middle of the box threw the strokes far away, and the box slid away from the strokes and from the mouse while dragging. The corner now stays under the mouse and stops before the box would fold inward, and the box keeps the same gap on every side of the strokes, also in perspective.
-- **Rotate Canvas** (`Ctrl+Alt` + middle mouse, Shift snaps to 15°, View > Reset Canvas Rotation; through the camera it turns the camera) and the **Layer Navigator** (hold `Y`, release over a layer; a quick tap still opens the Active Layer menu), after Grease Pencil Tools by Samuel Bernou.
-- **Palette files:** import and export GIMP `.gpl` and Lospec `.hex` palettes under the Draw and Vertex Paint palettes.
 
 ### Better Image Editor (new add-on)
 
@@ -47,9 +45,8 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
-- **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
+- Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
 - **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
-- **Palette files:** import and export GIMP `.gpl` and Lospec `.hex` palettes in the Color Palette panel.
 
 ### Release
 

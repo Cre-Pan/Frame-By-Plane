@@ -259,9 +259,6 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
             --factory-startup --gpu-backend opengl --python-exit-code 1 \
             --python better_grease_pencil/tests/interactive_regression.py
-          xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
-            --factory-startup --gpu-backend opengl \
-            --python better_grease_pencil/tests/canvas_tools_interactive.py
 
   better-image-editor:
     name: Better Image Editor (Blender ${{ matrix.blender }})
@@ -329,7 +326,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test in openraster_regression layer_styles_regression palettes_regression; do
+          for test in openraster_regression layer_styles_regression; do
             "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
               --python "better_image_editor/tests/$test.py"
           done
