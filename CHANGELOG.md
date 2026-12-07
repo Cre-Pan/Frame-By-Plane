@@ -2,11 +2,38 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [9.1.0] - Unreleased
+## [10.0.0] - Unreleased
+
+Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. The tools that work in any Blender project move to three separate add-ons from this repository: **Better Timeline**, **Better Grease Pencil** and **Better Image Editor**. Enable them next to Frame By Plane once and they copy your settings.
+
+### Better Timeline (new add-on)
+
+- **Scrub Bar, Link Timelines and the playback buttons moved to a separate add-on, Better Timeline** (`better_timeline/` in this repository), together with **Apply Stepped** for the Graph Editor. Frame By Plane no longer registers them; a note in Preferences > Timing and Playback says where they went. With both add-ons enabled, Better Timeline copies the Scrub Bar and playback button settings once; Scrub Bar bookmarks saved in `.blend` files keep working.
+- Better Timeline has its own operators (`btl.*`), shortcuts (hold `<`), preferences and Italian, Spanish, French, German, Japanese and Simplified Chinese translations, and is one ZIP for every platform.
+- Undo/Redo still keeps the frame chosen with the Scrub Bar: Better Timeline now does it with its own handlers.
+- Better Timeline 1.0.1: with Frame By Plane 9 enabled too, the "current frame" buttons beside Start/End came twice, and after replacing Frame By Plane 9 in the same session Start and End disappeared from the time editor headers. Better Timeline now draws on Blender's own header function, under any Frame By Plane wrapper.
+- Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
+- The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
+- New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+
+### Better Grease Pencil (new add-on)
+
+- **Quick Shape, the shape tools and Shape Gizmo, Round Corners and the separate Stroke/Fill colors moved to a separate add-on, Better Grease Pencil** (`better_grease_pencil/` in this repository). Frame By Plane no longer registers them; a note in its Preferences says where they went. With both add-ons enabled, Better Grease Pencil copies the Quick Shape settings once. Shapes drawn with Frame By Plane keep their stroke data, so the Shape Gizmo still edits them.
+- Better Grease Pencil also brings **Flat Strokes** (strokes drawn flat on a plane or a surface, limited to a layer, group or material) and **Clipping Masks** in the layer list, which were never released in Frame By Plane.
+- Its operators are `bgp.*`; the shortcuts stay the same (`Ctrl+B` Round Corners, `Shift+X` sample a stroke color, hold the pen for Quick Shape).
+- The Live Tutorial reads the Draw colors from Blender's own brush when Better Grease Pencil is not enabled.
+- CI runs Better Grease Pencil's background and Xvfb tests on Blender 5.2 and 5.3.
+
+### Better Image Editor (new add-on)
+
+- **Better Image Editor** (`better_image_editor/` in this repository) brings to the Image Editor's Paint mode: the Tool Settings bar and toolbar shown once when an editor starts painting, an **Erase** tool right below Paint, **Randomize** in the Stroke popover, **shape tools** (Line, Arrow, Arc, Rectangle, Ellipse, Polygon, Star) and **Quick Shape**, and **pixel selection** (Box, Ellipse, Lasso) with copy, cut, paste (also from the system clipboard), duplicate, move with a gizmo and delete. These were developed for Frame By Plane and are released only here. The Erase tool needs Blender 5.3 (in 5.2 activating an eraser brush jumps back to the Paint tool); everything else works in 5.2 too.
+- Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
+- CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 
 ### Release
 
-- Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
 ### Masks
 

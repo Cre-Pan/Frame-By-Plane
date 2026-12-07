@@ -7,7 +7,8 @@ names, descriptions and enum items, and literal text passed to layout and
 UI-helper calls. Report and log messages are not translated by Blender and are
 skipped.
 
-Usage: python tools/extract_translations.py  (writes frame_by_plane/translations/messages.json)
+Usage: python tools/extract_translations.py [package]
+  (writes <package>/translations/messages.json; default package: frame_by_plane)
 """
 
 from __future__ import annotations
@@ -110,6 +111,12 @@ def collect(path):
 
 
 def main():
+    global PACKAGE, OUTPUT
+    import sys
+
+    if len(sys.argv) > 1:
+        PACKAGE = ROOT / sys.argv[1]
+        OUTPUT = PACKAGE / "translations" / "messages.json"
     messages = set()
     for path in sorted(PACKAGE.glob("*.py")):
         if path.name in SKIP_FILES:

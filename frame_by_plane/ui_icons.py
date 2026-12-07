@@ -242,11 +242,6 @@ for _effect_id in _FBP_EFFECT_ARTWORK_IDS:
     _FBP_EFFECT_CUSTOM_ICON_FILES.setdefault(_effect_id, f"icon_{_effect_id}_effect.png")
 for _effect_id, _filename in _FBP_EFFECT_CUSTOM_ICON_FILES.items():
     _FBP_CUSTOM_ICON_FILES[f"effect:{_effect_id}"] = _filename
-_FBP_CUSTOM_ICON_FILES["floating_timeline"] = "icon_FLOATINGTIMELINE_paste.png"
-_FBP_CUSTOM_ICON_FILES["gp_arrange_top"] = "icon_GreasePencil_Arrange_Top.png"
-_FBP_CUSTOM_ICON_FILES["gp_arrange_up"] = "icon_GreasePencil_Arrange_Up.png"
-_FBP_CUSTOM_ICON_FILES["gp_arrange_down"] = "icon_GreasePencil_Arrange_Down.png"
-_FBP_CUSTOM_ICON_FILES["gp_arrange_bottom"] = "icon_GreasePencil_Arrange_Bottom.png"
 
 def alias_effect_icon(effect_id, source_id):
     """Draw *effect_id* with the artwork of *source_id* (or its native icon)."""
@@ -261,7 +256,6 @@ def alias_effect_icon(effect_id, source_id):
 
 
 _FBP_CUSTOM_ICON_UI_KEYS = {
-    "settings.scrub_slider": "floating_timeline",
     "menu.color_plane": "color_plane",
     "menu.cutout_plane": "cutout_plane",
     "menu.gradient_plane": "gradient_plane",
@@ -601,12 +595,6 @@ def effect_enum_icon(effect_id, fallback="MODIFIER"):
     return value if value else fbp_icon(str(fallback or "MODIFIER"))
 
 
-def floating_timeline_icon_kwargs(fallback="ACTION"):
-    """Return the supplied Scrub Slider icon with a native fallback."""
-    value = custom_icon_value("floating_timeline")
-    return {"icon_value": value} if value else {"icon": fbp_icon(fallback)}
-
-
 def _ui_icon_kwargs(key, fallback):
     value = ui_icon_value(key)
     if value:
@@ -671,7 +659,6 @@ def register_custom_icons():
         "single_plane", "multi_plane", "cutout_plane", "gp_layer",
         "color_plane", "gradient_plane", "holdout_plane", "image_paste",
         "video_plane", "clipping_mask_on", "clipping_mask_off",
-        "floating_timeline",
     ):
         custom_icon_value(key)
     _FBP_ICON_METRICS["preload_total_ms"] = max(
