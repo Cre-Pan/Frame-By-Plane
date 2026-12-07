@@ -21,6 +21,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
+from ._shared.keymaps import unregister_keymap_items
 from ._shared.registration import register_classes, unregister_classes
 
 from .quick_shape import (
@@ -519,12 +520,7 @@ def _register_keymaps():
 
 
 def _unregister_keymaps():
-    while _ADDON_KEYMAPS:
-        keymap, item = _ADDON_KEYMAPS.pop()
-        try:
-            keymap.keymap_items.remove(item)
-        except DATA_ERRORS:
-            pass
+    unregister_keymap_items(_ADDON_KEYMAPS)
 
 
 def register():

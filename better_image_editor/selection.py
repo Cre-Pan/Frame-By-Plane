@@ -43,6 +43,7 @@ from ._shared.registration import (
     register_classes,
     remove_handlers_by_name,
     unregister_classes,
+    unregister_tools,
 )
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
@@ -947,12 +948,7 @@ def _register_tools():
 
 
 def _unregister_tools():
-    while _REGISTERED_TOOLS:
-        tool = _REGISTERED_TOOLS.pop()
-        try:
-            bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *DATA_ERRORS):
-            pass
+    unregister_tools(_REGISTERED_TOOLS)
 
 
 # -- shortcuts ---------------------------------------------------------------------------

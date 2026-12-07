@@ -27,7 +27,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector, geometry
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
-from ._shared.registration import register_classes, unregister_classes
+from ._shared.registration import register_classes, unregister_classes, unregister_tools
 
 from . import quick_shape as quick
 from .quick_shape import (
@@ -1461,12 +1461,7 @@ def _register_tools():
 
 
 def _unregister_tools():
-    while _REGISTERED_TOOLS:
-        tool = _REGISTERED_TOOLS.pop()
-        try:
-            bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *DATA_ERRORS):
-            pass
+    unregister_tools(_REGISTERED_TOOLS)
 
 
 classes = (BGP_GPShapeToolSettings, BGP_OT_GPShapeDraw, BGP_OT_GPPen, BGP_OT_GPPenEnd)

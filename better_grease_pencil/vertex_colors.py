@@ -29,6 +29,7 @@ from ._shared.log import warn_once
 from ._shared.registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes
 
 from ._shared.registration import unregister_type_properties
+from ._shared.keymaps import unregister_keymap_items
 from ._shared.icons import icon_value as custom_icon_value
 
 
@@ -2935,12 +2936,7 @@ def _register_sample_color_keymaps():
 
 
 def _unregister_sample_color_keymaps():
-    while _ADDON_KEYMAPS:
-        keymap, item = _ADDON_KEYMAPS.pop()
-        try:
-            keymap.keymap_items.remove(item)
-        except DATA_ERRORS:
-            pass
+    unregister_keymap_items(_ADDON_KEYMAPS)
 
 
 property_classes = (BGP_GPColorSwatch, BGP_GPVertexColorState)
