@@ -1,8 +1,8 @@
 """Build the toolbar icon of the Grease Pencil Puppet tool.
 
 Same ``.dat`` format and stroke style as ``make_shape_tool_icons.py``: a
-white bent stroke held by three pins. The anchor pins are white dots, the
-pin being dragged is green with an arrow showing the pull.
+white line pulled up into a hill by a green pushpin that floats just above
+it.
 
 Run with any Python 3:
     python tools/make_puppet_tool_icon.py
@@ -14,9 +14,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_shape_tool_icons import GREEN, OUT, WHITE, _disc, stroke  # noqa: E402
+from make_shape_tool_icons import GREEN, OUT, WHITE, stroke  # noqa: E402
 
-PIN_RADIUS = 27.0
+LINE_WIDTH = 16.0
 
 
 def _bezier(p0, p1, p2, p3, steps=48):
@@ -33,25 +33,48 @@ def _bezier(p0, p1, p2, p3, steps=48):
     return points
 
 
+def _smoothstep(a, b, y):
+    t = min(1.0, max(0.0, (y - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
 
 
-def _arrow(tail, head, color):
-    angle = math.atan2(head[1] - tail[1], head[0] - tail[0])
-    wing = 30.0
-    left = (head[0] - wing * math.cos(angle - 0.7), head[1] - wing * math.sin(angle - 0.7))
-    right = (head[0] - wing * math.cos(angle + 0.7), head[1] - wing * math.sin(angle + 0.7))
-    return stroke([tail, head], color, 15.0) + stroke([left, head, right], color, 15.0)
+def _pin_half_width(y, bottom, top, radius=9.0):
+    """Half width of the pushpin silhouette: wide base, narrow waist, head."""
+    height = top - bottom
+    u = (y - bottom) / height * 72.0  # profile designed on a 72 px tall pin
+    if u < 18.0:
+        width = 34.0
+    elif u < 40.0:
+        width = 34.0 + (16.0 - 34.0) * _smoothstep(18.0, 40.0, u)
+    else:
+        width = 16.0 + (27.0 - 16.0) * _smoothstep(40.0, 52.0, u)
+    width *= height / 72.0
+    r = radius * height / 72.0
+    if y < bottom + r:
+        width -= r - math.sqrt(max(0.0, r * r - (bottom + r - y) ** 2))
+    if y > top - r:
+        width -= r - math.sqrt(max(0.0, r * r - (y - (top - r)) ** 2))
+    return width
+
+
+def pushpin(center_x, needle_tip, bottom, top, color=GREEN):
+    """Upright pushpin: a short white needle below a green head."""
+    triangles = stroke([(center_x, needle_tip), (center_x, bottom + 4.0)], WHITE, 14.0)
+    step = 1.5
+    count = int((top - bottom) / step)
+    ys = [bottom + k * (top - bottom) / count for k in range(count + 1)]
+    for y0, y1 in zip(ys, ys[1:]):
+        w0, w1 = _pin_half_width(y0, bottom, top), _pin_half_width(y1, bottom, top)
+        p1, p2, p3, p4 = (center_x - w0, y0), (center_x + w0, y0), (center_x + w1, y1), (center_x - w1, y1)
+        triangles += [((p1, p2, p3), color), ((p1, p3, p4), color)]
+    return triangles
 
 
 def triangles():
-    # A limb bent at the middle pin, like an arm being posed.
-    start, middle, end = (34.0, 34.0), (104.0, 150.0), (206.0, 118.0)
-    limb = _bezier(start, (44.0, 104.0), (62.0, 150.0), middle) + _bezier(middle, (146.0, 150.0), (180.0, 140.0), end)[1:]
-    result = stroke(limb, width=16.0)
-    result += _disc(start, PIN_RADIUS, WHITE) + _disc(middle, PIN_RADIUS, WHITE)
-    result += _disc(end, PIN_RADIUS, GREEN)
-    result += _arrow((end[0], end[1] + 44.0), (end[0], end[1] + 112.0), GREEN)
-    return result
+    hill = _bezier((24.0, 36.0), (80.0, 36.0), (90.0, 106.0), (128.0, 106.0))
+    hill += _bezier((128.0, 106.0), (166.0, 106.0), (176.0, 36.0), (232.0, 36.0))[1:]
+    # The needle stops short of the hill: the pin hovers, detached from the line.
+    return stroke(hill, width=LINE_WIDTH) + pushpin(128.0, 140.0, 164.0, 236.0)
 
 
 def write(path, tris):

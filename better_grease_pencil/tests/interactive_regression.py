@@ -7,6 +7,7 @@ Ctrl+Z and Redo give back exactly what the user expects:
 - shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
 - line_bend: a line bent with the gizmo leaves the next line straight.
 - quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
+- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, New Keyframe, Edit Mode.
 
 The input goes through the X server (XTest), so the test needs Linux, X11 and
 a window; use Xvfb when there is no display. Vulkan needs a GPU: use OpenGL.
@@ -430,11 +431,141 @@ def case_line_bend():
           bpy.context.scene.bgp_gp_shape_tool.bend)
 
 
+# Puppet.
+
+def _puppet_line():
+    """A straight horizontal line across the view, on frame 1."""
+    obj = bpy.data.objects["GP"]
+    layer = obj.data.layers.active
+    frame = layer.current_frame() or layer.frames.new(bpy.context.scene.frame_current)
+    current = frame.drawing
+    current.add_strokes([41])
+    for i, point in enumerate(current.strokes[-1].points):
+        point.position = (-2.0 + 0.1 * i, 0.0, 0.0)
+        point.radius = 0.02
+
+
+def _region_point(world):
+    from bpy_extras import view3d_utils
+    _window, area, region = view3d()
+    point = view3d_utils.location_3d_to_region_2d(region, area.spaces.active.region_3d, world)
+    return int(round(point.x)), int(round(point.y))
+
+
+def _puppet_pins():
+    puppet = module("puppet_tool")
+    obj = bpy.data.objects["GP"]
+    return puppet.read_pins(obj.data, obj.data.layers.active)
+
+
+def _end_z():
+    return round(positions()[-1][2], 3)
+
+
+def case_puppet():
+    from mathutils import Vector
+    yield from gp_draw_setup("bgp.gp_puppet")
+    bpy.context.scene.bgp_gp_puppet.new_keyframe = True
+    _puppet_line()
+    push("Ready")
+    yield 0.3
+    straight = positions()
+    left, middle, right = (_region_point(Vector((x, 0.0, 0.0))) for x in (-2.0, 0.0, 2.0))
+    yield from click(*left)
+    yield from click(*middle)
+    check("puppet: a click adds a pin", len(_puppet_pins()) == 2, _puppet_pins())
+    check("puppet: adding pins leaves the drawing alone", positions() == straight)
+    yield from drag(right[0], right[1], right[0], right[1] + 120)
+    bent = positions()
+    check("puppet: dragging a new pin bends the line's end up", _end_z() > 0.5, _end_z())
+    # The pin sits where the click landed, a pixel or so from the line's end.
+    check("puppet: the pinned end stays put", all(abs(a - b) < 0.02 for a, b in zip(bent[0], straight[0])),
+          (bent[0], straight[0]))
+    check("puppet: the dragged pin is kept", len(_puppet_pins()) == 3, _puppet_pins())
+    undo()
+    yield 0.4
+    check("puppet: one Undo puts the line and the pins back", positions() == straight and len(_puppet_pins()) == 2,
+          (positions()[-1], _puppet_pins()))
+    redo()
+    yield 0.4
+    check("puppet: Redo bends it again", positions() == bent and len(_puppet_pins()) == 3, positions()[-1])
+    # Esc while dragging puts everything back.
+    end = _region_point(Vector((positions()[-1][0], 0.0, positions()[-1][2])))
+    move(end[0] - 3, end[1])
+    yield 0.15
+    move(*end)
+    yield 0.15
+    x_button(1, True)
+    yield 0.15
+    for i in range(1, 6):
+        move(end[0] + 15 * i, end[1] - 15 * i)
+        yield 0.05
+    check("puppet: the drawing follows the drag", positions() != bent)
+    tap("Escape")
+    yield 0.3
+    x_button(1, False)
+    yield 0.4
+    check("puppet: Esc puts the drawing back", positions() == bent, positions()[-1])
+    # The mouse wheel turns the pin while dragging.
+    move(end[0] - 3, end[1])
+    yield 0.15
+    move(*end)
+    yield 0.15
+    x_button(1, True)
+    yield 0.15
+    move(end[0] + 4, end[1])
+    yield 0.1
+    for _ in range(6):
+        x_button(4, True)
+        x_button(4, False)
+        yield 0.05
+    yield 0.2
+    x_button(1, False)
+    yield 0.4
+    check("puppet: the wheel turns the drawing around the pin", positions() != bent, positions()[-3:])
+    undo()
+    yield 0.4
+    # Alt+click deletes a pin.
+    x_key("Alt_L", True)
+    yield from click(*middle)
+    x_key("Alt_L", False)
+    yield 0.2
+    check("puppet: Alt+click deletes a pin", len(_puppet_pins()) == 2, _puppet_pins())
+    # On a frame without a keyframe, a drag adds one and leaves frame 1 alone.
+    bpy.context.scene.frame_set(10)
+    yield 0.3
+    end = _region_point(Vector((positions()[-1][0], 0.0, positions()[-1][2])))
+    yield from drag(end[0], end[1], end[0], end[1] - 100)
+    layer = bpy.data.objects["GP"].data.layers.active
+    numbers = sorted(int(frame.frame_number) for frame in layer.frames)
+    check("puppet: New Keyframe adds a keyframe on the current frame", numbers == [1, 10], numbers)
+    moved = positions()
+    bpy.context.scene.frame_set(1)
+    yield 0.3
+    check("puppet: the earlier keyframe keeps its drawing", positions() == bent and moved != bent, positions()[-1])
+    # Edit Mode has the same tool.
+    with override():
+        bpy.ops.object.mode_set(mode="EDIT")
+    yield 0.4
+    with override():
+        bpy.ops.wm.tool_set_by_id(name="bgp.gp_puppet_edit")
+    yield 0.3
+    start = _region_point(Vector((positions()[-1][0], 0.0, positions()[-1][2])))
+    yield from drag(start[0], start[1], start[0] - 80, start[1])
+    check("puppet: Edit Mode bends the drawing too", positions() != bent, positions()[-1])
+    path = os.environ.get("BGP_PUPPET_SCREENSHOT")
+    if path:
+        with override():
+            bpy.ops.screen.screenshot_area(filepath=path)
+        yield 0.3
+
+
 CASES = (
     ("pen", case_pen),
     ("shape_gizmo", case_shape_gizmo),
     ("quick_shape", case_quick_shape),
     ("line_bend", case_line_bend),
+    ("puppet", case_puppet),
 )
 
 

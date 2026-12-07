@@ -1,4 +1,4 @@
-"""Better Grease Pencil: shape tools, Quick Shape, Shape Gizmo, Round Corners,
+"""Better Grease Pencil: shape tools, Quick Shape, Shape Gizmo, Puppet, Round Corners,
 separate Stroke/Fill colors, Flat Strokes and layer Clipping Masks.
 
 Split out of Frame By Plane 9.x.
@@ -17,6 +17,7 @@ _MODULE_NAMES = (
     "round_corners",
     "shape_tools",
     "shape_gizmo",
+    "puppet_tool",
     "flat_strokes",
     "layer_clipping",
 )
