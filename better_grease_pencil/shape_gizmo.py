@@ -4,7 +4,8 @@ A box around the selected strokes of the active layer, a little larger than
 them so it never covers them:
 
 - corner squares scale (Shift: keep proportions, Alt: from the pivot), with
-  Ctrl they move only their corner: a perspective deformation;
+  Ctrl they move only their corner: a perspective deformation (the corner
+  stops before the box would fold inward);
 - side bars scale on one axis (Shift, Alt as above), with Ctrl they slide
   along themselves and slant the selection;
 - the circle above the box rotates the box and the selection around the
@@ -75,6 +76,8 @@ _ROUND_MARGIN_PX = 14.0
 _MARK_OFFSET_PX = 11.0  # gap between the stroke's edge and a corner mark
 _COUNT_STEP = math.radians(15.0)
 _SNAP_PX = 14.0
+_MITER_LIMIT = 8.0  # how far a sharp corner of the box may reach, in margins
+_CONVEX_ROOM = 0.1  # a corner stops this far (of its start) from bending the box inward
 
 COLOR_LINE = (0.5, 0.5, 0.5, 0.9)
 COLOR_SQUARE = (0.36, 0.36, 0.36, 1.0)
@@ -666,37 +669,133 @@ def _end_kinds(target):
     return target.parametric and target.shape["kind"] in (shapes.LINE, shapes.ARROW, shapes.ARC)
 
 
-def gizmo_frame(target, region, rv3d):
-    """The box as drawn: with its margin, in local, world and screen space,
-    with the pivot's snap targets."""
-    project = lambda p: _screen(region, rv3d, p)  # noqa: E731
-    x0, x1, y0, y1 = target.box
+def _cross2(a, b):
+    return a[0] * b[1] - a[1] * b[0]
+
+
+def _frame_corners(h, box, project, plane, margin_px=_MARGIN_PX):
+    """The corners of ``box`` through ``h`` with each side pushed out by
+    ``margin_px`` on screen, in plane coordinates: the same gap all around
+    the selection, also when the box is in perspective. None off screen."""
+    x0, x1, y0, y1 = box
     cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    s0 = project(target.local_to_world((cx, cy)))
-    su = project(target.local_to_world((cx + 1.0, cy)))
-    sv = project(target.local_to_world((cx, cy + 1.0)))
-    if s0 is None or su is None or sv is None:
+    step = max(x1 - x0, y1 - y0, 1.0e-6) * 1.0e-3
+    # Bottom, right, top, left: a point, the side's direction and outward.
+    sides = (
+        ((cx, y0), (1.0, 0.0), (0.0, -1.0)), ((x1, cy), (0.0, 1.0), (1.0, 0.0)),
+        ((cx, y1), (1.0, 0.0), (0.0, 1.0)), ((x0, cy), (0.0, 1.0), (-1.0, 0.0)),
+    )
+    lines = []
+    for middle, along, out in sides:
+        m = h_apply(h, middle)
+        d = h_apply(h, (middle[0] + along[0] * step, middle[1] + along[1] * step)) - h_apply(h, (middle[0] - along[0] * step, middle[1] - along[1] * step))
+        o = h_apply(h, (middle[0] + out[0] * step, middle[1] + out[1] * step)) - h_apply(h, (middle[0] - out[0] * step, middle[1] - out[1] * step))
+        if d.length < 1.0e-15:
+            if o.length < 1.0e-15:
+                return None
+            d = Vector((-o.y, o.x))
+        d.normalize()
+        normal = Vector((-d.y, d.x))
+        if normal.dot(o) < 0.0:
+            normal.negate()
+        a, b = project(plane.to3d(m)), project(plane.to3d(m + normal * step))
+        if a is None or b is None:
+            return None
+        px = (b - a).length / step
+        offset = margin_px / px if px > 1.0e-12 else 0.0
+        lines.append((m + normal * offset, d, normal, offset))
+    corners = []
+    for j, source in enumerate(((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+        p1, d1, n1, o1 = lines[j - 1]
+        p2, d2, n2, o2 = lines[j]
+        q = h_apply(h, source)
+        limit = _MITER_LIMIT * max(o1, o2)
+        denominator = _cross2(d1, d2)
+        corner = None
+        if abs(denominator) > 1.0e-9:
+            corner = p1 + d1 * (_cross2(p2 - p1, d2) / denominator)
+        if corner is None or (corner - q).length > limit:
+            # Nearly parallel sides: a short corner, not a long spike.
+            push = (corner - q) if corner is not None else (n1 * o1 + n2 * o2)
+            corner = q + push.normalized() * min(push.length, limit) if push.length > 1.0e-15 else q
+        corners.append(corner)
+    return corners
+
+
+def gizmo_frame(target, region, rv3d):
+    """The box as drawn: with its margin, in local, plane, world and screen
+    space, with the pivot's snap targets."""
+    project = lambda p: _screen(region, rv3d, p)  # noqa: E731
+    plane = target.plane
+    corners = _frame_corners(target.h, target.box, project, plane)
+    if corners is None:
         return None
-    pu, pv = (su - s0).length, (sv - s0).length
-    mu = _MARGIN_PX / pu if pu > 1.0e-9 else 0.0
-    mv = _MARGIN_PX / pv if pv > 1.0e-9 else 0.0
-    box = (x0 - mu, x1 + mu, y0 - mv, y1 + mv)
-    local = [(box[0], box[2]), (box[1], box[2]), (box[1], box[3]), (box[0], box[3])]
-    world = [target.local_to_world(q) for q in local]
+    inverse = target.h.inverted_safe()
+    local = [tuple(h_apply(inverse, c)) for c in corners]
+    xs, ys = [q[0] for q in local], [q[1] for q in local]
+    box = (min(xs), max(xs), min(ys), max(ys))
+    world = [plane.to3d(c) for c in corners]
     screen = [project(p) for p in world]
     if any(s is None for s in screen):
         return None
+    x0, x1, y0, y1 = target.box
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+
+    def middle(a, b):
+        return ((local[a][0] + local[b][0]) / 2.0, (local[a][1] + local[b][1]) / 2.0)
+
     targets_local = [
-        (box[0], box[3]), (cx, box[3]), (box[1], box[3]),
-        (box[0], cy), (cx, cy), (box[1], cy),
-        (box[0], box[2]), (cx, box[2]), (box[1], box[2]),
+        local[3], middle(3, 2), local[2],
+        middle(3, 0), (cx, cy), middle(1, 2),
+        local[0], middle(0, 1), local[1],
     ]
     targets = [target.local_to_world(q) for q in targets_local]
     return {
-        "box": box, "local": local, "world": world, "screen": screen,
+        "box": box, "local": local, "plane": corners, "world": world, "screen": screen,
         "targets": targets, "s_targets": [project(p) for p in targets],
         "center": project(target.local_to_world((cx, cy))),
     }
+
+
+def _convex_limits(quad, n):
+    """Where corner ``n`` of ``quad`` may go so that the quad stays convex,
+    with some room: three half planes (unit normal, offset), p . n >= c."""
+    a, p, b, c = quad[n - 1], quad[n], quad[(n + 1) % 4], quad[(n + 2) % 4]
+    area = sum(_cross2(quad[i], quad[(i + 1) % 4]) for i in range(4))
+    s = 1.0 if area >= 0.0 else -1.0
+    lines = []
+    for origin, direction, sign in ((a, a - c, s), (a, b - a, -s), (b, c - b, s)):
+        if direction.length < 1.0e-12:
+            continue
+        normal = Vector((-direction.y, direction.x)) * (sign / direction.length)
+        lines.append((normal, normal.dot(origin)))
+    if not lines:
+        return []
+    room = min(normal.dot(p) - offset for normal, offset in lines)
+    room = max(room, 0.0) * _CONVEX_ROOM
+    return [(normal, offset + room) for normal, offset in lines]
+
+
+def _keep_convex(point, limits, tolerance=1.0e-5):
+    """The nearest place to ``point`` inside the limits."""
+    # mathutils keeps single precision floats: a point put on a line is on it
+    # only within a relative error of about 1e-7.
+    def inside(q):
+        return all(normal.dot(q) >= offset - tolerance * (1.0 + abs(offset) + q.length) for normal, offset in limits)
+
+    if inside(point):
+        return point
+    candidates = [point + normal * (offset - normal.dot(point)) for normal, offset in limits]
+    for i in range(len(limits)):
+        for j in range(i + 1, len(limits)):
+            (n1, c1), (n2, c2) = limits[i], limits[j]
+            denominator = _cross2(n1, n2)
+            if abs(denominator) > 1.0e-12:
+                candidates.append(Vector(((c1 * n2.y - c2 * n1.y) / denominator, (n1.x * c2 - n2.x * c1) / denominator)))
+    candidates = [q for q in candidates if inside(q)]
+    if not candidates:
+        return None
+    return min(candidates, key=lambda q: (q - point).length)
 
 
 def _shape_vertices(shape):
@@ -1628,13 +1727,42 @@ class BGP_OT_GPShapeGizmoEdit(Operator):
         return "%s: %.0f°" % (bpy.app.translations.pgettext_iface("Slant"), math.degrees(math.atan(k)))
 
     def _perspective(self, part, point):
-        """Ctrl on a corner: only that corner moves, the others stay."""
+        """Ctrl on a corner: only that corner moves, the others stay. The
+        corner follows the mouse and stops before the box would bend
+        inward (past the center), where the selection would fly apart."""
         editor = self.editor
         plane = self.target.plane
         local = self.frame["local"]
-        quad = [h_apply(editor.h0, q) for q in local]
+        quad = [Vector(c) for c in self.frame["plane"]]
         n = part - CORNER
-        quad[n] = quad[n] + (plane.to2d(point) - plane.to2d(self.press))
+        wanted = quad[n] + (plane.to2d(point) - plane.to2d(self.press))
+        limits = _convex_limits(quad, n)
+        corner = _keep_convex(wanted, limits)
+        if corner is None:
+            return None
+        # The drawn corner sits a margin outside the box: move the box's
+        # corner until the drawn one is under the mouse. At the limit the
+        # corner just stays on it.
+        free = (corner - wanted).length < 1.0e-12
+        for _attempt in range(8 if free else 0):
+            quad[n] = corner
+            h = h_from_points(local, quad)
+            if h is None:
+                return None
+            drawn = _frame_corners(h, editor.box0, self._screen, plane)
+            if drawn is None:
+                break
+            error = wanted - drawn[n]
+            if error.length <= 1.0e-6 * max(1.0, (quad[n] - quad[n - 2]).length):
+                break
+            estimate = corner + error
+            moved = _keep_convex(estimate, limits)
+            if moved is None:
+                break
+            corner = moved
+            if (moved - estimate).length > 1.0e-12:
+                break
+        quad[n] = corner
         h = h_from_points(local, quad)
         if h is None:
             return None

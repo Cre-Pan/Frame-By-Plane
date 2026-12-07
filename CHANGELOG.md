@@ -33,6 +33,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Line, Arc and Arrow no longer flash large at the click:** on the click, before the first mouse move, they were drawn about two units long (the Arrow with a large head) and only then followed the cursor. They now start as a dot under the cursor, like the other shapes.
 - **A line bent with the gizmo no longer bends the next ones:** the bend went into the tool's Bend setting, so every following Line (and Arrow) was drawn as an arc. A new line or arrow is now always straight, with two points; only the gizmo or the Bend field bends the one just drawn, into a two point Bezier.
 - **The Pen and Round Corners no longer slow down on big drawings:** with the Pen active, every viewport redraw read the selection one point at a time (about 50 ms per redraw on a drawing of 40,000 points, so orbiting and drawing stuttered), and so did every Pen click. Round Corners read every point of every stroke before rounding the selected ones. They now read the selection in one call per attribute (about 1 ms) and Round Corners reads only the strokes with selected points.
+- **Shape Gizmo, Ctrl on a corner (perspective):** dragging the corner past the middle of the box threw the strokes far away, and the box slid away from the strokes and from the mouse while dragging. The corner now stays under the mouse and stops before the box would fold inward, and the box keeps the same gap on every side of the strokes, also in perspective.
 
 ### Better Image Editor (new add-on)
 
