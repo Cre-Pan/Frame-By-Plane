@@ -429,6 +429,11 @@ def forget_lock(key):
     _GPU["locks"].pop(key, None)
 
 
+def forget_all_locks():
+    """Drop every Lock Alpha texture (a new file has none of their images)."""
+    _GPU["locks"].clear()
+
+
 def _fullscreen_batch(program):
     # Not cached: a batch made in one GPU context (a timer) draws nothing in
     # another (the editor's draw callback).

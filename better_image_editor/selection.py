@@ -863,7 +863,7 @@ class BIE_OT_ImageSelectionTransform(Operator):
         corners = [mapping.to_region(*self._forward(x, y)) for x, y in ((ox, oy), (ox + w, oy), (ox + w, oy + h), (ox, oy + h))]
         if self._texture is not None:
             editing.draw_texture(self._texture, corners)
-        for op, polygon in self._ops:
+        for _op, polygon in self._ops:
             if polygon is not None:
                 editing.draw_dashed([mapping.to_region(*self._forward(px + ox, py + oy)) for px, py in polygon], closed=True)
         if self.mode == "GIZMO":

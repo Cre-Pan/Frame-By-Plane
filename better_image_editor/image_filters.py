@@ -183,7 +183,10 @@ class _PixelOperator:
             operator=self, image=image.name, size=tuple(image.size),
             raw=np.array(editing.read_pixels(image), copy=True), signature=None,
         )
-        bpy.app.timers.register(_preview_tick, first_interval=0.05)
+        # One preview timer: it ends by itself when the dialog closes, so one
+        # left from a dialog closed a moment ago serves this dialog too.
+        if not bpy.app.timers.is_registered(_preview_tick):
+            bpy.app.timers.register(_preview_tick, first_interval=0.05)
         return context.window_manager.invoke_props_dialog(self)
 
     def cancel(self, _context):
