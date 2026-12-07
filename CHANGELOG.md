@@ -17,6 +17,8 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
 
+- **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
+
 ### Better Grease Pencil (new add-on)
 
 - **Quick Shape, the shape tools and Shape Gizmo, Round Corners and the separate Stroke/Fill colors moved to a separate add-on, Better Grease Pencil** (`better_grease_pencil/` in this repository). Frame By Plane no longer registers them; a note in its Preferences says where they went. With both add-ons enabled, Better Grease Pencil copies the Quick Shape settings once. Shapes drawn with Frame By Plane keep their stroke data, so the Shape Gizmo still edits them.
@@ -35,6 +37,9 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **The Pen and Round Corners no longer slow down on big drawings:** with the Pen active, every viewport redraw read the selection one point at a time (about 50 ms per redraw on a drawing of 40,000 points, so orbiting and drawing stuttered), and so did every Pen click. Round Corners read every point of every stroke before rounding the selected ones. They now read the selection in one call per attribute (about 1 ms) and Round Corners reads only the strokes with selected points.
 - **Shape Gizmo, Ctrl on a corner (perspective):** dragging the corner past the middle of the box threw the strokes far away, and the box slid away from the strokes and from the mouse while dragging. The corner now stays under the mouse and stops before the box would fold inward, and the box keeps the same gap on every side of the strokes, also in perspective.
 
+- **Rotate Canvas** (`Ctrl+Alt` + middle mouse, Shift snaps to 15°, View > Reset Canvas Rotation; through the camera it turns the camera) and the **Layer Navigator** (hold `Y`, release over a layer; a quick tap still opens the Active Layer menu), after Grease Pencil Tools by Samuel Bernou.
+- **Palette files:** import and export GIMP `.gpl` and Lospec `.hex` palettes under the Draw and Vertex Paint palettes.
+
 ### Better Image Editor (new add-on)
 
 - **Better Image Editor** (`better_image_editor/` in this repository) brings to the Image Editor's Paint mode: the Tool Settings bar and toolbar shown once when an editor starts painting, an **Erase** tool right below Paint, **Randomize** in the Stroke popover, **shape tools** (Line, Arrow, Arc, Rectangle, Ellipse, Polygon, Star) and **Quick Shape**, and **pixel selection** (Box, Ellipse, Lasso) with copy, cut, paste (also from the system clipboard), duplicate, move with a gizmo and delete. These were developed for Frame By Plane and are released only here. The Erase tool needs Blender 5.3 (in 5.2 activating an eraser brush jumps back to the Paint tool); everything else works in 5.2 too.
@@ -44,6 +49,10 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
+
+- **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
+- **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
+- **Palette files:** import and export GIMP `.gpl` and Lospec `.hex` palettes in the Color Palette panel.
 
 ### Release
 
