@@ -43,6 +43,9 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   system clipboard with `Ctrl+Shift+V`), `Shift+D` duplicate, `G` move, `X`/`Delete`, with a gizmo
   to move, scale and rotate the floating pixels.
 
+* **Layer Styles** (Layers tab > Layer Style): Outline and Drop Shadow for the active layer, each a
+  layer of its own right below it, drawn again from the layer's shape whenever it is painted
+  or its color, width, offset or softness change, like Krita's layer styles.
 * **OpenRaster** (Image menu): Export OpenRaster saves the layers, groups, opacity and blend
   modes as an `.ora` file that Krita, GIMP, MyPaint and Pinta open with its layers (masks are
   applied to the layers, a Clipping Mask in Normal mode is kept); Open OpenRaster makes a new
@@ -66,6 +69,7 @@ installed as an extension, real mouse input through Xvfb):
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 --python better_image_editor/tests/openraster_regression.py
+blender -b --factory-startup --python-exit-code 1 --python better_image_editor/tests/layer_styles_regression.py
 xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \
     --python-exit-code 1 --python better_image_editor/tests/interactive_regression.py
 xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup --gpu-backend opengl \

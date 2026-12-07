@@ -19,6 +19,7 @@ _MODULE_NAMES = (
     "shape_tools",
     "image_filters",
     "openraster",
+    "layer_styles",
 )
 _BACKGROUND_SKIP = set()
 

@@ -329,7 +329,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test in openraster_regression; do
+          for test in openraster_regression layer_styles_regression; do
             "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
               --python "better_image_editor/tests/$test.py"
           done
