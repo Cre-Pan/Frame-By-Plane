@@ -325,6 +325,15 @@ jobs:
           "$blender" --command extension build --source-dir better_image_editor --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_image_editor-*.zip
 
+      - name: Background tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test in openraster_regression; do
+            "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
+              --python "better_image_editor/tests/$test.py"
+          done
+
       - name: Interactive tests (Xvfb)
         shell: bash
         run: |
