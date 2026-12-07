@@ -466,6 +466,7 @@ def _fbp_draw_generation_overlay():
 
 def _fbp_hide_generation_overlay(context=None):
     handle = FBP_GENERATION_OVERLAY.get("handle")
+    was_active = bool(FBP_GENERATION_OVERLAY.get("active")) or handle is not None
     FBP_GENERATION_OVERLAY["active"] = False
     FBP_GENERATION_OVERLAY["handle"] = None
     if handle is not None:
@@ -473,9 +474,15 @@ def _fbp_hide_generation_overlay(context=None):
             bpy.types.SpaceView3D.draw_handler_remove(handle, 'WINDOW')
         except FBP_DATA_IO_ERRORS:
             pass
+    if not was_active:
+        # Nothing of ours is showing: leave other tools' status text alone.
+        return
     try:
         target_context = context or bpy.context
-        target_context.workspace.status_text_set(None)
+        # Without a window (timers, unregister during file load) Blender 5.3
+        # crashes inside status_text_set instead of raising.
+        if getattr(target_context, "window", None) is not None:
+            target_context.workspace.status_text_set(None)
     except FBP_DATA_IO_ERRORS:
         pass
     _fbp_tag_view3d_redraw()

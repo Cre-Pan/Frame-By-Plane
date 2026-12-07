@@ -265,6 +265,7 @@ ROUTES: dict[str, RouteSpec] = {
                 ),
                 help_notes=(
                     "Additive Drawing copies the previous drawing into the new keyframe.",
+                    "Hold < comes with the Better Timeline add-on.",
                     "Allow Negative Frames in Preferences lets the scrub go below frame 0.",
                 ),
             ),
@@ -1078,7 +1079,8 @@ def _draw_paint_context(context: bpy.types.Context):
             return None, None, None, None
     except FBP_DATA_ERRORS:
         return None, None, None, None
-    state = getattr(obj, "fbp_gp_vertex_color_state", None)
+    # Separate Stroke/Fill colors come from Better Grease Pencil.
+    state = getattr(obj, "bgp_gp_vertex_color_state", None)
     try:
         paint = context.scene.tool_settings.gpencil_paint
         brush = paint.brush
@@ -1141,15 +1143,31 @@ def _detect_draw_both(context: bpy.types.Context, state: TutorialState) -> bool:
         return False
 
 
+def _native_draw_colors(paint: Any):
+    """Brush colors Blender itself stores (no Better Grease Pencil installed)."""
+    brush = getattr(paint, "brush", None)
+    if brush is None:
+        return None
+    return (
+        tuple(round(float(value), 4) for value in brush.color),
+        tuple(round(float(value), 4) for value in brush.secondary_color),
+    )
+
+
 def _detect_draw_colors(context: bpy.types.Context, state: TutorialState) -> bool:
-    obj, color_state, _paint, _settings = _draw_paint_context(context)
-    if obj is None or color_state is None:
+    obj, color_state, paint, _settings = _draw_paint_context(context)
+    if obj is None:
         return False
     try:
-        colors = (
-            tuple(round(float(value), 4) for value in color_state.stroke_color),
-            tuple(round(float(value), 4) for value in color_state.fill_color),
-        )
+        if color_state is not None:
+            colors = (
+                tuple(round(float(value), 4) for value in color_state.stroke_color),
+                tuple(round(float(value), 4) for value in color_state.fill_color),
+            )
+        else:
+            colors = _native_draw_colors(paint)
+            if colors is None:
+                return False
     except FBP_DATA_ERRORS:
         return False
     return _changed_since_anchor(state, f"draw_colors:{obj.as_pointer()}", colors)
@@ -3717,13 +3735,47 @@ def quiesce_live_tutorial():
         return False
 
 
+# The Better add-ons announce some actions through a table in the driver
+# namespace (their shared/events.py), since add-ons cannot import each other.
+# Better Timeline sends "scrub_bar.started" when < starts the Scrub Bar.
+_BETTER_EVENTS_KEY = "better_addons_events"
+_BETTER_EVENTS_OWNER = "frame_by_plane.live_tutorial"
+_BETTER_EVENT_TASKS = {"scrub_bar.started": ("draw_scrub",)}
+
+
+def _on_better_event(task_keys):
+    def callback(context):
+        fbp_notify_tutorial_action(context or bpy.context, *task_keys)
+    return callback
+
+
+def _subscribe_better_events() -> None:
+    try:
+        table = bpy.app.driver_namespace.setdefault(_BETTER_EVENTS_KEY, {})
+        for event, task_keys in _BETTER_EVENT_TASKS.items():
+            table.setdefault(event, {})[_BETTER_EVENTS_OWNER] = _on_better_event(task_keys)
+    except (AttributeError, TypeError, RuntimeError):
+        pass
+
+
+def _unsubscribe_better_events() -> None:
+    try:
+        table = bpy.app.driver_namespace.get(_BETTER_EVENTS_KEY)
+        for listeners in (table or {}).values():
+            listeners.pop(_BETTER_EVENTS_OWNER, None)
+    except (AttributeError, TypeError, RuntimeError):
+        pass
+
+
 def register() -> None:
     quiesce_live_tutorial()
     register_interactive_classes(CLASSES)
+    _subscribe_better_events()
 
 
 def unregister() -> None:
     global _COLOR_SHADER, _IMAGE_SHADER, _IMAGE_SHADER_SUPPORTS_TINT, _RESUME_STATE, _RESUME_SCENE_PTR
+    _unsubscribe_better_events()
     quiesce_live_tutorial()
     unregister_classes(CLASSES)
     _RESUME_STATE = None
