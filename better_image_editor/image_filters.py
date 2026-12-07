@@ -46,8 +46,10 @@ def target_image(context):
         from . import layers
 
         document = layers.document_for(image)
-        if document is not None and layers.is_locked(document, layers.active_layer(document)):
-            return None  # a locked layer
+        if document is not None:
+            layer = layers.active_layer(document)
+            if layers.is_locked(document, layer) or layers.text_protected(document, layer):
+                return None  # a locked layer, or a text layer
         if layers.has_layers(image):
             image = layers.painted_image(image)
     except ImportError:

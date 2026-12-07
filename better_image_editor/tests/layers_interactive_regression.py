@@ -183,6 +183,8 @@ def run():
     check("Background keeps the pixels", pixel(image.bie_layers[1].image, 5, 5) == (1.0, 0.0, 0.0, 1.0),
           pixel(image.bie_layers[1].image, 5, 5))
     check("the new layer is transparent", pixel(top, 64, 64)[3] == 0.0, pixel(top, 64, 64))
+    check("the Background is locked", image.bie_layers[1].locked and not image.bie_layers[0].locked)
+    check("the new layer is active", image.bie_layers_index == 0)
 
     # 4. A real stroke paints the layer; the image gets the composite.
     with override():
@@ -333,6 +335,9 @@ def run():
     # 9. Merge Down and Flatten.
     image.bie_layers_index = 0
     merged_away = image.bie_layers[0].image.name
+    with override():
+        check("Merge Down is off onto a locked layer", not bpy.ops.bie.image_layer_merge_down.poll())
+    image.bie_layers[1].locked = False
     op("bie.image_layer_merge_down")
     check("Merge Down leaves one layer", len(image.bie_layers) == 1)
     check("and the merged layer image is not kept in the file", not kept_in_file(merged_away), merged_away)

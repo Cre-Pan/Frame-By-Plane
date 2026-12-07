@@ -9,7 +9,7 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   Add, Text, Image of the file, Group and Delete. Blend modes (Normal, Multiply, Screen, Overlay,
   Darken, Lighten, Add, Subtract, Difference), opacity, layer masks (white shows, black hides),
   Clipping Mask on the layer below and Lock Alpha; add, delete, duplicate, merge down, reorder and
-  flatten. The first `+` keeps the image as the Background layer. The editor paints the active
+  flatten. The first `+` keeps the image as the Background layer, locked, with a transparent layer above it to paint on. While a stroke goes on, the image (and so materials and the 3D View) follows it. The editor paints the active
   layer (or its mask) and shows the whole stack while you paint; the image itself always holds the
   composite of the visible layers, so materials and Image > Save see the sum. Layers are packed
   into the .blend. Single images only (no sequences, movies or UDIM tiles).

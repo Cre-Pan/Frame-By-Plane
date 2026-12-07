@@ -27,6 +27,7 @@ Image sequences, movies, tiled (UDIM) images and render results have no layers.
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import bpy
@@ -53,11 +54,14 @@ PANEL_CATEGORY = "Layers"
 # writes the composite again.
 PAINTING_PREFIXES = ("PAINT_OT_", "BIE_OT_IMAGE_SHAPE", "BIE_OT_IMAGE_SELECT")
 WATCH_INTERVAL = 0.12
+# While a stroke goes on, the image (seen by materials and the 3D View) and the
+# layer thumbnail are merged again this often.
+LIVE_INTERVAL = 0.25
 THUMBNAIL_SIZE = 96
 
 _MSGBUS_OWNER = object()
 _HANDLER = {"handle": None}
-_STATE = {"painting": False, "syncing": False, "select_tool": None}
+_STATE = {"painting": False, "syncing": False, "select_tool": None, "live_at": 0.0}
 # Image Editor spaces whose sidebar was already opened on the Layers tab.
 _OPENED_SPACES = set()
 # Image name -> Lock: the alpha a Lock Alpha layer keeps.
@@ -425,9 +429,9 @@ def update_thumbnail(image):
         return
     try:
         if _use_gpu():
-            _set_preview(image, render.image_thumbnail(image, THUMBNAIL_SIZE), opaque=True)
+            _set_preview(image, render.image_thumbnail(image, THUMBNAIL_SIZE))
         else:
-            _set_preview(image, _downscale(render.read_straight(image)), opaque=True)
+            _set_preview(image, _downscale(render.read_straight(image)))
     except Exception as exc:  # noqa: BLE001 - GPU errors are plain Exception
         warn_once("image_layers.thumbnail", "Could not update a layer thumbnail", exc)
 
@@ -490,12 +494,37 @@ def shown_documents():
     return list(documents.values())
 
 
+def text_protected(document, layer):
+    """A text layer's pixels come from its text (its mask can be painted)."""
+    return layer is not None and layer.is_text and not document.bie_edit_mask
+
+
+def _tell(message):
+    wm = getattr(bpy.context, "window_manager", None)
+    if wm is None or bpy.app.background:
+        return
+
+    def draw(menu, _context):
+        menu.layout.label(text=message)
+
+    try:
+        wm.popup_menu(draw, title="Layers", icon="INFO")
+    except (*DATA_ERRORS, TypeError):
+        pass
+
+
 def stroke_ended():
     """A stroke or a pixel tool ended: lock alpha, then merge again."""
     for document in shown_documents():
         layer = active_layer(document)
         if is_locked(document, layer):
-            restore_frozen(painted_image(document))
+            if restore_frozen(painted_image(document)):
+                _tell("The layer is locked: unlock it to paint")
+        elif text_protected(document, layer):
+            before = np.array(editing.read_pixels(layer.image), copy=True) if _usable(layer, document) else None
+            update_text_layer(document, layer)
+            if before is not None and not np.array_equal(before, editing.read_pixels(layer.image)):
+                _tell("Text layers cannot be painted: Rasterize Text first")
         elif layer is not None and layer.lock_alpha and layer.image is not None and not document.bie_edit_mask:
             restore_lock(layer.image)
         update_document(document)
@@ -753,7 +782,8 @@ def start_document(document):
     image.update()
     _STATE["syncing"] = True
     try:
-        _insert_layer(document, image, "Background", 0)
+        background = _insert_layer(document, image, "Background", 0)
+        background.locked = True  # paint on the layers above it
         document.bie_layers_index = 0
         document.bie_edit_mask = False
     finally:
@@ -906,12 +936,28 @@ def _follow_select_tool():
         area.tag_redraw()
 
 
+def _live_update():
+    """Merge again while painting, so the image and the thumbnail follow the stroke."""
+    now = time.monotonic()
+    if now - _STATE["live_at"] < LIVE_INTERVAL:
+        return
+    _STATE["live_at"] = now
+    for document in shown_documents():
+        layer = active_layer(document)
+        if layer is None or is_locked(document, layer) or text_protected(document, layer):
+            continue
+        update_document(document, thumbnails=False)
+        update_thumbnail(painted_image(document))
+
+
 def _watch():
     """Write the composite when a stroke (or a pixel tool) ends."""
     try:
         painting = _painting()
         if _STATE["painting"] and not painting:
             stroke_ended()
+        elif painting:
+            _live_update()
         _STATE["painting"] = painting
         if not painting:
             _follow_select_tool()

@@ -247,6 +247,13 @@ def run():
     check("\\n makes two lines", two.max() - two.min() > ys.max() - ys.min() + 10, (int(two.max() - two.min()), int(ys.max() - ys.min())))
     composite = pixels(document)
     check("the composite shows the text", (np.abs(composite[..., :3] - (0.0, 1.0, 0.0)).sum(axis=-1) < 0.1).sum() > 20)
+    drawn_text = pixels(text.image)
+    space.image = text.image
+    fill(text.image, (1.0, 0.0, 1.0, 1.0))
+    layers.stroke_ended()
+    check("a stroke on a text layer is taken back", np.allclose(pixels(text.image), drawn_text, atol=1.0 / 255.0))
+    with override():
+        check("filters are off on a text layer", not bpy.ops.bie.image_filter_blur.poll())
     op("bie.image_layer_rasterize")
     check("Rasterize keeps the pixels as a plain layer", not text.is_text)
 
@@ -400,6 +407,7 @@ def run():
 
     # Filters preview while their dialog is open; Esc puts the pixels back.
     layers.set_active(document, len(document.bie_layers) - 1)
+    document.bie_layers[-1].locked = False  # the Background starts locked
     target = document.bie_layers[-1].image
     original = pixels(target)
     region = next(r for r in area.regions if r.type == "WINDOW")
