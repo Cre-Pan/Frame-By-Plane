@@ -170,11 +170,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for test in interactive_regression timeline_link_regression; do
-            xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
-              --factory-startup --gpu-backend opengl --python-exit-code 1 \
-              --python "better_timeline/tests/$test.py"
-          done
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+            --factory-startup --gpu-backend opengl --python-exit-code 1 \
+            --python better_timeline/tests/interactive_regression.py
+          # Simulated mouse events drag an area edge (Timeline down to its header).
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+            --factory-startup --gpu-backend opengl --enable-event-simulate --python-exit-code 1 \
+            --python better_timeline/tests/timeline_link_regression.py
 
   better-grease-pencil:
     name: Better Grease Pencil (Blender ${{ matrix.blender }})

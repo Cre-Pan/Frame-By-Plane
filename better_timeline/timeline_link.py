@@ -64,6 +64,21 @@ _MIN_FOLLOW_SPAN = 2.0
 # zooming out cannot widen it again, since each step scales its width. It
 # never leads and is put back by the next alignment.
 _COLLAPSED_SPAN = 1.0e-3
+# Frames this far out are beyond any scene (Blender stops at 1048574) and
+# beyond the float precision of the View2D: such a view is broken.
+_FAR_FRAME = 1.0e7
+# A time editor dragged down to its header keeps a WINDOW region a couple of
+# pixels tall, reported at x 0, with no room for its View2D. Zooming or
+# panning it then throws its view out to billions of frames, a grey plane
+# that no zoom brings back, so such a region is left out of the link until it
+# is opened again.
+_MIN_REGION_HEIGHT = 16.0
+_VIEW_ALL_OPERATORS = {
+    "DOPESHEET_EDITOR": ("action", "view_all"),
+    "GRAPH_EDITOR": ("graph", "view_all"),
+    "NLA_EDITOR": ("nla", "view_all"),
+    "SEQUENCE_EDITOR": ("sequencer", "view_all"),
+}
 
 # Region key -> (window x of the region, region width, pixels per frame,
 # window x of frame 0). Plain numbers only: no RNA survives between ticks.
@@ -105,7 +120,7 @@ def _time_regions():
             if area.type not in _TIME_SPACE_TYPES or not _space_is_time_editor(area.spaces.active):
                 continue
             for region in area.regions:
-                if region.type == "WINDOW" and region.width > 1 and region.height > 1:
+                if region.type == "WINDOW" and region.width > 1 and region.height >= _MIN_REGION_HEIGHT * _ui_scale():
                     yield _region_key(window, area, region), window, area, region
                     break
 
@@ -201,16 +216,25 @@ def _finite(*values):
     return all(math.isfinite(value) for value in values)
 
 
+def _usable(left, right):
+    """True if a view from frame ``left`` to ``right`` can lead or be zoomed."""
+    return (
+        _finite(left, right)
+        and right - left >= _COLLAPSED_SPAN
+        and max(abs(left), abs(right)) <= _FAR_FRAME
+    )
+
+
 def _measure(region, shift=0.0):
     """Return (region x, width, pixels per frame, window x of Sequencer frame 0, shift).
 
-    None for a collapsed view (see ``_COLLAPSED_SPAN``): it cannot lead.
+    None for a collapsed or broken view (see ``_usable``): it cannot lead.
     """
     view = region.view2d
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if not _finite(left, right) or span < _COLLAPSED_SPAN:
+    if not _usable(left, right):
         return None
     scale = float(region.width) / span
     return (float(region.x), float(region.width), scale, float(region.x) - (left + shift) * scale, shift)
@@ -261,7 +285,7 @@ def _frame_to_pixels(region, frames):
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if not _finite(left, right) or span < _COLLAPSED_SPAN:
+    if not _usable(left, right):
         return None
     scale = float(region.width) / span
     return tuple((float(frame) - left) * scale for frame in frames)
@@ -291,6 +315,37 @@ def _view_x(region):
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     return left, right
+
+
+def _reset_view(window, area, region):
+    """Bring a broken view (far out or not a number) back with View All.
+
+    The zoom and pan operators work in steps of the current view, which a
+    broken view cannot take; View All sets the view outright. Smooth View is
+    turned off for the call so the view is final at once.
+    """
+    left, right = _view_x(region)
+    if _finite(left, right) and max(abs(left), abs(right)) <= _FAR_FRAME:
+        return
+    module, name = _VIEW_ALL_OPERATORS.get(area.type, (None, None))
+    operator = getattr(getattr(bpy.ops, module, None), name, None) if module else None
+    if operator is None:
+        return
+    view = getattr(getattr(bpy.context, "preferences", None), "view", None)
+    smooth = getattr(view, "smooth_view", None)
+    try:
+        if smooth:
+            view.smooth_view = 0
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            operator()
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.reset", "Could not reset a broken timeline view", exc)
+    finally:
+        if smooth:
+            try:
+                view.smooth_view = smooth
+            except DATA_ERRORS:
+                pass
 
 
 def _apply_range(window, area, region, first, last):
@@ -330,7 +385,7 @@ def _apply_range(window, area, region, first, last):
                         return
                     left, right = _view_x(region)
                     span = right - left
-                    if not _finite(left, right) or span < _COLLAPSED_SPAN:
+                    if not _usable(left, right):
                         return
                 offset = round((float(first) - left) * width / span)
                 if abs(offset) > 1.0e8:
@@ -655,6 +710,8 @@ def sync_linked_timelines():
             first, last = _target_range(leader_window, leader_region, leader_state, window, region, shift)
             if _range_matches(region, first, last):
                 continue
+            if current.get(key) is None:
+                _reset_view(window, area, region)
             _apply_range(window, area, region, first, last)
             current[key] = _measure(region, shift)
             moved = True
