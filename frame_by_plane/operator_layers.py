@@ -119,6 +119,33 @@ def _fbp_arm_collection_row_selection_guard(scene, collection_name, tree_index):
         pass
 
 
+def _fbp_plane_group_controller(collection):
+    """The controller of a plane group collection, or ``None``."""
+    try:
+        from .plane_groups import is_plane_group
+        from .group_controller import group_controller
+    except ImportError:
+        return None
+    if not is_plane_group(collection):
+        return None
+    return group_controller(collection)
+
+
+def _fbp_refresh_group_row_states(context):
+    """Write the Select/Visible state of the group rows now and redraw.
+
+    Group rows keep a copy of their state that an idle check refreshes on
+    the next redraw; a selection made from the list shows at once.
+    """
+    try:
+        from .ui_layout import fbp_refresh_layer_tree_group_snapshots
+        from .core import fbp_tag_view3d_ui_redraw
+        if fbp_refresh_layer_tree_group_snapshots(context):
+            fbp_tag_view3d_ui_redraw()
+    except (ImportError, *FBP_DATA_IO_ERRORS):
+        pass
+
+
 def _fbp_ui_name_click_key(operator):
     return (
         str(getattr(operator, "target_type", "") or ""),
@@ -1492,6 +1519,13 @@ class FBP_OT_UIListNameAction(Operator):
                     targets = _fbp_tree_selection_targets(
                         scene, anchor, current_index, list_mode
                     )
+                elif list_mode != 'GP':
+                    # A plane group with a controller is selected as its
+                    # controller, as a click in the viewport does, so G, R,
+                    # S and I move the whole group.
+                    controller = _fbp_plane_group_controller(coll)
+                    if controller is not None:
+                        targets = [controller]
                 _fbp_ensure_object_mode(context)
                 if not self.use_ctrl:
                     _fbp_deselect_layer_objects(context)
@@ -1552,7 +1586,12 @@ class FBP_OT_UIListNameAction(Operator):
         return {'CANCELLED'}
 
     def execute(self, context):
-        return self._rename(context) if self.rename_mode else self._select(context)
+        if self.rename_mode:
+            return self._rename(context)
+        result = self._select(context)
+        if self.target_type in {'LAYER', 'GP_CANVAS', 'COLLECTION'}:
+            _fbp_refresh_group_row_states(context)
+        return result
 
 class FBP_OT_SelectLayerExclusive(Operator):
     bl_idname      = "fbp.select_layer_exclusive"
@@ -4414,7 +4453,17 @@ class FBP_OT_ToggleCollectionState(Operator):
         if getter is None or setter is None:
             return {'CANCELLED'}
         try:
-            setter(collection, not bool(getter(collection)))
+            controller = (
+                _fbp_plane_group_controller(collection)
+                if str(self.state or "") == 'SELECT' else None
+            )
+            if controller is not None:
+                # A plane group with a controller is selected as its
+                # controller, as a click in the viewport does.
+                from .plane_groups import select_group
+                select_group(context, collection, toggle=True)
+            else:
+                setter(collection, not bool(getter(collection)))
             scene = getattr(context, "scene", None)
             if scene is not None:
                 scene.fbp_layer_tree_signature = ""

@@ -45,6 +45,14 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 - Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
+### Plane groups in the Layer List
+
+- **Right-click on a Layer List row works again:** the Frame By Plane entries (Rename, Select, Move, Duplicate, Delete...) were added to a menu Blender 5 no longer has, so the right-click menu showed only Blender's own two entries.
+- **Select a group from the Layer List:** a click on a group's name selects the group as a click in the viewport does: its controller when it has one (so G, R, S and I move the whole group, and Layer Settings shows Group Opacity, Ungroup and Duplicate), otherwise all its layers. The group's Select box shows the selection at once; it used to stay off until the pointer moved, and a click on it then deselected the group.
+- **Color a group:** a click on the group's color icon in the Layer List, or Color in its right-click menu, colors the group's row and its rig. The layers keep their own color.
+- **Duplicate Group** in the right-click menu, in the Layer Options menu with a group row active, and next to Ungroup in Layer Settings: copies the group with its layers, inner groups and controller next to the original, and selects the copy.
+- **Group rig after Origin to 3D Cursor:** the group's rig stays on its planes. It moved to the depth of the 3D cursor (where the layer origins went), and Add Group Controller put the controller on the cursor instead of in the middle of the planes.
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.

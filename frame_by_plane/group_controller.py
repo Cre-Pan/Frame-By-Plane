@@ -20,6 +20,8 @@ where it was.
 
 from __future__ import annotations
 
+import re
+
 import bpy
 from bpy.props import BoolProperty, FloatProperty, PointerProperty, StringProperty
 from bpy.types import Operator
@@ -157,6 +159,21 @@ def _set_parent_keep_world(obj, parent):
         obj.matrix_world = world
 
 
+def _member_position(member):
+    """Where a member of the group is seen: the middle of a layer's plane
+    (its origin can be anywhere, as after Origin to 3D Cursor), or the
+    origin of a child group's controller."""
+    if _is_layer(member):
+        try:
+            from .layer_origin import layer_geometry_center
+            center = layer_geometry_center(member)
+        except ImportError:
+            center = None
+        if center is not None:
+            return Vector(center)
+    return member.matrix_world.translation.copy()
+
+
 def create_group_controller(context, collection):
     """Add a controller to ``collection``; returns ``(controller, skipped)``.
 
@@ -183,7 +200,7 @@ def create_group_controller(context, collection):
 
     center = Vector((0.0, 0.0, 0.0))
     for member in adopted:
-        center += member.matrix_world.translation
+        center += _member_position(member)
     center /= max(1, len(adopted))
 
     controller = bpy.data.objects.new(f"{collection.name}{CONTROLLER_SUFFIX}", None)
@@ -396,6 +413,265 @@ class FBP_OT_DissolvePlaneGroup(Operator):
         return {'FINISHED'}
 
 
+# -- Layer List: color and duplicate ------------------------------------------
+
+COLLECTION_COLOR_ITEMS = (
+    ('NONE', "None", "No color"),
+    ('COLOR_01', "Red", "Red"),
+    ('COLOR_02', "Orange", "Orange"),
+    ('COLOR_03', "Yellow", "Yellow"),
+    ('COLOR_04', "Green", "Green"),
+    ('COLOR_05', "Cyan", "Cyan"),
+    ('COLOR_06', "Purple", "Purple"),
+    ('COLOR_07', "Magenta", "Magenta"),
+)
+
+
+def _refresh_layer_list(context):
+    try:
+        from .operator_layers import _fbp_refresh_group_row_states
+        _fbp_refresh_group_row_states(context)
+    except ImportError:
+        pass
+    _tag_viewports()
+
+
+def set_collection_color(context, collection, color_tag):
+    """Color a Layer List collection (its row and its group rig). The layers
+    keep their own color."""
+    try:
+        from .layers import set_collection_color_tag
+    except ImportError:
+        return False
+    set_collection_color_tag(collection, color_tag)
+    try:
+        # The row shows this color instead of the shared color of its layers.
+        collection.fbp_color_tag_explicit = True
+    except FBP_DATA_ERRORS:
+        pass
+    _refresh_layer_list(context)
+    return True
+
+
+def draw_collection_color_items(layout, collection_name):
+    from .constants import fbp_collection_color_icon
+    for token, label, _description in COLLECTION_COLOR_ITEMS:
+        op = layout.operator(
+            "fbp.set_collection_color", text=label, icon=fbp_collection_color_icon(token),
+        )
+        op.collection_name = collection_name
+        op.color_tag = token
+
+
+class FBP_OT_SetCollectionColor(Operator):
+    bl_idname = "fbp.set_collection_color"
+    bl_label = "Collection Color"
+    bl_description = "Color this group or collection: its row in the Layer List and its group rig. The layers keep their own color"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    collection_name: StringProperty(name="Collection", default="", options={'SKIP_SAVE', 'HIDDEN'})
+    color_tag: StringProperty(
+        name="Color",
+        description="Color tag to set; empty opens the list of colors",
+        default="",
+        options={'SKIP_SAVE', 'HIDDEN'},
+    )
+
+    def invoke(self, context, _event):
+        if self.color_tag:
+            return self.execute(context)
+        name = self.collection_name
+        if bpy.data.collections.get(name) is None:
+            return {'CANCELLED'}
+
+        def draw(menu, _context):
+            draw_collection_color_items(menu.layout, name)
+
+        context.window_manager.popup_menu(draw, title="Color", icon='COLOR')
+        # The menu's own entries record the change.
+        return {'CANCELLED'}
+
+    def execute(self, context):
+        collection = bpy.data.collections.get(self.collection_name)
+        valid = {token for token, _label, _description in COLLECTION_COLOR_ITEMS}
+        if collection is None or self.color_tag not in valid:
+            return {'CANCELLED'}
+        set_collection_color(context, collection, self.color_tag)
+        return {'FINISHED'}
+
+
+def _copy_collection_settings(source, target):
+    """Frame By Plane settings of a collection (plane group, rig, color...)."""
+    try:
+        target.color_tag = source.color_tag
+    except FBP_DATA_ERRORS:
+        pass
+    for prop in tuple(getattr(source.bl_rna, "properties", ()) or ()):
+        identifier = str(getattr(prop, "identifier", "") or "")
+        if not (identifier.startswith("fbp_") or identifier.startswith("is_fbp")):
+            continue
+        if getattr(prop, "is_readonly", False) or prop.type in {'POINTER', 'COLLECTION'}:
+            continue
+        try:
+            setattr(target, identifier, getattr(source, identifier))
+        except FBP_DATA_ERRORS + (AttributeError,):
+            continue
+
+
+def _scene_layer_names(scene):
+    return {
+        obj.name for obj in tuple(getattr(scene, "objects", ()) or ())
+        if bool(getattr(obj, "is_fbp_control", False))
+    }
+
+
+def _duplicate_layer(context, rig):
+    """Duplicate one layer with the Layer List's own Duplicate; returns it."""
+    scene = context.scene
+    before = _scene_layer_names(scene)
+    try:
+        result = bpy.ops.fbp.duplicate_selected_layers('EXEC_DEFAULT', rig_name=rig.name)
+    except (RuntimeError, AttributeError) as exc:
+        fbp_warn(f"Could not duplicate layer {rig.name}", exc)
+        return None
+    if 'FINISHED' not in result:
+        return None
+    for name in _scene_layer_names(scene) - before:
+        obj = bpy.data.objects.get(name)
+        if obj is not None and _is_layer(obj):
+            return obj
+    return None
+
+
+def duplicate_layer_collection(context, collection, parent=None):
+    """Copy ``collection`` with its layers, child collections and controller.
+
+    The copy goes next to the original (or into ``parent``); every layer is
+    a full duplicate (plane, materials, frames, effects) where the original
+    is. Returns ``(new collection, new layers, {original: copy})``.
+    """
+    scene = context.scene
+    try:
+        from .operator_layers import (
+            _fbp_canonical_collection_parent,
+            _fbp_move_stack_object_to_collection,
+            _fbp_unique_collection_name,
+        )
+    except ImportError:
+        return None, [], {}
+    if parent is None:
+        parent = _fbp_canonical_collection_parent(scene, collection) or scene.collection
+    # "Group.001" copies as "Group.002", not "Group.001.001".
+    base = re.sub(r"\.\d{3}$", "", collection.name) or collection.name
+    copy = bpy.data.collections.new(_fbp_unique_collection_name(base))
+    parent.children.link(copy)
+    _copy_collection_settings(collection, copy)
+    domain = str(getattr(collection, "fbp_layer_list_domain", "PLANES") or "PLANES")
+
+    mapping = {}
+    layers = []
+    controller = group_controller(collection)
+    if controller is not None:
+        new_controller = controller.copy()
+        new_controller.name = f"{copy.name}{CONTROLLER_SUFFIX}"
+        animation = getattr(controller, "animation_data", None)
+        if animation is not None and animation.action is not None:
+            new_controller.animation_data.action = animation.action.copy()
+        copy.objects.link(new_controller)
+        copy.fbp_group_controller = new_controller
+        mapping[controller] = new_controller
+
+    for obj in tuple(collection.objects):
+        if _is_layer(obj):
+            new_rig = _duplicate_layer(context, obj)
+            if new_rig is None:
+                continue
+            _fbp_move_stack_object_to_collection(scene, new_rig, copy, domain)
+            mapping[obj] = new_rig
+            layers.append(new_rig)
+    for child in tuple(collection.children):
+        _child, child_layers, child_mapping = duplicate_layer_collection(context, child, copy)
+        layers.extend(child_layers)
+        mapping.update(child_mapping)
+    return copy, layers, mapping
+
+
+def _relink_parents(mapping):
+    """Copies whose parent was copied too follow the copy, staying where they are."""
+    for new in tuple(mapping.values()):
+        parent = getattr(new, "parent", None)
+        replacement = mapping.get(parent) if parent is not None else None
+        if replacement is None:
+            continue
+        try:
+            inverse = new.matrix_parent_inverse.copy()
+            new.parent = replacement
+            new.matrix_parent_inverse = inverse
+        except FBP_DATA_ERRORS:
+            continue
+
+
+class FBP_OT_DuplicateLayerCollection(Operator):
+    bl_idname = "fbp.duplicate_layer_collection"
+    bl_label = "Duplicate Group"
+    bl_description = (
+        "Duplicate this group or collection with all its layers, inner groups and "
+        "group controller. The copy sits on the original and is selected"
+    )
+    bl_options = {'REGISTER', 'UNDO'}
+
+    collection_name: StringProperty(name="Collection", default="", options={'SKIP_SAVE', 'HIDDEN'})
+
+    @classmethod
+    def poll(cls, context):
+        return getattr(context, "mode", "OBJECT") == 'OBJECT' and getattr(context, "scene", None) is not None
+
+    def execute(self, context):
+        collection = bpy.data.collections.get(self.collection_name)
+        if collection is None:
+            self.report({'WARNING'}, "Select a group in the Layer List first")
+            return {'CANCELLED'}
+        copy, layers, mapping = duplicate_layer_collection(context, collection)
+        if copy is None:
+            return {'CANCELLED'}
+        if not layers:
+            for obj in tuple(copy.all_objects):
+                bpy.data.objects.remove(obj, do_unlink=True)
+            for child in tuple(copy.children_recursive):
+                bpy.data.collections.remove(child)
+            bpy.data.collections.remove(copy)
+            self.report({'WARNING'}, f"{collection.name} has no layers to duplicate")
+            return {'CANCELLED'}
+        _relink_parents(mapping)
+        context.view_layer.update()
+        _refresh_layer_opacity(layers)
+        try:
+            from .operator_common import _fbp_refresh_layer_tree
+            _fbp_refresh_layer_tree(context)
+        except ImportError:
+            pass
+        self._select_copy(context, copy)
+        self.report({'INFO'}, f"Duplicated {collection.name} as {copy.name}: {len(layers)} layer(s)")
+        return {'FINISHED'}
+
+    @staticmethod
+    def _select_copy(context, copy):
+        scene = context.scene
+        rows = tuple(getattr(scene, "fbp_layer_tree_rows", ()) or ())
+        index = next((
+            i for i, row in enumerate(rows)
+            if str(getattr(row, "row_type", "") or "") == "GROUP"
+            and str(getattr(row, "collection_name", "") or "") == copy.name
+        ), -1)
+        try:
+            bpy.ops.fbp.ui_list_name_action(
+                'EXEC_DEFAULT', target_type='COLLECTION', collection_name=copy.name,
+                tree_index=index, list_mode='PLANES',
+            )
+        except (RuntimeError, AttributeError):
+            pass
+
+
 def whole_group_selected(context):
     """The plane group selected as a whole (its controller, or all of its
     layers and nothing else of it), or ``None``."""
@@ -425,11 +701,20 @@ def draw_group_controller(layout, collection):
         row.prop(controller, "fbp_group_opacity", text="Group Opacity", slider=True)
         op = row.operator("fbp.remove_group_controller", text="", icon='X')
         op.group_name = collection.name
-    op = layout.operator("fbp.dissolve_plane_group", text="Ungroup", icon='UNLINKED')
+    row = layout.row(align=True)
+    op = row.operator("fbp.dissolve_plane_group", text="Ungroup", icon='UNLINKED')
     op.group_name = collection.name
+    op = row.operator("fbp.duplicate_layer_collection", text="Duplicate", icon='DUPLICATE')
+    op.collection_name = collection.name
 
 
-_CLASSES = (FBP_OT_AddGroupController, FBP_OT_RemoveGroupController, FBP_OT_DissolvePlaneGroup)
+_CLASSES = (
+    FBP_OT_AddGroupController,
+    FBP_OT_RemoveGroupController,
+    FBP_OT_DissolvePlaneGroup,
+    FBP_OT_SetCollectionColor,
+    FBP_OT_DuplicateLayerCollection,
+)
 
 
 def register():

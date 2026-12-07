@@ -3157,6 +3157,14 @@ def _collection_ui_members(collection):
 
 
 def get_collection_selected(self):
+    # A plane group with a controller is selected as its controller.
+    controller = getattr(self, "fbp_group_controller", None)
+    if controller is not None and bool(getattr(self, "fbp_plane_group", False)):
+        try:
+            if controller.name in self.objects and controller.select_get():
+                return True
+        except FBP_DATA_ERRORS:
+            pass
     rigs, gp_canvases = _collection_ui_members(self)
     members = tuple(rigs) + tuple(gp_canvases)
     try:
