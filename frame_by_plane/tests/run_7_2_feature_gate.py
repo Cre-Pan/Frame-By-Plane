@@ -39,6 +39,7 @@ TESTS = (
     "mask_stack_operation_regression.py",
     "group_rig_options_regression.py",
     "paint_layers_regression.py",
+    "plane_group_list_regression.py",
 )
 
 
