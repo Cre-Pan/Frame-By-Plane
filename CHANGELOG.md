@@ -45,6 +45,12 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 - Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
+### Asset libraries for effects
+
+- **Plane effects load from a bundled .blend:** the 108 shader and geometry effect groups now ship in `assets/effects_library`, generated from the Python builders by `tools/build_effects_library.py`. Adding an effect appends its group instead of building it; heavy effects open up to 30 times faster (Stained Glass 1.84 s to 0.06 s, Gaussian Blur 1.23 s to 0.04 s). A group is used only when its revision matches the effect; otherwise the builder makes it as before. The folder is also a Blender asset library (Frame by Plane > Plane > Effects, Masks, Deform).
+- **Depth-aware compositor effects (Blender 5.3):** Depth Blur, Depth Fog, Depth Outline, Masked Blur, Masked Grade, Painterly, Posterize and Masked Pixelate, from Add Scene Effect > Frame By Plane in the Compositor tab or from the Frame By Plane menu of the node editor. Each has Factor and a Mask panel (Everywhere, Depth Range, Radial, Linear, Luminance, Invert, Show Mask). Adding one binds it to the scene and turns on the Z pass. Depth / Shape Mask and Scene Depth are also available as nodes.
+- Frame By Plane's own compositor tree no longer replaces whichever Scene Effect is active in the 5.3 stack: it keeps its own entry at the top, and the effects above run after it.
+
 ### Masks
 
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
