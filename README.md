@@ -19,7 +19,7 @@ Its roots are in the layered tradition of animation: Lotte Reiniger's silhouette
 * Frame List to reorder, duplicate, reverse, split and merge frames
 * Loop, Ping-Pong and One Shot playback with custom FPS, offset and first/last frame holds
 * 60+ image effects, 15+ masks and 25+ Geometry Nodes mesh effects
-* Grease Pencil Drawing Planes, Grease Pencil masks and a Magnetic Scrub Bar
+* Grease Pencil Drawing Planes and Grease Pencil masks
 * Multiplane setups with generated camera, depth distribution and parallax
 * Blender-native compositor layers, Project Doctor and Performance Dashboard
 * `Z` Pie Menu, Live Tutorial and an interface in six languages
@@ -76,6 +76,24 @@ Your own Shader or Geometry Nodes groups can be registered as **custom effects**
 
 ---
 
+## ➕ The Better add-ons
+
+Tools that work in any Blender project, not only on Frame By Plane layers, are moving
+into separate add-ons from this repository, so each one can change without touching the
+others:
+
+* **Better Timeline** (`better_timeline/`): Scrub Bar (hold `<` in the Viewport), Link
+  Timelines, playback buttons and Apply Stepped in the Graph Editor.
+* **Better Grease Pencil** (`better_grease_pencil/`): Quick Shape, the shape tools and Shape
+  Gizmo, Round Corners, separate Stroke/Fill colors, Flat Strokes and Clipping Masks.
+* **Better Image Editor** (`better_image_editor/`): Erase tool, paint bars and Randomize,
+  shape tools and Quick Shape, and pixel selection with copy, paste, duplicate and move in
+  the Image Editor's Paint mode.
+
+Enable each Better add-on next to Frame By Plane once: it imports your settings.
+
+---
+
 ## 🥧 Z Pie Menu and custom icons
 
 ![Custom icons and Z Pie Menu](docs/images/description/13-icone-pie.jpg)
@@ -100,13 +118,14 @@ Built on Blender's own image, sequence and movie datablocks, so scenes render wi
 
 ---
 
-## Prepared update: 9.1.0
+## Prepared update: 10.0.0
 
+- **Better add-ons:** Scrub Bar, Link Timelines and the playback buttons move to **Better Timeline**; Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors to **Better Grease Pencil**. New: **Better Image Editor**. See [The Better add-ons](#-the-better-add-ons).
 - **Faster masks:** Grease Pencil masks rebuild in a fraction of the time; Mask Stack operations switch instantly.
 - **Undo (Ctrl+Z)** steps for the Pen, Ctrl+G / Ctrl+Shift+G, Tab and plane groups.
 - **Clean blurs at large radii** and plane effect fixes (Seed, Stepped, Emission); Frame Stack without OpenImageIO.
 
-See the [9.1.0 release notes](release-notes/9.1.0.md). It also includes everything from 9.0.1:
+See the [10.0.0 release notes](release-notes/10.0.0.md). It also includes everything from 9.0.1:
 
 ### 9.0.1
 
@@ -191,11 +210,11 @@ See the complete [7.2.0 release notes](release-notes/7.2.0.md).
 
 | Computer | Release asset |
 |---|---|
-| Most Windows PCs | `frame_by_plane-9.1.0-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-9.1.0-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-9.1.0-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-9.1.0-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-9.1.0-linux_x64.zip` |
+| Most Windows PCs | `frame_by_plane-10.0.0-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-10.0.0-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-10.0.0-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-10.0.0-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-10.0.0-linux_x64.zip` |
 
 > [!IMPORTANT]
 > Do not install GitHub's automatically generated **Source code (zip)** archive. Install one of the Frame By Plane release assets listed above.
@@ -227,6 +246,8 @@ Bug reports should include Blender version, operating system, reproduction steps
 
 ```text
 frame_by_plane/       Blender extension source, tests, assets and bundled wheels
+better_timeline/      Better Timeline add-on (Scrub Bar, Link Timelines, playback buttons)
+shared/               Helpers shared by the Better add-ons, copied into each as _shared/
 .github/              Issue templates and validation workflow
 docs/                 Installation, features, troubleshooting and release docs
 tools/                Repository validation and platform build scripts
@@ -253,6 +274,14 @@ python frame_by_plane/tests/run_blender_lts.py \
 ```
 
 Windows users can run `tools/build_release.ps1`; macOS and Linux users can run `tools/build_release.sh`.
+
+A Better add-on is one ZIP for every platform (no wheels). After editing `shared/`, copy it
+into the add-ons first:
+
+```bash
+python tools/sync_shared.py
+blender --command extension build --source-dir ./better_timeline --output-dir ./dist
+```
 
 ## Contributing and license
 

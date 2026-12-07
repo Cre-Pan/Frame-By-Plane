@@ -144,9 +144,9 @@ try:
     assert tutorial._run_draw_task_action(bpy.context, "draw_both")
     assert tutorial._detect_draw_both(bpy.context, state)
 
-    color_state = obj.fbp_gp_vertex_color_state
+    # Without Better Grease Pencil the tutorial watches Blender's brush colors.
     assert not tutorial._detect_draw_colors(bpy.context, state)
-    color_state.fill_color = (0.2, 0.6, 0.9, 1.0)
+    paint.brush.color = (0.2, 0.6, 0.9)
     assert tutorial._detect_draw_colors(bpy.context, state)
 
     scene.tool_settings.use_keyframe_insert_auto = False

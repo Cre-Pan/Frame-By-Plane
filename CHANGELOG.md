@@ -2,11 +2,48 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [9.1.0] - Unreleased
+## [10.0.0] - Unreleased
+
+Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. The tools that work in any Blender project move to three separate add-ons from this repository: **Better Timeline**, **Better Grease Pencil** and **Better Image Editor**. Enable them next to Frame By Plane once and they copy your settings.
+
+### Better Timeline (new add-on)
+
+- **Scrub Bar, Link Timelines and the playback buttons moved to a separate add-on, Better Timeline** (`better_timeline/` in this repository), together with **Apply Stepped** for the Graph Editor. Frame By Plane no longer registers them; a note in Preferences > Timing and Playback says where they went. With both add-ons enabled, Better Timeline copies the Scrub Bar and playback button settings once; Scrub Bar bookmarks saved in `.blend` files keep working.
+- Better Timeline has its own operators (`btl.*`), shortcuts (hold `<`), preferences and Italian, Spanish, French, German, Japanese and Simplified Chinese translations, and is one ZIP for every platform.
+- Undo/Redo still keeps the frame chosen with the Scrub Bar: Better Timeline now does it with its own handlers.
+- Better Timeline 1.0.1: with Frame By Plane 9 enabled too, the "current frame" buttons beside Start/End came twice, and after replacing Frame By Plane 9 in the same session Start and End disappeared from the time editor headers. Better Timeline now draws on Blender's own header function, under any Frame By Plane wrapper.
+- Better Timeline 1.0.2: with Link Timelines on and several time editors stacked (Timeline, Graph Editor, Sequencer), zooming one editor far in could squeeze another down to nothing: it lost its frame ruler, grid and playhead, and zooming it out or zooming the others no longer brought it back. A linked editor now keeps at least two frames in view when the leader zooms in deeper, and an editor zoomed in to nothing is widened again from the others. Dragging an editor's edge until a Timeline above it shows only its header no longer throws that Timeline's view out to billions of frames (a grey plane with no playhead that no zoom brought back): an editor showing only its header is left out of the link until it is opened again, and a view already thrown out, also one saved in a file, is reset with View All.
+- Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
+- The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
+- New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+
+### Better Grease Pencil (new add-on)
+
+- **Quick Shape, the shape tools and Shape Gizmo, Round Corners and the separate Stroke/Fill colors moved to a separate add-on, Better Grease Pencil** (`better_grease_pencil/` in this repository). Frame By Plane no longer registers them; a note in its Preferences says where they went. With both add-ons enabled, Better Grease Pencil copies the Quick Shape settings once. Shapes drawn with Frame By Plane keep their stroke data, so the Shape Gizmo still edits them.
+- Better Grease Pencil also brings **Flat Strokes** (strokes drawn flat on a plane or a surface, limited to a layer, group or material) and **Clipping Masks** in the layer list, which were never released in Frame By Plane.
+- Its operators are `bgp.*`; the shortcuts stay the same (`Ctrl+B` Round Corners, `Shift+X` sample a stroke color, hold the pen for Quick Shape).
+- The Live Tutorial reads the Draw colors from Blender's own brush when Better Grease Pencil is not enabled.
+- CI runs Better Grease Pencil's background and Xvfb tests on Blender 5.2 and 5.3.
+- **Flat Strokes, simpler and closer to Grease Pencil:** the work is done by four node groups shared by every object (Flat Strokes · Prepare, Ribbon, Dots, Fill); the node group of an object only routes its strokes, one framed row of a few nodes per material, instead of hundreds of nodes. New modifier inputs: **Emission** (off: the strokes are lit by the scene like paint) and **Layer Gap** (each stroke lies a little above the previous one, so strokes and fills keep the drawing order instead of flickering, in Material and in Solid mode). Fills follow Blender 5.3 Grease Pencil: only strokes with a fill are filled, strokes of one fill make holes, and fill-only strokes draw no outline (open lines used to get black fills).
+- **Flat Strokes in Cycles:** see-through strokes no longer render black where many of them overlap (dense Dots, textured brushes). Each one costs Cycles a transparent bounce, so Flat Strokes raises the scene's Transparent bounces when needed (never lowers them), and the value is in the Materials panel while Cycles is the engine. Emissive strokes no longer light the scene around them, so no glow on the backdrop.
+- **Flat Strokes icon right after the tool settings:** in Draw Mode it follows Advanced, Stroke and Cursor. Before it was added after the header's spacer, at the far right edge, where the brush settings pushed it out of view, so it seemed to disappear.
+- **Flat Strokes keeps track of renames:** a renamed Flat Strokes modifier is still found (turning the icon off and on no longer adds a second modifier), and renaming a Grease Pencil material renames its flat material instead of making a new one, so node edits stay. A duplicated Grease Pencil material gets its own flat material.
+- **Flat Dots as opaque in Cycles as in EEVEE:** the dots of one stroke lay in one plane, and Cycles does not stack see-through faces at the same depth, so dense textured brushes (Oil and similar) rendered much more transparent than in EEVEE and Grease Pencil. The dots of a stroke now climb a tiny step each, within half a Layer Gap.
+- **Flat materials can be edited:** the new Materials sub-panel of the Flat Strokes modifier lists the flat materials, and the node button opens each one in a pinned Shader Editor (they are not in the object's slots, so the editor could not show them). Edits stay: a change of the Grease Pencil material now only updates the named nodes GP Color, GP Alpha, GP Mix, GP Texture and GP Pixel Size; the tree is generated again only when a texture is added or removed or the Line/Dots/Squares mode changes.
+
+### Better Image Editor (new add-on)
+
+- **Better Image Editor** (`better_image_editor/` in this repository) brings to the Image Editor's Paint mode: the Tool Settings bar and toolbar shown once when an editor starts painting, an **Erase** tool right below Paint, **Randomize** in the Stroke popover, **shape tools** (Line, Arrow, Arc, Rectangle, Ellipse, Polygon, Star) and **Quick Shape**, and **pixel selection** (Box, Ellipse, Lasso) with copy, cut, paste (also from the system clipboard), duplicate, move with a gizmo and delete. These were developed for Frame By Plane and are released only here. The Erase tool needs Blender 5.3 (in 5.2 activating an eraser brush jumps back to the Paint tool); everything else works in 5.2 too.
+- **Layers** for the Image Editor: a Layers tab in the sidebar (opened once when an editor starts painting) with a list in the style of Frame By Plane's layer list (drag grip, Clipping Mask icon, thumbnails, mask thumbnail, blend badge, Lock Alpha, visibility). Blend modes, opacity, layer masks, Clipping Mask and Lock Alpha; add, delete, duplicate, merge down, reorder and flatten. The editor paints the active layer or its mask and draws the whole stack while painting (merged on the GPU); the image always holds the composite of the visible layers, written when a stroke or a pixel tool ends, on Undo/Redo and before saving. Layer images are packed into the .blend.
+- **Layer groups** (folders with blend mode, opacity, visibility, open/close; layers move into and out of them with the arrows or the grip) and editable **text layers** (typed right on the image, Shift+Enter for a new line; text, font, size, color, position, alignment, line spacing; Rasterize Text to paint on them) for the Image Editor. **Open Image** / **Image** add an image file or an image of the file (a texture) as a layer. Picking a select tool selects the active layer's pixels, so its transform gizmo shows at once. Undo after Flatten, Remove or Merge Down brings the layers back with their pixels. The layer row reads grip, group arrow, thumbnail, mask, Clipping Mask, name, then Lock Alpha, visibility and a Lock; the buttons beside the list are a settings menu, Add, Text, Image, Group and Delete. **Merge Group** merges a group into one layer. Filters and adjustments preview in the image while their dialog is open. The first `+` keeps the image as a locked Background with a transparent layer above it, active. Text layers cannot be painted (strokes are taken back; filters are off). While a stroke goes on, the image (materials, 3D View) and the layer thumbnail follow it.
+- **Filters and Adjustments** for the Image Editor: Blur, Sharpen, Add Noise, Pixelate, Make Seamless, Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves (Blender's curve editor), Invert and Desaturate, on the active layer and inside the pixel selection; **Transform** selects a layer's pixels for the gizmo.
+- Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
+- CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 
 ### Release
 
-- Version 9.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
+- Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
 
 ### Masks
 
@@ -15,6 +52,11 @@ All notable public changes to Frame By Plane are documented here.
 - **Mask Stack:** switching a mask between Add, Subtract and Intersect now edits its one node instead of rebuilding every mask of the layer (about 0.1 s to under 1 ms). Difference still rebuilds.
 - Choosing the operation a mask already uses in the Mask Stack no longer reports a change or adds an Undo step.
 - **Grease Pencil mask Threshold** (not shown in the panel yet) now moves the soft edge smoothly: below 0.5 the edge grows, above 0.5 it is trimmed. It used to jump from no change at 0.5 to a strong trim at 0.49, and its tooltip belonged to another option.
+
+### Shape Masks (Square, Circle, Triangle)
+
+- **Rotation knob:** a round knob on a short stem above the mask turns it around the centre of its bounds, like the layer transform box. Ctrl turns in 15 degree steps, Esc or right click puts it back, and each turn is one Undo step. A mask that follows a Null turns on the spot.
+- **Fixed a crash** on Ctrl+Z while editing the mask shape in Edit Mode. Each edit used to make a new mask image and swap it into the material, and the next Ctrl+Z made Blender 5.3 crash. While the shape is in Edit Mode the image is now rewritten in place, and after Undo or Redo it is redrawn whenever it no longer matches the cage.
 
 ### Undo (Ctrl+Z)
 
@@ -33,6 +75,15 @@ All notable public changes to Frame By Plane are documented here.
 - The effect inputs in the Modifiers panel follow settings that only live on the layer (Pixelate grid size, the Animate section) right away.
 - **Gaussian, Directional and Depth Blur stay clean at large radii.** Their samples lie on a spiral (a row for Directional Blur) that turns at every pixel, so a wide blur no longer shows ghost copies, stripes or rings of the image; render samples smooth the remaining fine grain. Lower **Samples** now thin the blur instead of shrinking it, and Depth Blur reads 16 samples instead of 9. Saved files switch to the new blurs when opened.
 - **Frame Stack works in Blender builds without OpenImageIO**: drawings are then read through Blender's own image loader, a few per viewport update.
+
+### Session fixes (file load, re-enable, update)
+
+- **Re-enabling or updating Frame By Plane in the same session works again.** Blender 5.3 replaces the Python class behind `CompositorNodeCustomGroup` whenever one of its subclasses is registered or unregistered, so the custom compositor nodes failed with "expected CompositorNodeCustomGroup subclass" and the add-on came back half registered (no menus, no handlers). Registration now points each class at Blender's current base first.
+- **Disabling Frame By Plane outside a window** (from a script or a timer) no longer crashes Blender: the generation overlay cleared the status bar text even when nothing was showing, and Blender 5.3 crashes in `status_text_set` without a window.
+- **Frame Stack follows its Modifiers panel inputs after opening a file**: its depsgraph handler was not persistent, so the first file load dropped it until the add-on was re-enabled.
+- Better Grease Pencil: the **Quick Shape** toggle is the first item of the Draw mode Tool Header, so it no longer falls off the right end of a narrow Viewport.
+- Better Grease Pencil: the Clipping Mask layer handler replaces a stale generation left by an interrupted reload instead of running twice.
+- Better Image Editor: a new or opened file starts with **no pixel selection**. The selection is keyed by image name and size, so an "Untitled" image of the same size in the next file showed, and cut, the previous file's selection. The clipboard is kept.
 
 ## [9.0.1] - Unreleased
 

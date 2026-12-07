@@ -22,14 +22,6 @@ EXACT_TOOLTIPS = {
 
     # Grease Pencil Scrub Bar and mask-edit bridge.
     "fbp.safe_gp_mask_shrink_fatten": "Shrink/Fatten strokes on the active Grease Pencil mask.",
-    "fbp.copy_grease_pencil_scrub_keyframes": "Copy the selected drawing keys of the active Grease Pencil layer.",
-    "fbp.paste_grease_pencil_scrub_keyframes": "Paste the copied drawing keys at the current frame.",
-    "fbp.duplicate_grease_pencil_scrub_keyframes": "Duplicate the selected drawing keys and move the copies.",
-    "fbp.delete_grease_pencil_scrub_keyframes": "Delete the selected drawing keys.",
-    "fbp.select_all_grease_pencil_scrub_keyframes": "Select, deselect or invert the drawing keys.",
-    "fbp.mirror_grease_pencil_scrub_keyframes": "Mirror the selected drawing keys around the chosen pivot.",
-    "fbp.set_grease_pencil_scrub_keyframe_type": "Set the key type of the selected drawing keys.",
-    "fbp.set_grease_pencil_scrub_position": "Move the Scrub Bar to the chosen position in the viewport.",
 
     # Quick libraries, layer selection and import rows.
     "fbp.set_quick_mask_slot": "Store this mask in a Favourite Mask slot.",
@@ -283,9 +275,6 @@ EXACT_TOOLTIPS = {
     "fbp.collapse_gp_canvases_to_one": "Join the selected Grease Pencil drawings into one object.",
     "fbp.delete_grease_pencil_canvas": "Delete the selected Grease Pencil drawing. The layer stays.",
     "fbp.toggle_gp_canvas_clipping": "Clipping between Grease Pencil and planes is not available yet.",
-    "fbp.add_scrub_bookmark": "Add a named bookmark at the current frame.",
-    "fbp.grease_pencil_scrub_preview": "Preview the Scrub Bar while editing its preferences.",
-    "fbp.timeline_hold_scrub": "Hold and move to scrub. Shift slows down, Esc cancels.",
     "fbp.motion_remove": "Remove the active Motion.",
     "fbp.motion_create_follow_helper": "Create the helper needed by this Follow preset.",
     "fbp.toggle_pending_sequence_collection": "Turn this sequence into still layers, or merge them back.",
