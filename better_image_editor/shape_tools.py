@@ -30,7 +30,7 @@ from . import editing
 from . import raster
 from ._shared.shape_recognition import CORNER_TYPE_ITEMS, MAX_CORNER_POINTS
 from .preferences import quick_shape_settings
-from ._shared.registration import register_classes, unregister_classes
+from ._shared.registration import register_classes, unregister_classes, unregister_tools
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
 
@@ -638,12 +638,7 @@ def _register_tools(after):
 
 
 def _unregister_tools():
-    while _REGISTERED_TOOLS:
-        tool = _REGISTERED_TOOLS.pop()
-        try:
-            bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *DATA_ERRORS):
-            pass
+    unregister_tools(_REGISTERED_TOOLS)
 
 
 classes = (BIE_ImageShapeToolSettings, BIE_OT_ImageShapeDraw)

@@ -27,7 +27,7 @@ import bpy
 from bpy.app.handlers import persistent
 from bpy.types import Panel, WorkSpaceTool
 
-from ._shared.registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes
+from ._shared.registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes, unregister_tools
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
 from ._shared.prefs import get_addon_preferences
@@ -318,12 +318,7 @@ def _register_tool():
 
 
 def _unregister_tool():
-    while _REGISTERED_TOOLS:
-        tool = _REGISTERED_TOOLS.pop()
-        try:
-            bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *DATA_ERRORS):
-            pass
+    unregister_tools(_REGISTERED_TOOLS)
 
 
 def register():

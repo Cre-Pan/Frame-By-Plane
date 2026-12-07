@@ -199,6 +199,33 @@ try:
         far = max((p - Vector((3.0, 0.0, 2.0))).length for p in points)
         assert far < 1.0e-3, (kind, far)
 
+    # 7. The Pen finds its selected stroke on every redraw: the same answer
+    # as reading each point, fast on a busy drawing (40,000 points).
+    import time
+
+    big_obj = bpy.data.objects.new("PenBig", bpy.data.grease_pencils.new("PenBig"))
+    big = big_obj.data.layers.new("L").frames.new(1).drawing
+    big.add_strokes([200] * 200)
+    selection = big.attributes.get(".selection") or big.attributes.new(".selection", "BOOLEAN", "POINT")
+    for name in (".selection_handle_left", ".selection_handle_right"):
+        if big.attributes.get(name) is None:
+            big.attributes.new(name, "BOOLEAN", "POINT")
+    tools._pen_deselect(big)
+    assert tools._pen_selected_stroke(big) == -1
+    selection.data[200 * 57 + 3].value = True
+    big.attributes[".selection_handle_right"].data[200 * 57 + 199].value = True
+    started = time.perf_counter()
+    assert tools._pen_selected_stroke(big) == 57
+    elapsed = time.perf_counter() - started
+    # One RNA access per point took about 50 ms here; bulk reads take ~1 ms.
+    assert elapsed < 0.02, elapsed
+    selection.data[200 * 120].value = True
+    assert tools._pen_selected_stroke(big) is None  # two strokes: no single one
+    tools._pen_deselect(big)
+    assert not any(item.value for item in selection.data)
+    assert tools._pen_selected_stroke(big) == -1
+    bpy.data.objects.remove(big_obj)
+
     print("FBPTEST gp shape tools: PASS")
 except Exception:
     traceback.print_exc()

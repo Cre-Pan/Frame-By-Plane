@@ -3280,11 +3280,7 @@ class FBP_PT_ProjectDoctor(Panel):
         layout.separator(factor=0.4)
         filters = layout.row(align=True)
         filters.prop_enum(scene, "fbp_health_filter", "ALL", text=f"All {issue_count}")
-        for key, label, icon in (
-            ("ERROR", "Errors", "ERROR"),
-            ("WARNING", "Warnings", "INFO"),
-            ("INFO", "Notes", "DOT"),
-        ):
+        for key, icon in (("ERROR", "ERROR"), ("WARNING", "INFO"), ("INFO", "DOT")):
             if counts[key]:
                 filters.prop_enum(scene, "fbp_health_filter", key, text=f"{counts[key]}", icon=icon)
         if fixable_count:

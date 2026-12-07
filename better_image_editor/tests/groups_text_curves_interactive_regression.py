@@ -337,7 +337,7 @@ def run():
           state and selection.selection_box(state))
     selection.clear_selection()
     with override():
-        bpy.ops.wm.tool_set_by_id(name="builtin_brush.paint", space_type="IMAGE_EDITOR")
+        bpy.ops.wm.tool_set_by_id(name="builtin.brush", space_type="IMAGE_EDITOR")
     yield 0.3
 
     # An image of the file as a layer, fitted.
