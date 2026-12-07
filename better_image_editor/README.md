@@ -2,9 +2,11 @@
 
 Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease Pencil Draw mode.
 
-* **Layers** in the sidebar's Layers tab, opened once when an editor starts painting. The list
-  follows Frame By Plane's layer list: grip to drag, Clipping Mask, thumbnail, name, mask,
-  blend/opacity badge, Lock Alpha and visibility. Blend modes (Normal, Multiply, Screen, Overlay,
+* **Layers** in the sidebar's Layers tab, opened once when an editor starts painting. Each row:
+  grip to drag, group arrow, thumbnail (without alpha) or folder, mask (or add one), Clipping
+  Mask, name; on the right Lock Alpha, visibility and Lock (a locked layer takes strokes back).
+  Beside the list: the settings menu (Merge Down, Merge Group, Flatten, Open Image, masks...),
+  Add, Text, Image of the file, Group and Delete. Blend modes (Normal, Multiply, Screen, Overlay,
   Darken, Lighten, Add, Subtract, Difference), opacity, layer masks (white shows, black hides),
   Clipping Mask on the layer below and Lock Alpha; add, delete, duplicate, merge down, reorder and
   flatten. The first `+` keeps the image as the Background layer. The editor paints the active
@@ -23,9 +25,10 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   scale and rotate the layer.
 * **Filters** (Blur, Sharpen, Add Noise, Pixelate, Make Seamless) and **Adjustments**
   (Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves with Blender's curve editor,
-  Invert, Desaturate) in Image > Filters, Image > Adjustments and the Layers tab, on the active
-  layer and only inside the pixel selection when there is one; **Transform** selects the layer's pixels and shows the gizmo to move, scale
-  and rotate them.
+  Invert, Desaturate), previewed in the image while their dialog is open, in Image > Filters,
+  Image > Adjustments and the Layers tab, on the active layer and only inside the pixel
+  selection when there is one; **Transform** selects the layer's pixels and shows the gizmo to
+  move, scale and rotate them.
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
 * **Erase tool** right below Paint, with an eraser brush; Paint and Erase each keep their own

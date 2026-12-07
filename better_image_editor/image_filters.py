@@ -24,6 +24,7 @@ from bpy.types import Menu, Operator
 from . import editing, raster
 from ._shared.errors import DATA_ERRORS
 from ._shared.lazy_numpy import np
+from ._shared.log import warn_once
 from ._shared.registration import register_classes, unregister_classes
 
 EDITABLE_SOURCES = frozenset({"FILE", "GENERATED", "SEQUENCE"})
@@ -44,6 +45,9 @@ def target_image(context):
     try:
         from . import layers
 
+        document = layers.document_for(image)
+        if document is not None and layers.is_locked(document, layers.active_layer(document)):
+            return None  # a locked layer
         if layers.has_layers(image):
             image = layers.painted_image(image)
     except ImportError:
@@ -86,8 +90,80 @@ def _from_display(image, pixels):
     return result
 
 
+# The filter dialog open now, with the pixels it started from: the image shows
+# the result while its settings change, and gets them back on Cancel.
+_PREVIEW = {}
+PREVIEW_INTERVAL = 0.12
+
+
+def _signature(operator):
+    values = []
+    for prop in operator.bl_rna.properties:
+        if prop.identifier == "rna_type":
+            continue
+        value = getattr(operator, prop.identifier)
+        try:
+            value = tuple(value)
+        except TypeError:
+            pass
+        values.append(value)
+    extra = getattr(operator, "preview_signature", None)
+    if extra is not None:
+        values.append(extra())
+    return tuple(values)
+
+
+def _write_preview(image, raw):
+    editing.write_pixels(image, raw)
+    image.update()
+    wm = getattr(bpy.context, "window_manager", None)
+    for window in tuple(getattr(wm, "windows", ()) or ()):
+        for area in window.screen.areas:
+            if area.type in {"IMAGE_EDITOR", "VIEW_3D"}:
+                area.tag_redraw()
+
+
+def end_preview(restore):
+    """Close the preview; ``restore`` puts the pixels back as they were."""
+    state = dict(_PREVIEW)
+    _PREVIEW.clear()
+    image = bpy.data.images.get(state.get("image", ""))
+    if restore and image is not None and state.get("raw") is not None:
+        try:
+            if tuple(image.size) == state["size"]:
+                _write_preview(image, state["raw"])
+                editing.pixels_changed(image)
+        except DATA_ERRORS:
+            pass
+
+
+def _preview_tick():
+    operator = _PREVIEW.get("operator")
+    if operator is None:
+        return None
+    try:
+        signature = _signature(operator)
+    except ReferenceError:
+        end_preview(True)  # the dialog was cancelled
+        return None
+    if signature != _PREVIEW.get("signature"):
+        _PREVIEW["signature"] = signature
+        image = bpy.data.images.get(_PREVIEW["image"])
+        if image is None or tuple(image.size) != _PREVIEW["size"]:
+            end_preview(False)
+            return None
+        try:
+            result = operator.result(image, _PREVIEW["raw"])
+            _write_preview(image, result)
+        except (*DATA_ERRORS, MemoryError, ValueError) as exc:
+            warn_once("image_filters.preview", "Could not preview the filter", exc)
+    return PREVIEW_INTERVAL
+
+
 class _PixelOperator:
-    """Run ``self.process(pixels)`` on straight display colors of the target."""
+    """Run ``self.process(pixels)`` on straight display colors of the target.
+
+    The dialog previews the result in the image while its settings change."""
 
     bl_options = {"REGISTER"}
 
@@ -96,10 +172,39 @@ class _PixelOperator:
         return target_image(context) is not None
 
     def invoke(self, context, _event):
+        image = target_image(context)
+        space = context.space_data
+        if space.image != image:
+            space.image = image
+        end_preview(True)
+        _PREVIEW.update(
+            operator=self, image=image.name, size=tuple(image.size),
+            raw=np.array(editing.read_pixels(image), copy=True), signature=None,
+        )
+        bpy.app.timers.register(_preview_tick, first_interval=0.05)
         return context.window_manager.invoke_props_dialog(self)
+
+    def cancel(self, _context):
+        if _PREVIEW.get("operator") is self:
+            end_preview(True)
+
+    def result(self, image, raw):
+        """The pixels ``raw`` of ``image`` after the filter, inside the selection."""
+        before = _to_display(image, raw)
+        after = self.process(np.array(before, copy=True))
+        after[..., 3] = np.clip(after[..., 3], 0.0, 1.0)
+        mask = _selection_mask(None, image)
+        if mask is not None:
+            weight = mask[..., None]
+            after = before * (1.0 - weight) + after * weight
+        return _from_display(image, after)
 
     def execute(self, context):
         image = target_image(context)
+        if _PREVIEW.get("image") == getattr(image, "name", None):
+            end_preview(True)  # Undo goes back to the pixels before the preview
+        else:
+            end_preview(False)
         space = context.space_data
         if space.image != image:
             # Undo steps are stored for the editor's image: show the layer.
@@ -108,14 +213,7 @@ class _PixelOperator:
         if not edit.begin():
             self.report({"WARNING"}, "Could not store the image for Undo")
             return {"CANCELLED"}
-        before = _to_display(image, edit.pixels)
-        after = self.process(np.array(before, copy=True))
-        after[..., 3] = np.clip(after[..., 3], 0.0, 1.0)
-        mask = _selection_mask(context, image)
-        if mask is not None:
-            weight = mask[..., None]
-            after = before * (1.0 - weight) + after * weight
-        edit.pixels = _from_display(image, after)
+        edit.pixels = self.result(image, edit.pixels)
         edit.commit()
         image.update()
         return {"FINISHED"}
@@ -446,6 +544,12 @@ class BIE_OT_ImageAdjustCurves(_PixelOperator, Operator):
         layout = self.layout
         layout.template_curve_mapping(node, "mapping", type="COLOR")
         layout.operator(BIE_OT_ImageCurvesReset.bl_idname, icon="LOOP_BACK")
+
+    def preview_signature(self):
+        node = curves_node()
+        if node is None:
+            return None
+        return tuple(tuple(tuple(point.location) for point in curve.points) for curve in node.mapping.curves)
 
     def process(self, pixels):
         node = curves_node(create=True)

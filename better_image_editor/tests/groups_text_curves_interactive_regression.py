@@ -372,6 +372,46 @@ def run():
     rows = np.nonzero(pixels(text.image)[..., 3] > 0.5)[0]
     check("on two lines", rows.size > 0 and (rows.max() - rows.min()) > text.text_size, (rows.size and int(rows.max() - rows.min()), text.text_size))
 
+    # Lock: strokes are taken back, filters and Remove are off.
+    layers.set_active(document, 1)
+    locked = document.bie_layers[1]
+    locked.locked = True
+    before = pixels(locked.image)
+    space.image = locked.image
+    fill(locked.image, (1.0, 0.0, 1.0, 1.0))
+    layers.stroke_ended()
+    check("a stroke on a locked layer is taken back", np.allclose(pixels(locked.image), before), pixels(locked.image)[5, 5])
+    with override():
+        check("filters are off on a locked layer", not bpy.ops.bie.image_filter_blur.poll())
+        check("Remove is off on a locked layer", not bpy.ops.bie.image_layer_remove.poll())
+    locked.locked = False
+
+    # Merge Group: one layer with the group's look.
+    layers.set_active(document, 0)
+    op("bie.image_layer_group_add")
+    group = document.bie_layers[0]
+    group.opacity = 0.5
+    composite_before = pixels(document)
+    count_before = len(document.bie_layers)
+    op("bie.image_layer_group_merge")
+    check("Merge Group makes one layer", len(document.bie_layers) == count_before - 1 and not layers.is_group(document.bie_layers[0])
+          and document.bie_layers[0].opacity == 0.5, names(document))
+    check("that looks the same", np.allclose(pixels(document), composite_before, atol=2.0 / 255.0), float(abs(pixels(document) - composite_before).max()))
+
+    # Filters preview while their dialog is open; Esc puts the pixels back.
+    layers.set_active(document, len(document.bie_layers) - 1)
+    target = document.bie_layers[-1].image
+    original = pixels(target)
+    region = next(r for r in area.regions if r.type == "WINDOW")
+    x_move(region.x + region.width // 2, region.y + region.height // 2)
+    with override():
+        bpy.ops.bie.image_adjust_brightness_contrast("INVOKE_DEFAULT", brightness=-0.5)
+    yield 0.5
+    check("the dialog previews the filter", float(abs(pixels(target) - original).max()) > 0.1)
+    x_tap("Escape")
+    yield 0.5
+    check("Esc puts the pixels back", np.allclose(pixels(target), original))
+
 
 def main():
     steps = run()

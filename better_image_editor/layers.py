@@ -33,7 +33,7 @@ import bpy
 import gpu
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
-from bpy.types import Operator, Panel, PropertyGroup, UIList
+from bpy.types import Menu, Operator, Panel, PropertyGroup, UIList
 
 from . import editing, layers_render as render
 from ._shared.errors import DATA_ERRORS
@@ -329,6 +329,52 @@ def refresh_locks(document):
             render.forget_lock(layer.image.name)
 
 
+# Image name -> pixels a locked layer keeps.
+_FROZEN = {}
+
+
+def is_locked(document, layer):
+    """Whether ``layer`` is locked, itself or through its group."""
+    if layer is None:
+        return False
+    if layer.locked:
+        return True
+    group = group_of(document, layer) if document is not None else -1
+    return group >= 0 and bool(document.bie_layers[group].locked)
+
+
+def refresh_frozen(document):
+    for layer in document.bie_layers:
+        for image in (layer.image, layer.mask):
+            if image is None:
+                continue
+            if is_locked(document, layer):
+                if image.name not in _FROZEN:
+                    try:
+                        _FROZEN[image.name] = np.array(editing.read_pixels(image), copy=True)
+                    except (*DATA_ERRORS, MemoryError) as exc:
+                        warn_once("image_layers.freeze", "Could not lock a layer", exc)
+            else:
+                _FROZEN.pop(image.name, None)
+
+
+def restore_frozen(image):
+    """Take back a stroke on a locked layer."""
+    frozen = _FROZEN.get(getattr(image, "name", ""))
+    if frozen is None:
+        return False
+    try:
+        pixels = editing.read_pixels(image)
+        if pixels.shape != frozen.shape or np.array_equal(pixels, frozen):
+            return False
+        editing.write_pixels(image, frozen)
+        image.update()
+    except (*DATA_ERRORS, MemoryError) as exc:
+        warn_once("image_layers.unfreeze", "Could not keep a locked layer", exc)
+        return False
+    return True
+
+
 # -- composite --------------------------------------------------------------------------
 
 
@@ -349,11 +395,16 @@ def composite_pixels(document):
     return render.cpu_composite(document, lock_for)
 
 
-def _set_preview(image, straight):
+def _set_preview(image, straight, opaque=False):
     try:
         preview = image.preview_ensure()
         height, width = straight.shape[:2]
-        flat = np.ascontiguousarray(np.clip(straight, 0.0, 1.0), dtype=np.float32).ravel()
+        values = np.clip(straight, 0.0, 1.0)
+        if opaque:
+            # Layer thumbnails show their colors without the alpha.
+            values = np.array(values, dtype=np.float32, copy=True)
+            values[..., 3] = 1.0
+        flat = np.ascontiguousarray(values, dtype=np.float32).ravel()
         preview.image_size = (width, height)
         preview.image_pixels_float.foreach_set(flat)
         preview.icon_size = (width, height)
@@ -374,9 +425,9 @@ def update_thumbnail(image):
         return
     try:
         if _use_gpu():
-            _set_preview(image, render.image_thumbnail(image, THUMBNAIL_SIZE))
+            _set_preview(image, render.image_thumbnail(image, THUMBNAIL_SIZE), opaque=True)
         else:
-            _set_preview(image, _downscale(render.read_straight(image)))
+            _set_preview(image, _downscale(render.read_straight(image)), opaque=True)
     except Exception as exc:  # noqa: BLE001 - GPU errors are plain Exception
         warn_once("image_layers.thumbnail", "Could not update a layer thumbnail", exc)
 
@@ -443,7 +494,9 @@ def stroke_ended():
     """A stroke or a pixel tool ended: lock alpha, then merge again."""
     for document in shown_documents():
         layer = active_layer(document)
-        if layer is not None and layer.lock_alpha and layer.image is not None and not document.bie_edit_mask:
+        if is_locked(document, layer):
+            restore_frozen(painted_image(document))
+        elif layer is not None and layer.lock_alpha and layer.image is not None and not document.bie_edit_mask:
             restore_lock(layer.image)
         update_document(document)
 
@@ -575,6 +628,14 @@ def _on_text_changed(self, _context):
         update_thumbnail(self.image)
 
 
+def _on_locked_changed(self, _context):
+    document = _owner_document(self)
+    if document is None:
+        return
+    refresh_frozen(document)
+    redraw_editors()
+
+
 def _on_collapsed_changed(self, _context):
     redraw_editors()
 
@@ -612,6 +673,10 @@ class BIE_ImageLayer(PropertyGroup):
         default=False, update=_on_lock_changed,
     )
     use_mask: BoolProperty(name="Use Mask", description="Hide parts of the layer with its mask", default=True, update=_on_layer_changed)
+    locked: BoolProperty(
+        name="Lock", description="Protect the layer (or the group's layers) from changes: strokes on it are taken back",
+        default=False, update=_on_locked_changed,
+    )
     # Groups
     kind: EnumProperty(
         name="Kind", items=(("LAYER", "Layer", "A layer with its own pixels"), ("GROUP", "Group", "A folder of layers")),
@@ -948,8 +1013,10 @@ def _all_documents():
 
 
 def _update_all():
+    _FROZEN.clear()
     for document in _all_documents():
         refresh_locks(document)
+        refresh_frozen(document)
         update_document(document, thumbnails=False)
         update_all_thumbnails(document)
     return None
@@ -1043,6 +1110,11 @@ class BIE_OT_ImageLayerRemove(_ExistingLayerOperator, Operator):
 
     bl_idname = "bie.image_layer_remove"
     bl_label = "Remove Layer"
+
+    @classmethod
+    def poll(cls, context):
+        _space, document = _context_document(context)
+        return has_layers(document) and not is_locked(document, active_layer(document))
 
     def execute(self, context):
         _space, document = _context_document(context)
@@ -1289,6 +1361,8 @@ class BIE_OT_ImageLayerMergeDown(_ExistingLayerOperator, Operator):
         if index >= len(document.bie_layers) - 1:
             return False
         upper, lower = document.bie_layers[index], document.bie_layers[index + 1]
+        if is_locked(document, upper) or is_locked(document, lower):
+            return False
         # Within one level: two layers of the same group, or two outside groups.
         return not is_group(upper) and not is_group(lower) and group_of(document, upper) == group_of(document, lower)
 
@@ -1341,15 +1415,20 @@ class BIE_OT_ImageLayerMaskAdd(_ExistingLayerOperator, Operator):
     bl_idname = "bie.image_layer_mask_add"
     bl_label = "Add Mask"
 
+    index: IntProperty(name="Layer", default=-1, options={"SKIP_SAVE"})
+
     @classmethod
     def poll(cls, context):
         _space, document = _context_document(context)
-        layer = active_layer(document)
-        return layer is not None and layer.mask is None and not is_group(layer)
+        return has_layers(document)
 
     def execute(self, context):
         _space, document = _context_document(context)
+        if 0 <= self.index < len(document.bie_layers):
+            set_active(document, self.index)
         layer = active_layer(document)
+        if layer is None or layer.mask is not None or is_group(layer):
+            return {"CANCELLED"}
         _STATE["syncing"] = True
         try:
             layer.mask = _new_layer_image(document, f"{layer.name} Mask", mask=True)
@@ -1528,7 +1607,7 @@ class BIE_OT_ImageLayerTextType(_ExistingLayerOperator, Operator):
     def poll(cls, context):
         _space, document = _context_document(context)
         layer = active_layer(document)
-        return layer is not None and layer.is_text
+        return layer is not None and layer.is_text and not is_locked(document, layer)
 
     def invoke(self, context, _event):
         _space, document = _context_document(context)
@@ -1767,6 +1846,54 @@ class BIE_OT_ImageLayerRasterize(_ExistingLayerOperator, Operator):
         return {"FINISHED"}
 
 
+class BIE_OT_ImageLayerGroupMerge(_ExistingLayerOperator, Operator):
+    """Merge the layers of the active group into one layer, with the group's blend mode, opacity and visibility"""
+
+    bl_idname = "bie.image_layer_group_merge"
+    bl_label = "Merge Group"
+
+    @classmethod
+    def poll(cls, context):
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        return layer is not None and (is_group(layer) or group_of(document, layer) >= 0) and not is_locked(document, layer)
+
+    def execute(self, context):
+        _space, document = _context_document(context)
+        index = unit_start(document, int(document.bie_layers_index))
+        end = group_end(document, index)
+        group = document.bie_layers[index]
+        width, height = (int(v) for v in document.size)
+        children = [(child, None) for child in reversed(document.bie_layers[index + 1:end])]
+        steps = render._layer_steps(children, (width, height), lock_for)
+        merged = render._cpu_merge(steps, (height, width, 4))
+        label = group.name
+        settings = {name: getattr(group, name) for name in ("blend_mode", "opacity", "visible")}
+        images = []
+        for child in document.bie_layers[index + 1:end]:
+            images.extend(image for image in (child.image, child.mask) if image is not None)
+        image = _new_layer_image(document, label)
+        render.write_premultiplied(image, merged)
+        image.update()
+        _STATE["syncing"] = True
+        try:
+            for position in reversed(range(index, end)):
+                document.bie_layers.remove(position)
+            layer = _insert_layer(document, image, label, index)
+            for name, value in settings.items():
+                setattr(layer, name, value)
+            document.bie_layers_index = index
+            document.bie_edit_mask = False
+        finally:
+            _STATE["syncing"] = False
+        update_document(document)
+        for old in images:
+            _retire_image(old, image)
+        update_all_thumbnails(document)
+        show_active_layer(document)
+        return {"FINISHED"}
+
+
 class BIE_OT_ImageLayersFlatten(_ExistingLayerOperator, Operator):
     """Keep the visible layers merged in the image and delete the layers"""
 
@@ -1831,8 +1958,8 @@ class BIE_OT_ImageLayersPaint(_ExistingLayerOperator, Operator):
 
 
 class BIE_UL_image_layers(UIList):
-    """The layers in the style of Frame By Plane's layer list: grip, Clipping
-    Mask, thumbnail, name, mask, blend badge, Lock Alpha and visibility."""
+    """The layers, left: grip, group arrow, thumbnail (or folder), mask, Clipping
+    Mask, name; right: Lock Alpha, visibility, Lock."""
 
     bl_idname = "BIE_UL_image_layers"
 
@@ -1850,85 +1977,112 @@ class BIE_UL_image_layers(UIList):
             flags.append(self.bitflag_filter_item if shown else 0)
         return flags, []
 
-    def _draw_group(self, layout, document, item, index):
-        row = layout.row(align=True)
-        left = row.row(align=True)
-        left.operator(BIE_OT_ImageLayerDrag.bl_idname, text="", icon="GRIP_V", emboss=False).index = index
-        left.operator(
-            BIE_OT_ImageLayerGroupToggle.bl_idname, text="", emboss=False,
-            icon="RIGHTARROW" if item.collapsed else "DOWNARROW_HLT",
-        ).index = index
-        left.label(text="", icon="FILE_FOLDER")
-        name = row.row(align=True)
-        name.active = bool(item.visible)
-        name.prop(item, "name", text="", emboss=False)
-        right = row.row(align=True)
-        right.alignment = "RIGHT"
-        badge = render.BLEND_SHORT.get(item.blend_mode)
-        if badge or item.opacity < 1.0:
-            info = right.row(align=True)
-            info.active = bool(item.visible)
-            info.label(text=" ".join(part for part in (badge, f"{round(item.opacity * 100)}%" if item.opacity < 1.0 else "") if part))
-        right.prop(item, "visible", text="", emboss=False, icon="HIDE_OFF" if item.visible else "HIDE_ON")
-
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         document = data
-        if is_group(item):
-            self._draw_group(layout, document, item, index)
-            return
-        editing_mask = bool(document.bie_edit_mask) and index == document.bie_layers_index
+        group = is_group(item)
+        locked = is_locked(document, item)
         row = layout.row(align=True)
 
+        # Left: everything a lock disables.
         left = row.row(align=True)
+        left.alignment = "LEFT"
+        left.enabled = not locked
         left.operator(BIE_OT_ImageLayerDrag.bl_idname, text="", icon="GRIP_V", emboss=False).index = index
-        if item.parent and group_of(document, item) >= 0:
-            left.label(text="", icon="BLANK1")  # a layer of a group
-        clip = left.row(align=True)
-        clip.enabled = index < len(document.bie_layers) - 1
-        clip.operator(
-            BIE_OT_ImageLayerClipping.bl_idname, text="", emboss=False,
-            **clipping_mask_icon_kwargs(bool(item.clipping)),
-        ).index = index
-
-        image = item.image
-        thumb = left.row(align=True)
-        thumb.active = bool(item.visible)
-        if item.is_text and image is not None:
-            thumb.operator(BIE_OT_ImageLayerEdit.bl_idname, text="", icon="FONT_DATA", emboss=False).index = index
-        if image is not None:
-            op = thumb.operator(
-                BIE_OT_ImageLayerEdit.bl_idname, text="", icon_value=layout.icon(image),
-                emboss=not editing_mask and index == document.bie_layers_index and item.mask is not None,
-            )
-            op.index = index
+        if not group and item.parent and group_of(document, item) >= 0:
+            left.separator(factor=2.0)  # a layer of a group
+        if group:
+            left.operator(
+                BIE_OT_ImageLayerGroupToggle.bl_idname, text="", emboss=False,
+                icon="RIGHTARROW_THIN" if item.collapsed else "DOWNARROW_HLT",
+            ).index = index
+            left.label(text="", icon="FILE_FOLDER")
         else:
-            thumb.label(text="", icon="ERROR")
-
-        name = row.row(align=True)
+            left.label(text="", icon="BLANK1")
+            self._draw_thumbnails(left, document, item, index)
+            clip = left.row(align=True)
+            clip.enabled = index < len(document.bie_layers) - 1 and not locked
+            clip.operator(
+                BIE_OT_ImageLayerClipping.bl_idname, text="", emboss=False,
+                **clipping_mask_icon_kwargs(bool(item.clipping)),
+            ).index = index
+        name = left.row(align=True)
+        name.alignment = "LEFT"
         name.active = bool(item.visible)
         name.prop(item, "name", text="", emboss=False)
 
+        # Right: Lock Alpha, visibility, Lock.
         right = row.row(align=True)
         right.alignment = "RIGHT"
+        tools = right.row(align=True)
+        tools.enabled = not locked
+        if group:
+            tools.label(text="", icon="BLANK1")
+        else:
+            tools.prop(item, "lock_alpha", text="", emboss=False, icon="TEXTURE" if item.lock_alpha else "IMAGE_ALPHA")
+        tools.prop(item, "visible", text="", emboss=False, icon="HIDE_OFF" if item.visible else "HIDE_ON")
+        right.prop(item, "locked", text="", emboss=False, icon="LOCKED" if item.locked else "UNLOCKED")
+
+    @staticmethod
+    def _draw_thumbnails(layout, document, item, index):
+        editing_mask = bool(document.bie_edit_mask) and index == document.bie_layers_index
+        thumb = layout.row(align=True)
+        thumb.active = bool(item.visible)
+        if item.image is not None:
+            thumb.operator(
+                BIE_OT_ImageLayerEdit.bl_idname, text="", icon_value=layout.icon(item.image),
+                emboss=not editing_mask and index == document.bie_layers_index and item.mask is not None,
+            ).index = index
+        else:
+            thumb.label(text="", icon="ERROR")
+        mask = layout.row(align=True)
         if item.mask is not None:
-            mask_cell = right.row(align=True)
-            mask_cell.active = bool(item.use_mask)
-            op = mask_cell.operator(
-                BIE_OT_ImageLayerEdit.bl_idname, text="", icon_value=layout.icon(item.mask), emboss=editing_mask,
-            )
+            mask.active = bool(item.use_mask)
+            op = mask.operator(BIE_OT_ImageLayerEdit.bl_idname, text="", icon_value=layout.icon(item.mask), emboss=editing_mask)
             op.index = index
             op.mask = True
-        badge = render.BLEND_SHORT.get(item.blend_mode)
-        if badge or item.opacity < 1.0:
-            info = right.row(align=True)
-            info.active = bool(item.visible)
-            text = " ".join(part for part in (badge, f"{round(item.opacity * 100)}%" if item.opacity < 1.0 else "") if part)
-            info.label(text=text)
-        right.prop(
-            item, "lock_alpha", text="", emboss=False,
-            icon="TEXTURE" if item.lock_alpha else "IMAGE_ALPHA",
-        )
-        right.prop(item, "visible", text="", emboss=False, icon="HIDE_OFF" if item.visible else "HIDE_ON")
+        else:
+            mask.active = False
+            mask.operator(BIE_OT_ImageLayerMaskAdd.bl_idname, text="", icon="CLIPUV_HLT", emboss=False).index = index
+
+
+class BIE_MT_image_layer_specials(Menu):
+    """Everything else for the layers"""
+
+    bl_idname = "BIE_MT_image_layer_specials"
+    bl_label = "Layer Settings"
+
+    def draw(self, context):
+        layout = self.layout
+        _space, document = _context_document(context)
+        layer = active_layer(document)
+        layout.operator(BIE_OT_ImageLayerMergeDown.bl_idname, icon="AREA_JOIN_DOWN")
+        if layer is not None and layer.is_text:
+            layout.operator(BIE_OT_ImageLayerRasterize.bl_idname, icon="OUTPUT")
+        layout.operator(BIE_OT_ImageLayerGroupMerge.bl_idname, icon="OUTPUT")
+        layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="OUTPUT")
+        layout.separator()
+        layout.operator_context = "INVOKE_DEFAULT"
+        layout.operator(BIE_OT_ImageLayerFromFile.bl_idname, icon="FILE_NEW")
+        layout.operator(BIE_OT_ImageLayerFromImage.bl_idname, text="Image of the File as Layer")
+        layout.operator(BIE_OT_ImageLayerTextType.bl_idname)
+        layout.separator()
+        layout.operator(BIE_OT_ImageLayerDuplicate.bl_idname)
+        layout.operator(BIE_OT_ImageLayerMove.bl_idname, text="Move Up").direction = "UP"
+        layout.operator(BIE_OT_ImageLayerMove.bl_idname, text="Move Down").direction = "DOWN"
+        layout.operator(BIE_OT_ImageLayerUngroup.bl_idname)
+        if layer is None or is_group(layer):
+            return
+        layout.separator()
+        if layer.mask is None:
+            layout.operator(BIE_OT_ImageLayerMaskAdd.bl_idname)
+        else:
+            layout.prop(layer, "use_mask")
+            layout.prop(document, "bie_edit_mask")
+            layout.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Apply Mask").apply = True
+            layout.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Delete Mask").apply = False
+        layout.separator()
+        layout.prop(layer, "lock_alpha")
+        layout.prop(layer, "clipping")
 
 
 class BIE_PT_image_layers(Panel):
@@ -1968,77 +2122,42 @@ class BIE_PT_image_layers(Panel):
                 row.operator(BIE_OT_ImageLayersPaint.bl_idname, text="", icon="BRUSH_DATA")
             else:
                 row.operator(BIE_OT_ImageLayersShowComposite.bl_idname, text="", icon="IMAGE_RGB_ALPHA")
-        sub = box.row()
-        sub.scale_y = 0.8
-        if has_layers(document):
-            sub.label(text="Composite of the visible layers")
-        else:
+        if not has_layers(document):
+            sub = box.row()
+            sub.scale_y = 0.8
             sub.label(text="No layers yet: + keeps this image as Background")
 
         layer = active_layer(document)
         if layer is not None:
             column = layout.column(align=True)
+            column.enabled = not is_locked(document, layer)
             column.prop(layer, "blend_mode", text="")
             column.prop(layer, "opacity", slider=True)
 
         row = layout.row()
         row.template_list(
             BIE_UL_image_layers.bl_idname, "", document, "bie_layers", document, "bie_layers_index",
-            rows=6, sort_lock=True,
+            rows=8, sort_lock=True,
         )
-        column = row.column(align=True)
-        column.operator(BIE_OT_ImageLayerAdd.bl_idname, text="", icon="ADD")
-        column.operator(BIE_OT_ImageLayerRemove.bl_idname, text="", icon="REMOVE")
-        column.separator()
+        column = row.column()
+        column.menu(BIE_MT_image_layer_specials.bl_idname, text="", icon="COLLAPSEMENU")
+        add = column.column(align=True)
+        add.operator(BIE_OT_ImageLayerAdd.bl_idname, text="", icon="ADD")
+        add.operator_context = "INVOKE_DEFAULT"
+        add.operator(BIE_OT_ImageLayerTextAdd.bl_idname, text="", icon="SMALL_CAPS")
+        add.operator(BIE_OT_ImageLayerFromImage.bl_idname, text="", icon="APPEND_BLEND")
         column.operator(BIE_OT_ImageLayerGroupAdd.bl_idname, text="", icon="NEWFOLDER")
-        column.operator(BIE_OT_ImageLayerTextAdd.bl_idname, text="", icon="FONT_DATA")
-        column.operator(BIE_OT_ImageLayerDuplicate.bl_idname, text="", icon="DUPLICATE")
-        column.operator(BIE_OT_ImageLayerMergeDown.bl_idname, text="", icon="TRIA_DOWN_BAR")
-        column.separator()
-        column.operator(BIE_OT_ImageLayerMove.bl_idname, text="", icon="TRIA_UP").direction = "UP"
-        column.operator(BIE_OT_ImageLayerMove.bl_idname, text="", icon="TRIA_DOWN").direction = "DOWN"
+        column.operator(BIE_OT_ImageLayerRemove.bl_idname, text="", icon="TRASH")
 
-        row = layout.row(align=True)
-        row.operator(BIE_OT_ImageLayerFromFile.bl_idname, text="Open Image", icon="FILE_FOLDER")
-        row.operator(BIE_OT_ImageLayerFromImage.bl_idname, text="Image", icon="IMAGE_DATA")
-
-        if layer is None:
-            return
-        if is_group(layer) or group_of(document, layer) >= 0:
-            layout.operator(BIE_OT_ImageLayerUngroup.bl_idname, icon="FILE_PARENT")
-        if is_group(layer):
-            layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="IMAGE_DATA")
-            return
-        if layer.is_text:
+        if layer is not None and layer.is_text and not is_locked(document, layer):
             self.draw_text(layout, layer)
-        if not _usable(layer, document):
-            layout.label(text="This layer is not the size of the image", icon="ERROR")
-        row = layout.row(align=True)
-        row.prop(layer, "lock_alpha", toggle=True, icon="TEXTURE")
-        clip = row.row(align=True)
-        clip.enabled = int(document.bie_layers_index) < len(document.bie_layers) - 1
-        clip.prop(layer, "clipping", toggle=True, **clipping_mask_icon_kwargs(bool(layer.clipping)))
-
-        box = layout.box()
-        if layer.mask is None:
-            box.operator(BIE_OT_ImageLayerMaskAdd.bl_idname, icon="MOD_MASK")
-        else:
-            row = box.row(align=True)
-            row.prop(layer, "use_mask", text="Mask", toggle=True, icon="MOD_MASK")
-            row.prop(document, "bie_edit_mask", text="Edit", toggle=True, icon="BRUSH_DATA")
-            row = box.row(align=True)
-            row.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Apply", icon="CHECKMARK").apply = True
-            row.operator(BIE_OT_ImageLayerMaskRemove.bl_idname, text="Delete", icon="TRASH").apply = False
-        layout.operator(BIE_OT_ImageLayersFlatten.bl_idname, icon="IMAGE_DATA")
 
     @staticmethod
     def draw_text(layout, layer):
         box = layout.box()
         row = box.row(align=True)
-        row.label(text="Text", icon="FONT_DATA")
-        row.operator(BIE_OT_ImageLayerRasterize.bl_idname, text="", icon="BRUSH_DATA")
-        box.operator(BIE_OT_ImageLayerTextType.bl_idname, icon="OUTLINER_DATA_FONT")
-        box.prop(layer, "text", text="")
+        row.prop(layer, "text", text="", icon="SMALL_CAPS")
+        row.operator(BIE_OT_ImageLayerTextType.bl_idname, text="", icon="GREASEPENCIL")
         row = box.row(align=True)
         row.prop(layer, "text_size")
         row.prop(layer, "text_color", text="")
@@ -2049,9 +2168,6 @@ class BIE_PT_image_layers(Panel):
         row = box.row(align=True)
         row.prop(layer, "text_align", expand=True)
         box.prop(layer, "line_spacing")
-        hint = box.row()
-        hint.scale_y = 0.7
-        hint.label(text="Rasterize to paint on the text", icon="INFO")
 
 
 class BIE_PT_image_layer_tools(Panel):
@@ -2094,7 +2210,9 @@ classes = (
     BIE_OT_ImageLayersFlatten,
     BIE_OT_ImageLayersShowComposite,
     BIE_OT_ImageLayersPaint,
+    BIE_OT_ImageLayerGroupMerge,
     BIE_UL_image_layers,
+    BIE_MT_image_layer_specials,
     BIE_PT_image_layers,
     BIE_PT_image_layer_tools,
 )
