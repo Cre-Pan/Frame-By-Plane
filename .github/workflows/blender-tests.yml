@@ -259,6 +259,9 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
             --factory-startup --gpu-backend opengl --python-exit-code 1 \
             --python better_grease_pencil/tests/interactive_regression.py
+          xvfb-run -a -s "-screen 0 1600x1000x24" "$RUNNER_TEMP/blender/blender" \
+            --factory-startup --gpu-backend opengl \
+            --python better_grease_pencil/tests/canvas_tools_interactive.py
 
   better-image-editor:
     name: Better Image Editor (Blender ${{ matrix.blender }})

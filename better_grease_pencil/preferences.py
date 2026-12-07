@@ -14,6 +14,12 @@ from ._shared import ADDON_PACKAGE
 from ._shared.prefs import import_settings
 
 
+def _canvas_keymaps_cb(_self, _context):
+    from . import canvas_tools
+
+    canvas_tools.refresh_keymaps()
+
+
 class BGP_AddonPreferences(AddonPreferences):
     bl_idname = ADDON_PACKAGE
 
@@ -22,6 +28,18 @@ class BGP_AddonPreferences(AddonPreferences):
         description="Quick Shape settings were copied from Frame By Plane once",
         default=False,
         options={'HIDDEN'},
+    )
+    canvas_rotate_enabled: BoolProperty(
+        name="Rotate Canvas",
+        description="Ctrl+Alt and the middle mouse button turn the 3D Viewport like a sheet of paper",
+        default=True,
+        update=_canvas_keymaps_cb,
+    )
+    layer_navigator_enabled: BoolProperty(
+        name="Layer Navigator",
+        description="Hold Y in Draw, Edit and Sculpt mode to pick the active layer from a list under the cursor; a quick tap still opens the Active Layer menu",
+        default=True,
+        update=_canvas_keymaps_cb,
     )
     gp_quick_shape_enabled: BoolProperty(
         name="Quick Shape",
@@ -81,6 +99,14 @@ class BGP_AddonPreferences(AddonPreferences):
         sub.prop(self, 'gp_quick_shape_precision', text='Precision', slider=True)
         sub.prop(self, 'gp_quick_shape_snap_angle', text='Ctrl')
         box.label(text="Rest the pen at the end of a line, arc, ellipse or rectangle to get a clean shape.", icon='INFO')
+        box = layout.box()
+        box.label(text="Canvas", icon='VIEW_CAMERA')
+        row = box.row(align=True)
+        row.prop(self, 'canvas_rotate_enabled', toggle=True, icon='DRIVER_ROTATIONAL_DIFFERENCE')
+        row.prop(self, 'layer_navigator_enabled', toggle=True, icon='OUTLINER_DATA_GP_LAYER')
+        col = box.column(align=True)
+        col.label(text="Ctrl+Alt+Middle Mouse turns the view; Shift snaps to 15°. View > Reset Canvas Rotation.", icon='INFO')
+        col.label(text="Hold Y over the Viewport, release over a layer to make it active.", icon='BLANK1')
         box = layout.box()
         box.label(text="Also in this add-on", icon='GREASEPENCIL')
         col = box.column(align=True)

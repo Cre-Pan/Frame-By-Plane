@@ -1,5 +1,6 @@
 """Better Grease Pencil: shape tools, Quick Shape, Shape Gizmo, Round Corners,
-separate Stroke/Fill colors, Flat Strokes and layer Clipping Masks.
+separate Stroke/Fill colors, Flat Strokes, layer Clipping Masks, Rotate Canvas
+and the Layer Navigator.
 
 Split out of Frame By Plane 9.x.
 """
@@ -19,6 +20,7 @@ _MODULE_NAMES = (
     "shape_gizmo",
     "flat_strokes",
     "layer_clipping",
+    "canvas_tools",
 )
 # Quick Shape watches the pen in the Viewport; nothing to do without a window.
 _BACKGROUND_SKIP = {"quick_shape"}
