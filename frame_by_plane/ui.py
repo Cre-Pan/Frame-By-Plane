@@ -300,15 +300,23 @@ def _fbp_draw_plane_layer_options(layout, context):
     )
     group.name = 'FBP Collection'
     group.mode = 'PLANES'
-    duplicate = layout.row(align=False)
-    duplicate.enabled = bool(get_selected_rigs(context))
-    duplicate.operator(
-        'fbp.duplicate_selected_layers',
-        text='Duplicate Layer',
-        icon=ui_icon('layer.duplicate'),
-    )
-
     active_collection, can_move_in, can_move_out = _fbp_collection_nesting_availability(context, 'PLANES')
+    if active_collection is not None:
+        duplicate = layout.operator(
+            'fbp.duplicate_layer_collection',
+            text='Duplicate Group',
+            icon=ui_icon('layer.duplicate'),
+        )
+        duplicate.collection_name = active_collection.name
+    else:
+        duplicate = layout.row(align=False)
+        duplicate.enabled = bool(get_selected_rigs(context))
+        duplicate.operator(
+            'fbp.duplicate_selected_layers',
+            text='Duplicate Layer',
+            icon=ui_icon('layer.duplicate'),
+        )
+
     if active_collection is not None:
         move_out = layout.row()
         move_out.enabled = can_move_out
@@ -1444,6 +1452,16 @@ def _fbp_collection_snapshot_icon(item):
     )
 
 
+def _fbp_collection_color_button(layout, item, collection_name):
+    """The group's color icon: a click opens its colors."""
+    op = layout.operator(
+        'fbp.set_collection_color', text='', icon=_fbp_collection_snapshot_icon(item), emboss=False,
+    )
+    op.collection_name = collection_name
+    op.color_tag = ''
+    return op
+
+
 def _fbp_pass_layer_filter_active(context):
     """Layer filter state, read once per list draw pass (see fbp_template_list)."""
     scene = getattr(context, "scene", None)
@@ -1545,7 +1563,7 @@ class FBP_UL_LayerTreeList(UIList):
                     fbp_draw_uilist_spacer(target)
                     continue
                 if key == 'preview':
-                    target.label(text='', icon=_fbp_collection_snapshot_icon(item))
+                    _fbp_collection_color_button(target, item, coll_name)
                 elif key == 'label':
                     op_sel = target.operator(
                         'fbp.ui_list_name_action', text=coll_name, emboss=False,
@@ -1959,7 +1977,7 @@ class FBP_UL_GreasePencilLayerList(UIList):
                     fbp_draw_uilist_spacer(target)
                     continue
                 if key == 'preview':
-                    target.label(text='', icon=_fbp_collection_snapshot_icon(item))
+                    _fbp_collection_color_button(target, item, coll_name)
                 elif key == 'label':
                     name = target.operator(
                         'fbp.ui_list_name_action', text=coll_name, emboss=False,
@@ -4065,7 +4083,13 @@ def _fbp_sequence_context_available(context):
             return True
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
-    return _fbp_active_plane_context(context) is not None
+    if _fbp_active_plane_context(context) is not None:
+        return True
+    # A plane group selected as its controller shows the group's settings.
+    active = getattr(context, "object", None)
+    if active is None or not bool(getattr(active, "fbp_is_group_controller", False)):
+        return False
+    return _fbp_whole_group_selected(context) is not None
 
 
 def _fbp_tool_ui_context_available(context):
@@ -6121,7 +6145,11 @@ def _fbp_draw_collection_button_context(layout, context, collection_name, tree_i
     _fbp_context_select_operator(
         layout,
         target_type='COLLECTION',
-        text='Select Collection Layers',
+        text=(
+            'Select Group'
+            if bool(getattr(collection, 'fbp_plane_group', False))
+            else 'Select Collection Layers'
+        ),
         icon=ui_icon('layer.select_all'),
         collection_name=collection.name,
         tree_index=tree_index,
@@ -6150,6 +6178,9 @@ def _fbp_draw_collection_button_context(layout, context, collection_name, tree_i
     )
     lock.collection_name = collection.name
     lock.state = 'LOCK'
+    color = layout.operator('fbp.set_collection_color', text='Color', icon='COLOR')
+    color.collection_name = collection.name
+    color.color_tag = ''
     layout.menu(
         'FBP_MT_move_layer_collection_to',
         text='Move To Collection',
@@ -6157,6 +6188,12 @@ def _fbp_draw_collection_button_context(layout, context, collection_name, tree_i
     )
 
     layout.separator()
+    duplicate = layout.operator(
+        'fbp.duplicate_layer_collection',
+        text='Duplicate Group',
+        icon=ui_icon('layer.duplicate'),
+    )
+    duplicate.collection_name = collection.name
     delete = layout.operator(
         'fbp.delete_collection_layers',
         text='Delete Collection Contents',
@@ -6485,8 +6522,12 @@ def register_fbp_menus():
         fbp_render_menu_draw,
         method='prepend',
     )
+    # Right-click on a Layer List row. Blender 5.x has only
+    # UI_MT_button_context_menu: WM_MT_button_context is a legacy class an
+    # add-on has to define itself, so appending to it added nothing.
     _fbp_register_menu_callback(
-        getattr(bpy.types, "WM_MT_button_context", None),
+        getattr(bpy.types, "UI_MT_button_context_menu", None)
+        or getattr(bpy.types, "WM_MT_button_context", None),
         draw_fbp_button_context_menu,
         method='append',
     )
