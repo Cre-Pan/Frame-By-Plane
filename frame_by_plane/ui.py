@@ -1301,17 +1301,20 @@ def _fbp_draw_uilist_header_controls(header, context, profile_id, *, native_laye
     controls = header.row(align=True)
     controls.alignment = "RIGHT"
     filter_cell = controls.row(align=True)
-    fbp_set_ui_units_x(filter_cell, 5.75)
+    compact = is_compact(context)
+    if not compact:
+        fbp_set_ui_units_x(filter_cell, 5.75)
+    filter_text = "" if compact else "Filter"
     if native_layer_filter:
         filter_cell.popover(
             panel="FBP_PT_layer_filters_popover",
-            text="Filter",
+            text=filter_text,
             icon="FILTER",
         )
     else:
         filter_op = filter_cell.operator(
             "fbp.uilist_filter_popup",
-            text="Filter",
+            text=filter_text,
             icon="FILTER",
         )
         filter_op.profile = profile_id
@@ -4450,7 +4453,7 @@ class FBP_PT_GreasePencilStack(Panel):
         gp_icon = ui_label_icon_kwargs("menu.gp_layer")
         header = section_header(
             box,
-            "Grease Pencil Layers",
+            "Drawings",
             icon=gp_icon.get("icon", "GREASEPENCIL"),
             icon_value=gp_icon.get("icon_value", 0),
             count=gp_count,
@@ -5136,18 +5139,19 @@ class FBP_PT_Sequence(Panel):
         box = layout.box()
         configure_layout(box)
 
-        identity = box.row(align=False)
-        split = identity.split(factor=0.58, align=False)
-        left = split.row(align=False)
-        tag = left.row(align=False)
-        fbp_set_ui_units_x(tag, 5.25)
-        tag.prop(rig, "fbp_color_tag", text="")
-        shape = left.row(align=False)
-        fbp_set_ui_units_x(shape, 4.25)
+        # Color tag and rig shape are icon buttons (their names are in the
+        # tooltips), so the layer name keeps the width of the sidebar.
+        compact = is_compact(context)
+        identity = box.row(align=True)
+        identity.prop(rig, "fbp_color_tag", text="", icon_only=True)
         whole_group = _fbp_whole_group_selected(context)
-        shape.operator("fbp.rig_shape_popup", text="Group Rig" if whole_group is not None else "Rig Shape")
-        name = split.row(align=False)
-        name.scale_x = 0.90
+        identity.operator(
+            "fbp.rig_shape_popup",
+            text="" if compact else ("Group Rig" if whole_group is not None else "Rig Shape"),
+            icon='MESH_PLANE',
+        )
+        identity.separator(factor=0.5)
+        name = identity.row(align=False)
         if len(selected_rigs) == 1:
             name.prop(rig, "fbp_layer_name", text="", icon=ui_icon("sequence.header"))
         else:
@@ -5155,17 +5159,15 @@ class FBP_PT_Sequence(Panel):
 
         _fbp_draw_layer_look_row(box, rig, selected_rigs, mixed_backends)
 
-        row = box.row(align=False)
-        if len(selected_rigs) > 1:
-            fit_row = row.row(align=True)
-            fit_row.operator("fbp.multi_fit_camera", text="Fit", icon=ui_icon("sequence.fit"))
-            fit_row.operator_menu_enum("fbp.multi_fit_camera", "mode", text="", icon='DOWNARROW_HLT')
-        else:
-            fit_row = row.row(align=True)
-            fit_row.operator("fbp.fit_camera", icon=ui_icon("sequence.fit"), text="Fit")
-            fit_row.operator_menu_enum("fbp.fit_camera", "mode", text="", icon='DOWNARROW_HLT')
-        row.operator("fbp.popup_transform", text="Transform", icon=ui_icon("sequence.transform"))
-        row.operator("fbp.open_effects_masks", text="Effects & Masks", icon='SHADERFX')
+        # One aligned group; in a narrow sidebar the buttons keep their icons
+        # and drop the text instead of showing "Trans..." and "Effect...".
+        row = box.row(align=True)
+        fit_operator = "fbp.multi_fit_camera" if len(selected_rigs) > 1 else "fbp.fit_camera"
+        row.operator(fit_operator, text="Fit", icon=ui_icon("sequence.fit"))
+        row.operator_menu_enum(fit_operator, "mode", text="", icon='DOWNARROW_HLT')
+        row.separator(factor=0.5)
+        row.operator("fbp.popup_transform", text="" if compact else "Transform", icon=ui_icon("sequence.transform"))
+        row.operator("fbp.open_effects_masks", text="" if compact else "Effects & Masks", icon='SHADERFX')
         if mixed_backends:
             summary = layout.box()
             configure_layout(summary)
