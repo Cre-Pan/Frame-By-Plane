@@ -67,6 +67,15 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Gaussian, Directional and Depth Blur stay clean at large radii.** Their samples lie on a spiral (a row for Directional Blur) that turns at every pixel, so a wide blur no longer shows ghost copies, stripes or rings of the image; render samples smooth the remaining fine grain. Lower **Samples** now thin the blur instead of shrinking it, and Depth Blur reads 16 samples instead of 9. Saved files switch to the new blurs when opened.
 - **Frame Stack works in Blender builds without OpenImageIO**: drawings are then read through Blender's own image loader, a few per viewport update.
 
+### Session fixes (file load, re-enable, update)
+
+- **Re-enabling or updating Frame By Plane in the same session works again.** Blender 5.3 replaces the Python class behind `CompositorNodeCustomGroup` whenever one of its subclasses is registered or unregistered, so the custom compositor nodes failed with "expected CompositorNodeCustomGroup subclass" and the add-on came back half registered (no menus, no handlers). Registration now points each class at Blender's current base first.
+- **Disabling Frame By Plane outside a window** (from a script or a timer) no longer crashes Blender: the generation overlay cleared the status bar text even when nothing was showing, and Blender 5.3 crashes in `status_text_set` without a window.
+- **Frame Stack follows its Modifiers panel inputs after opening a file**: its depsgraph handler was not persistent, so the first file load dropped it until the add-on was re-enabled.
+- Better Grease Pencil: the **Quick Shape** toggle is the first item of the Draw mode Tool Header, so it no longer falls off the right end of a narrow Viewport.
+- Better Grease Pencil: the Clipping Mask layer handler replaces a stale generation left by an interrupted reload instead of running twice.
+- Better Image Editor: a new or opened file starts with **no pixel selection**. The selection is keyed by image name and size, so an "Untitled" image of the same size in the next file showed, and cut, the previous file's selection. The clipboard is kept.
+
 ## [9.0.1] - Unreleased
 
 ### Release
