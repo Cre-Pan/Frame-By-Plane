@@ -5184,11 +5184,43 @@ class FBP_PT_ToolSequence(Panel):
         _fbp_draw_tool_sequence_or_hint(self, context)
 
 
+def _fbp_draw_plane_data(layout, context, rig):
+    """Object Data copy of the layer itself: name, rig shape, fit and transform.
+
+    Look, timing, frames and Color Plane appearance are material settings and
+    live only in Properties > Material (Plane Material), so the two tabs show
+    each setting once.
+    """
+    layout = configure_layout(layout)
+    box = configure_layout(layout.box())
+    identity = box.row(align=True)
+    identity.prop(rig, "fbp_color_tag", text="", icon_only=True)
+    identity.operator("fbp.rig_shape_popup", text="Rig Shape", icon='MESH_PLANE')
+    identity.separator(factor=0.5)
+    identity.row(align=False).prop(rig, "fbp_layer_name", text="", icon=ui_icon("sequence.header"))
+
+    row = box.row(align=True)
+    row.operator("fbp.fit_camera", text="Fit", icon=ui_icon("sequence.fit"))
+    row.operator_menu_enum("fbp.fit_camera", "mode", text="", icon='DOWNARROW_HLT')
+    row.separator(factor=0.5)
+    row.operator("fbp.popup_transform", text="Transform", icon=ui_icon("sequence.transform"))
+    row.operator("fbp.open_effects_masks", text="Effects", icon='SHADERFX')
+
+    active = getattr(context, "object", None)
+    space = getattr(context, "space_data", None)
+    if getattr(active, "type", "") != 'MESH':
+        # The rig is active: it has no Material tab, so its material settings
+        # are drawn here instead (still shown once per tab).
+        _fbp_draw_plane_material(layout, context, rig)
+    elif getattr(space, "type", "") == 'PROPERTIES':
+        layout.prop_enum(space, "context", 'MATERIAL', text="Color, Timing and Frames")
+
+
 class FBP_PT_ImagePlaneData(Panel):
     """Selected Frame By Plane layer in Blender's Object Data Properties."""
 
-    bl_label = "Frame By Plane Image"
-    bl_description = "Edit the selected Frame By Plane image plane like native image data"
+    bl_label = "Image Plane"
+    bl_description = "Name, rig shape, camera fit and transform of the selected Frame By Plane layer"
     bl_idname = "FBP_PT_image_plane_data"
     bl_space_type = 'PROPERTIES'
     bl_region_type = 'WINDOW'
@@ -5206,17 +5238,18 @@ class FBP_PT_ImagePlaneData(Panel):
         )
 
     def draw(self, context):
-        # Reuse the canonical Layer Settings implementation so the Properties
-        # and 3D View versions cannot drift apart.
-        FBP_PT_Sequence.draw(self, context)
+        rig = _fbp_image_properties_rig(context)
+        if rig is None:
+            return
+        _fbp_draw_plane_data(self.layout, context, rig)
 
 
 def _fbp_draw_plane_material(layout, context, rig):
     """Material-tab copy of the plane's look, frames and Color Plane appearance.
 
     Every block is the same function Layer Settings draws in the sidebar, so the
-    two places cannot drift apart. Identity, camera fit and transform stay in
-    Layer Settings because they are not material settings.
+    two places cannot drift apart. Identity, camera fit and transform are in
+    Object Data (Image Plane) because they are not material settings.
     """
     layout = configure_layout(layout)
     look = layout.box()
