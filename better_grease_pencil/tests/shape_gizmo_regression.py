@@ -168,6 +168,29 @@ try:
         gap = min(gizmo._segment_distance(point, a, b) for a, b in zip(outline, outline[1:] + outline[:1]))
         assert gap > width + gizmo._MARK_OFFSET_PX * 0.7, gap
 
+    # 12. Ctrl on a corner (perspective): the box's corner keeps the quad
+    #     convex, so the corner stops before the middle; the drawn box keeps
+    #     the same gap on every side.
+    square = [Vector(q) for q in source]
+    limits = gizmo._convex_limits(square, 2)
+    assert near(gizmo._keep_convex(Vector((1.5, 1.2)), limits), (1.5, 1.2))
+    stopped = gizmo._keep_convex(Vector((-1.0, -1.0)), limits)
+    assert stopped is not None and stopped.x + stopped.y > 1.0 + 1.0e-6, stopped
+    pulled = list(square)
+    pulled[2] = stopped
+    hp = gizmo.h_from_points(source, pulled)
+    for q in ((0.5, 0.5), (0.1, 0.9), (0.9, 0.1), (0.99, 0.99)):
+        assert (gizmo.h_apply(hp, q) - Vector((0.5, 0.5))).length < 1.0, q
+    flat = gizmo.Plane(Vector((0.0, 0.0, 0.0)), Vector((1.0, 0.0, 0.0)), Vector((0.0, 0.0, 1.0)))
+    hq = gizmo.h_from_points(source, quad)
+    corners = gizmo._frame_corners(hq, (0.0, 1.0, 0.0, 1.0), project, flat)
+    inner = [Vector(gizmo.h_apply(hq, q)) * 100.0 for q in source]
+    screen = [c * 100.0 for c in corners]
+    for k in range(4):
+        a, b = screen[k], screen[(k + 1) % 4]
+        gap = min(gizmo._segment_distance(p, a, b) for p in (inner[k], inner[(k + 1) % 4]))
+        assert abs(gap - gizmo._MARGIN_PX) < 0.05, (k, gap)
+
     print("FBPTEST gp shape gizmo: PASS")
 except Exception:
     traceback.print_exc()

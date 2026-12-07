@@ -21,12 +21,14 @@ when a check fails.
 """
 
 import ctypes
+import math
 import importlib
 import os
 import sys
 import traceback
 
 import bpy
+from mathutils import Matrix, Vector
 
 
 # Better Grease Pencil installed as an extension (see tests/README.md).
@@ -412,6 +414,103 @@ def _curve_types():
     return [(int(stroke.curve_type), len(stroke.points)) for stroke in current.strokes]
 
 
+def _ctrl_drag(x0, y0, x1, y1, steps=10, during=None, each=None):
+    """A drag with Ctrl held; ``during(x, y)`` runs at the last step, before
+    the button is let go, ``each()`` after every step."""
+    move(x0 - 3, y0)
+    yield 0.15
+    move(x0, y0)
+    yield 0.15
+    x_key("Control_L", True)
+    yield 0.1
+    x_button(1, True)
+    yield 0.15
+    for i in range(1, steps + 1):
+        move(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
+        yield 0.05
+        if each is not None:
+            each()
+    yield 0.2
+    if during is not None:
+        during(x1, y1)
+    x_button(1, False)
+    yield 0.1
+    x_key("Control_L", False)
+    yield 0.6
+
+
+def case_gizmo_perspective():
+    """Ctrl on a corner of the gizmo: the corner stays under the mouse, the
+    box keeps the same gap around the strokes, and dragging it past the
+    middle does not throw the strokes away."""
+    gizmo = module("shape_gizmo")
+    yield from gp_draw_setup("bgp.gp_shape_rectangle")
+    _window, area, region = view3d()
+    cx, cy = region.width // 2, region.height // 2
+    yield from drag(cx - 150, cy - 100, cx + 150, cy + 100)
+    with override():
+        bpy.ops.wm.tool_set_by_id(name="builtin.select_box")
+        active_tool = bpy.context.workspace.tools.from_space_view3d_mode(bpy.context.mode, create=False)
+    if getattr(active_tool, "idname", "") != "builtin.select_box":
+        log("SKIP gizmo perspective: no Select tools in Draw mode in Blender", bpy.app.version_string)
+        return
+    bpy.context.scene.bgp_gp_shape_tool.show_gizmo = True
+    # A perspective view, turned a little: the plane is not the screen.
+    rv3d = area.spaces.active.region_3d
+    rv3d.view_perspective = "PERSP"
+    rv3d.view_rotation = rv3d.view_rotation @ Matrix.Rotation(0.35, 4, "Y").to_quaternion() @ Matrix.Rotation(0.25, 4, "X").to_quaternion()
+    current = drawing()
+    for stroke in current.strokes:
+        stroke.select = True
+    current.tag_positions_changed()
+    push("Select")
+    yield 0.6
+    before = [Vector(p) for p in positions()]
+    size = max((a - b).length for a in before for b in before)
+    middle = sum(before, Vector()) / len(before)
+
+    def drawn_corner():
+        with override():
+            target = gizmo.read_target(bpy.context, region, rv3d)
+            frame = gizmo.gizmo_frame(target, region, rv3d)
+        return frame, target
+
+    def follows(x, y):
+        frame, _target = drawn_corner()
+        corner = frame["screen"][2]
+        check("gizmo perspective: the corner stays under the mouse", (corner - Vector((x, y))).length < 3.0, (tuple(corner), (x, y)))
+
+    x, y = _gizmo_part(gizmo.CORNER + 2)
+    yield from _ctrl_drag(int(x), int(y), int(x) + 140, int(y) + 90, during=follows)
+    moved = [Vector(p) for p in positions()]
+    check("gizmo perspective: Ctrl on a corner deforms the strokes", moved != before)
+    frame, target = drawn_corner()
+    screen_points = [gizmo._screen(region, rv3d, p) for p in target.points]
+    corners = frame["screen"]
+    gaps = [min(gizmo._segment_distance(p, a, b) for p in screen_points) for a, b in zip(corners, corners[1:] + corners[:1])]
+    # The strokes' own width adds to the gap: the same for every side.
+    check("gizmo perspective: the box keeps the same gap around the strokes", max(gaps) - min(gaps) < 2.5, gaps)
+
+    # Past the middle and beyond the opposite corner: at no step do the
+    # strokes fly apart.
+    spreads = []
+
+    def spread():
+        points = [Vector(p) for p in positions()]
+        finite = all(all(math.isfinite(c) for c in p) for p in points)
+        spreads.append(max((p - middle).length for p in points) if finite else float("inf"))
+
+    x, y = _gizmo_part(gizmo.CORNER + 2)
+    far = _gizmo_part(gizmo.CORNER)
+    yield from _ctrl_drag(int(x), int(y), int(far[0]) - 120, int(far[1]) - 90, steps=24, each=spread)
+    check("gizmo perspective: past the middle the strokes stay together", max(spreads) < size * 1.2, (max(spreads), size))
+    frame, target = drawn_corner()
+    check("gizmo perspective: the box stays around the strokes", frame is not None and target is not None)
+    undo()
+    yield 0.4
+    check("gizmo perspective: Ctrl+Z gives back the strokes", [Vector(p) for p in positions()] == moved)
+
+
 def case_line_bend():
     gizmo = module("shape_gizmo")
     yield from gp_draw_setup("bgp.gp_shape_line")
@@ -566,6 +665,7 @@ CASES = (
     ("quick_shape", case_quick_shape),
     ("line_bend", case_line_bend),
     ("puppet", case_puppet),
+    ("gizmo_perspective", case_gizmo_perspective),
 )
 
 
