@@ -17,7 +17,6 @@ from bpy.props import EnumProperty, FloatVectorProperty, IntProperty, PointerPro
 from bpy.types import Operator, Panel, PropertyGroup
 
 from . import layers, layers_render as render
-from ._shared.errors import DATA_ERRORS
 from ._shared.lazy_numpy import np
 
 KINDS = (

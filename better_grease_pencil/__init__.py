@@ -21,6 +21,7 @@ _MODULE_NAMES = (
     "flat_strokes",
     "layer_clipping",
     "canvas_tools",
+    "palettes",
 )
 # Quick Shape watches the pen in the Viewport; nothing to do without a window.
 _BACKGROUND_SKIP = {"quick_shape"}

@@ -11,7 +11,6 @@ import ctypes
 import importlib
 import math
 import os
-import sys
 import traceback
 
 import addon_utils

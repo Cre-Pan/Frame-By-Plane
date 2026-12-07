@@ -28,6 +28,10 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   active; click the dot to hide a layer, the square to lock it. A quick tap of `Y` still opens
   Blender's Active Layer menu. Both shortcuts can be switched off in the preferences.
 
+* **Palette files**: Import and Export under the palette of Draw mode (Color > Palette, Vertex
+  Color) and Vertex Paint: GIMP `.gpl` palettes (GIMP, Krita, Inkscape, Aseprite) and Lospec
+  `.hex` pixel-art palettes. The idea comes from Blender's old Paint Palettes add-on (GPL).
+
 Rotate Canvas and the Layer Navigator follow Grease Pencil Tools by Samuel Bernou (GPL), once
 bundled with Blender; the code is new.
 
