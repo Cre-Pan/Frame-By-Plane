@@ -181,6 +181,24 @@ try:
         assert plain.fill_id == 0 and not plain.hide_stroke, (mode, plain.fill_id)
         drawing.remove_strokes(indices=tools.find_shape_strokes(drawing, mode_id) + tools.find_shape_strokes(drawing, line_id))
 
+    # 6. At the click (no drag yet) every shape is a dot at the cursor: no
+    # line, arc or arrow of the plane's units before the first mouse move.
+    from types import SimpleNamespace
+
+    no_keys = SimpleNamespace(ctrl=False, oskey=False, alt=False, shift=False)
+    identity = Matrix.Identity(4)
+    plane = (Vector((0.0, 0.0, 0.0)), Vector((1.0, 0.0, 0.0)), Vector((0.0, 0.0, 1.0)), Vector((0.0, -1.0, 0.0)))
+    for kind in (tools.LINE, tools.ARC, tools.ARROW, tools.RECT, tools.ELLIPSE, tools.POLYGON, tools.STAR):
+        press = SimpleNamespace(
+            kind=kind, _plane=plane, _start=(3.0, 2.0), _current=(3.0, 2.0), _to_layer=identity, _snap=None,
+            _params=dict(params, sides=5, inner=0.5, head=0.25, bend=0.0), _vertices=[], _path=[], _settings=None,
+        )
+        shape_frame, shape_params = tools.BGP_OT_GPShapeDraw._frame_and_params(press, no_keys)
+        strokes = tools.shape_strokes_2d(kind, shape_params)
+        points = [shape_frame.world(knot[1]) for knots, _cyclic, _types in strokes for knot in knots]
+        far = max((p - Vector((3.0, 0.0, 2.0))).length for p in points)
+        assert far < 1.0e-3, (kind, far)
+
     print("FBPTEST gp shape tools: PASS")
 except Exception:
     traceback.print_exc()

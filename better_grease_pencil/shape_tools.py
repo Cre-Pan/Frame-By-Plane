@@ -710,7 +710,10 @@ class BGP_OT_GPShapeDraw(Operator):
             dx, dy = end[0] - start[0], end[1] - start[1]
             length = math.hypot(dx, dy)
             if length < 1.0e-9:
-                dx, dy, length = 1.0, 0.0, 1.0e-6
+                # No drag yet (the click itself): a tiny shape along x. The
+                # direction must stay a unit vector, or the frame's axes
+                # blow the shape up until the mouse moves.
+                dx, dy, length = 1.0e-6, 0.0, 1.0e-6
             params["rx"] = length / 2.0
             params["ry"] = length / 2.0
             ux, uy = dx / length, dy / length
