@@ -32,6 +32,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Flat materials can be edited:** the new Materials sub-panel of the Flat Strokes modifier lists the flat materials, and the node button opens each one in a pinned Shader Editor (they are not in the object's slots, so the editor could not show them). Edits stay: a change of the Grease Pencil material now only updates the named nodes GP Color, GP Alpha, GP Mix, GP Texture and GP Pixel Size; the tree is generated again only when a texture is added or removed or the Line/Dots/Squares mode changes.
 - **Line, Arc and Arrow no longer flash large at the click:** on the click, before the first mouse move, they were drawn about two units long (the Arrow with a large head) and only then followed the cursor. They now start as a dot under the cursor, like the other shapes.
 - **A line bent with the gizmo no longer bends the next ones:** the bend went into the tool's Bend setting, so every following Line (and Arrow) was drawn as an arc. A new line or arrow is now always straight, with two points; only the gizmo or the Bend field bends the one just drawn, into a two point Bezier.
+- **Shape Gizmo, Ctrl on a corner (perspective):** dragging the corner past the middle of the box threw the strokes far away, and the box slid away from the strokes and from the mouse while dragging. The corner now stays under the mouse and stops before the box would fold inward, and the box keeps the same gap on every side of the strokes, also in perspective.
 
 ### Better Image Editor (new add-on)
 
