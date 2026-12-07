@@ -51,6 +51,16 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Depth-aware compositor effects (Blender 5.3):** Depth Blur, Depth Fog, Depth Outline, Masked Blur, Masked Grade, Painterly, Posterize and Masked Pixelate, from Add Scene Effect > Frame By Plane in the Compositor tab or from the Frame By Plane menu of the node editor. Each has Factor and a Mask panel (Everywhere, Depth Range, Radial, Linear, Luminance, Invert, Show Mask). Adding one binds it to the scene and turns on the Z pass. Depth / Shape Mask and Scene Depth are also available as nodes.
 - Frame By Plane's own compositor tree no longer replaces whichever Scene Effect is active in the 5.3 stack: it keeps its own entry at the top, and the effects above run after it.
 
+### Retouch layers
+
+- **New Retouch Layers panel**, always shown in the 3D View sidebar (Frame By Plane tab) and in the Image Editor sidebar (Image tab, in every mode; it finds the layer from the image on screen): paint corrections on an image sequence plane without touching the original files. Layers and masks are stacked top to bottom with a thumbnail of the drawing on the current frame, visibility, lock, opacity, layer masks, a mask on the original drawing and clipping masks.
+- Layers live in a `+Livelli` folder inside the sequence folder, one PNG per drawing with the same name as the drawing, and `fbp_layers.json` for order and settings. A drawing held for several frames keeps its retouch on all of them. Removed layers move to `+Livelli/.cestino`.
+- The plane plays `+Livelli/.composito`: one merged file per retouched drawing and a hard link to the original for the others. Layers are therefore applied before the plane effects, and effects that read the image again (blurs, glass, relief) see the retouch too.
+- The layers are a UI List like the Grease Pencil layer list: thumbnail, mask thumbnail, name, then Clipping Mask (custom icons), mask, visibility and lock. The original drawing is always the bottom row and is never painted, only masked.
+- In the Image Editor the original drawing never disappears: while retouching it shows the whole stack (layers below, the painted layer or mask, layers above), and a new layer shows as transparent over the original, at the same size. An Image Editor showing a plane keeps showing it when the plane switches between original and merged frames, and follows the plane's timing (holds, order, loops).
+- **Retouch** enters Texture Paint on the plane with a live preview; the painted layer or mask is saved when the drawing changes and when retouching ends.
+- Folders starting with `+` are skipped by imports, like `_` and `.`.
+
 ### Plane groups in the Layer List
 
 - **Right-click on a Layer List row works again:** the Frame By Plane entries (Rename, Select, Move, Duplicate, Delete...) were added to a menu Blender 5 no longer has, so the right-click menu showed only Blender's own two entries.
