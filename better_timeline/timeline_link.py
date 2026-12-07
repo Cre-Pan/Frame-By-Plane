@@ -34,6 +34,8 @@ is switched off on those editors so the two do not fight each other.
 
 from __future__ import annotations
 
+import math
+
 import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty
@@ -54,6 +56,29 @@ _TICK_IDLE = 0.5
 _PIXEL_TOLERANCE = 0.5
 _SCALE_TOLERANCE = 1.0e-4
 _MAX_PASSES = 3
+# A linked editor is never zoomed in to show less than this many frames: the
+# Graph Editor may go down to a fraction of a frame, but a Timeline that
+# narrow has no frame numbers, no grid and no playhead left in its ruler.
+_MIN_FOLLOW_SPAN = 2.0
+# A view narrower than this has collapsed (float precision of the View2D):
+# zooming out cannot widen it again, since each step scales its width. It
+# never leads and is put back by the next alignment.
+_COLLAPSED_SPAN = 1.0e-3
+# Frames this far out are beyond any scene (Blender stops at 1048574) and
+# beyond the float precision of the View2D: such a view is broken.
+_FAR_FRAME = 1.0e7
+# A time editor dragged down to its header keeps a WINDOW region a couple of
+# pixels tall, reported at x 0, with no room for its View2D. Zooming or
+# panning it then throws its view out to billions of frames, a grey plane
+# that no zoom brings back, so such a region is left out of the link until it
+# is opened again.
+_MIN_REGION_HEIGHT = 16.0
+_VIEW_ALL_OPERATORS = {
+    "DOPESHEET_EDITOR": ("action", "view_all"),
+    "GRAPH_EDITOR": ("graph", "view_all"),
+    "NLA_EDITOR": ("nla", "view_all"),
+    "SEQUENCE_EDITOR": ("sequencer", "view_all"),
+}
 
 # Region key -> (window x of the region, region width, pixels per frame,
 # window x of frame 0). Plain numbers only: no RNA survives between ticks.
@@ -95,7 +120,7 @@ def _time_regions():
             if area.type not in _TIME_SPACE_TYPES or not _space_is_time_editor(area.spaces.active):
                 continue
             for region in area.regions:
-                if region.type == "WINDOW" and region.width > 1 and region.height > 1:
+                if region.type == "WINDOW" and region.width > 1 and region.height >= _MIN_REGION_HEIGHT * _ui_scale():
                     yield _region_key(window, area, region), window, area, region
                     break
 
@@ -187,13 +212,29 @@ def _frame_shift(window, area):
     return float(shift) if shift is not None else 0.0
 
 
+def _finite(*values):
+    return all(math.isfinite(value) for value in values)
+
+
+def _usable(left, right):
+    """True if a view from frame ``left`` to ``right`` can lead or be zoomed."""
+    return (
+        _finite(left, right)
+        and right - left >= _COLLAPSED_SPAN
+        and max(abs(left), abs(right)) <= _FAR_FRAME
+    )
+
+
 def _measure(region, shift=0.0):
-    """Return (region x, width, pixels per frame, window x of Sequencer frame 0, shift)."""
+    """Return (region x, width, pixels per frame, window x of Sequencer frame 0, shift).
+
+    None for a collapsed or broken view (see ``_usable``): it cannot lead.
+    """
     view = region.view2d
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if span <= 1.0e-9:
+    if not _usable(left, right):
         return None
     scale = float(region.width) / span
     return (float(region.x), float(region.width), scale, float(region.x) - (left + shift) * scale, shift)
@@ -230,6 +271,11 @@ def _target_range(leader_window, leader_region, leader_state, window, region, sh
     else:
         first = (float(leader_region.x) - origin) / scale
         last = (float(leader_region.x + leader_region.width) - origin) / scale
+    if last - first < _MIN_FOLLOW_SPAN:
+        # The leader is zoomed in further than a Timeline can show: keep the
+        # same frames in the middle instead of following it all the way.
+        middle = (first + last) * 0.5
+        first, last = middle - _MIN_FOLLOW_SPAN * 0.5, middle + _MIN_FOLLOW_SPAN * 0.5
     return first - shift, last - shift
 
 
@@ -239,7 +285,7 @@ def _frame_to_pixels(region, frames):
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if span <= 1.0e-9:
+    if not _usable(left, right):
         return None
     scale = float(region.width) / span
     return tuple((float(frame) - left) * scale for frame in frames)
@@ -248,7 +294,8 @@ def _frame_to_pixels(region, frames):
 def _range_matches(region, first, last):
     pixels = _frame_to_pixels(region, (first, last))
     if pixels is None:
-        return True
+        # A collapsed view never matches: it has to be widened again.
+        return False
     return (
         abs(pixels[0]) <= _PIXEL_TOLERANCE
         and abs(pixels[1] - float(region.width)) <= _PIXEL_TOLERANCE
@@ -270,6 +317,37 @@ def _view_x(region):
     return left, right
 
 
+def _reset_view(window, area, region):
+    """Bring a broken view (far out or not a number) back with View All.
+
+    The zoom and pan operators work in steps of the current view, which a
+    broken view cannot take; View All sets the view outright. Smooth View is
+    turned off for the call so the view is final at once.
+    """
+    left, right = _view_x(region)
+    if _finite(left, right) and max(abs(left), abs(right)) <= _FAR_FRAME:
+        return
+    module, name = _VIEW_ALL_OPERATORS.get(area.type, (None, None))
+    operator = getattr(getattr(bpy.ops, module, None), name, None) if module else None
+    if operator is None:
+        return
+    view = getattr(getattr(bpy.context, "preferences", None), "view", None)
+    smooth = getattr(view, "smooth_view", None)
+    try:
+        if smooth:
+            view.smooth_view = 0
+        with bpy.context.temp_override(window=window, area=area, region=region):
+            operator()
+    except DATA_ERRORS as exc:
+        warn_once("timeline_link.reset", "Could not reset a broken timeline view", exc)
+    finally:
+        if smooth:
+            try:
+                view.smooth_view = smooth
+            except DATA_ERRORS:
+                pass
+
+
 def _apply_range(window, area, region, first, last):
     """Show frames first..last in region, touching only its horizontal view.
 
@@ -286,7 +364,7 @@ def _apply_range(window, area, region, first, last):
     """
     target = float(last) - float(first)
     width = float(region.width)
-    if target <= 1.0e-9 or width <= 1.0:
+    if not _finite(first, last) or target < _COLLAPSED_SPAN or width <= 1.0:
         return
     for _pass in range(_MAX_PASSES):
         if _range_matches(region, first, last):
@@ -295,9 +373,11 @@ def _apply_range(window, area, region, first, last):
             with bpy.context.temp_override(window=window, area=area, region=region):
                 left, right = _view_x(region)
                 span = right - left
-                if span <= 1.0e-9:
+                if not _finite(left, right):
                     return
-                if abs(span - target) * width / span > _PIXEL_TOLERANCE * 0.5:
+                # The zoom adds the same amount to both sides, so it also
+                # widens a collapsed view, where a zoom out step cannot.
+                if span < _COLLAPSED_SPAN or abs(span - target) * width / span > _PIXEL_TOLERANCE * 0.5:
                     result = bpy.ops.view2d.zoom(
                         deltax=(span - target) * 0.5 * _ui_scale(), deltay=0.0, use_cursor_init=False,
                     )
@@ -305,9 +385,12 @@ def _apply_range(window, area, region, first, last):
                         return
                     left, right = _view_x(region)
                     span = right - left
-                    if span <= 1.0e-9:
+                    if not _usable(left, right):
                         return
-                offset = int(round((float(first) - left) * width / span))
+                offset = round((float(first) - left) * width / span)
+                if abs(offset) > 1.0e8:
+                    return
+                offset = int(offset)
                 if offset:
                     result = bpy.ops.view2d.pan(deltax=offset, deltay=0)
                     if "FINISHED" not in result:
@@ -574,40 +657,46 @@ def sync_linked_timelines():
         return False
     by_key = {entry[0]: entry for entry in entries}
     current = {}
+    shifts = {}
     for key, window, area, region in entries:
         _disable_native_lock(area)
         try:
             shift = _frame_shift(window, area)
         except DATA_ERRORS:
             shift = 0.0
+        shifts[key] = shift
         current[key] = _measure(region, shift)
+    # A collapsed view (zoomed in to nothing) cannot lead: it is widened again
+    # from whichever editor leads, so it gets its ruler back.
+    collapsed = [key for key in current if current[key] is None]
     for _key, window, _area, _region in entries:
         _enable_scene_time_sync(window)
 
-    known = [key for key in current if key in _STATES]
+    known = [key for key in current if key in _STATES and current[key] is not None]
     # An editor whose clip moved, or that now sits under another clip, follows.
     regrounded = [key for key in known if _shift_changed(_STATES[key], current[key])]
     changed = [
         key for key in known
         if key not in regrounded and _state_changed(_STATES[key], current[key])
     ]
-    fresh = [key for key in current if key not in _STATES] + regrounded
+    fresh = [key for key in current if key not in _STATES and current[key] is not None] + regrounded
 
     leader = None
     hint = _LEADER_HINT[0]
     _LEADER_HINT[0] = None
     if hint is not None:
         hint_key = next((key for key in by_key if key[1] == hint), None)
-        if hint_key is not None:
+        if hint_key is not None and current.get(hint_key) is not None:
             leader = hint_key
     if leader is None and changed:
         leader = _LEADER[0] if _LEADER[0] in changed else changed[0]
-    if leader is None and fresh:
+    if leader is None and (fresh or collapsed):
         steady = [key for key in known if key not in regrounded]
         if _LEADER[0] in steady:
             leader = _LEADER[0]
         else:
-            leader = _pick_default_leader([by_key[key] for key in steady] or entries)
+            usable = [by_key[key] for key in current if current[key] is not None]
+            leader = _pick_default_leader([by_key[key] for key in steady] or usable)
 
     moved = False
     if leader is not None and current.get(leader) is not None:
@@ -615,12 +704,14 @@ def sync_linked_timelines():
         _key, leader_window, _leader_area, leader_region = by_key[leader]
         leader_state = current[leader]
         for key, window, area, region in entries:
-            if key == leader or current.get(key) is None:
+            if key == leader:
                 continue
-            shift = current[key][4]
+            shift = shifts[key]
             first, last = _target_range(leader_window, leader_region, leader_state, window, region, shift)
             if _range_matches(region, first, last):
                 continue
+            if current.get(key) is None:
+                _reset_view(window, area, region)
             _apply_range(window, area, region, first, last)
             current[key] = _measure(region, shift)
             moved = True
