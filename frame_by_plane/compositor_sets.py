@@ -135,6 +135,16 @@ _FBP_NODE_ITEMS = (
     {"id": "grain", "label": "Film Grain", "category": "EFFECTS", "icon": "RNDCURVE", "kind": "ASSET_FILM_GRAIN"},
     {"id": "chromatic", "label": "Chromatic Aberration", "category": "EFFECTS", "icon": "COLOR", "kind": "ASSET_CHROMATIC_ABERRATION"},
     {"id": "sepia", "label": "Sepia", "category": "EFFECTS", "icon": "COLOR", "kind": "ASSET_SEPIA"},
+    {"id": "fbplib_depth_blur", "label": "Depth Blur", "description": "Depth of field from the Depth pass (Blender 5.3)", "category": "EFFECTS", "icon": "CAMERA_DATA", "kind": "FBPLIB_DEPTH_BLUR"},
+    {"id": "fbplib_depth_fog", "label": "Depth Fog", "description": "Fade distant planes toward a fog color (Blender 5.3)", "category": "EFFECTS", "icon": "FORCE_TURBULENCE", "kind": "FBPLIB_DEPTH_FOG"},
+    {"id": "fbplib_depth_outline", "label": "Depth Outline", "description": "Ink lines where depth jumps between planes (Blender 5.3)", "category": "EFFECTS", "icon": "MOD_OUTLINE", "kind": "FBPLIB_DEPTH_OUTLINE"},
+    {"id": "fbplib_masked_blur", "label": "Masked Blur", "description": "Blur limited by a depth, shape or luminance mask, such as tilt-shift (Blender 5.3)", "category": "EFFECTS", "icon": "PROP_PROJECTED", "kind": "FBPLIB_MASKED_BLUR"},
+    {"id": "fbplib_masked_grade", "label": "Masked Grade", "description": "Hue, saturation, brightness and tint inside a mask (Blender 5.3)", "category": "EFFECTS", "icon": "COLOR", "kind": "FBPLIB_MASKED_GRADE"},
+    {"id": "fbplib_painterly", "label": "Painterly", "description": "Kuwahara painted look with optional mask (Blender 5.3)", "category": "EFFECTS", "icon": "BRUSH_DATA", "kind": "FBPLIB_PAINTERLY"},
+    {"id": "fbplib_posterize", "label": "Posterize", "description": "Flat color bands with optional mask (Blender 5.3)", "category": "EFFECTS", "icon": "SEQ_HISTOGRAM", "kind": "FBPLIB_POSTERIZE"},
+    {"id": "fbplib_pixelate", "label": "Masked Pixelate", "description": "Pixel blocks with optional mask (Blender 5.3)", "category": "EFFECTS", "icon": "ALIASED", "kind": "FBPLIB_PIXELATE"},
+    {"id": "fbplib_mask", "label": "Depth / Shape Mask", "description": "Depth Range, Radial, Linear or Luminance mask (Blender 5.3)", "category": "MASKS", "icon": "MOD_MASK", "kind": "FBPLIB_MASK"},
+    {"id": "fbplib_scene_depth", "label": "Scene Depth", "description": "Depth pass in Blender units and normalized between Near and Far (Blender 5.3)", "category": "UTILITIES", "icon": "IMAGE_ZDEPTH", "kind": "FBPLIB_SCENE_DEPTH"},
     {"id": "alpha_mask", "label": "Alpha Mask", "category": "MASKS", "icon": "IMAGE_ALPHA", "kind": "CompositorNodeSetAlpha"},
     {"id": "combined_mask", "label": "Combined Mask", "category": "MASKS", "icon": "SELECT_EXTEND", "kind": "ShaderNodeMath"},
     {"id": "holdout", "label": "Holdout", "category": "MASKS", "icon": "CLIPUV_HLT", "kind": "CompositorNodeSetAlpha"},
@@ -199,7 +209,10 @@ FBP_NODE_REGISTRY = tuple(
                 if word
             )
         ),
-        "compatibility": {"blender_min": (5, 2, 0), "tree": "CompositorNodeTree"},
+        "compatibility": {
+            "blender_min": (5, 3, 0) if item["kind"].startswith("FBPLIB_") else (5, 2, 0),
+            "tree": "CompositorNodeTree",
+        },
         "preset_data": item.get("preset_data", {}),
     }
     for item in _FBP_NODE_ITEMS
@@ -3522,6 +3535,16 @@ class FBP_OT_AddCompositorAsset(_FBP_CompositorPreviewPoll, Operator):
             for name in preset_passes.get(self.kind, ()):
                 add_pass(config, name, "Debug" if self.kind == 'PRESET_DEBUG' else "Layers")
             _build_output_tree(scene, config, output)
+        elif self.kind.startswith('FBPLIB_'):
+            node = tree.nodes.new("CompositorNodeGroup")
+            node.node_tree = call_service(
+                "compositor.ensure_library_group",
+                self.kind.removeprefix('FBPLIB_'),
+                scene,
+                context.view_layer,
+            )
+            node.label = self.label
+            created_node = node
         elif self.kind.startswith('ASSET_'):
             asset_name = {
                 'ASSET_VIGNETTE': "Vignette",
@@ -5438,9 +5461,15 @@ class FBP_MT_CompositorCategory(Menu):
 
     def draw(self, context):
         layout = self.layout
+        library = None
         for item in FBP_NODE_REGISTRY:
             if item["category"] != self.category:
                 continue
+            if item["kind"].startswith("FBPLIB_"):
+                if library is None:
+                    library = bool(call_service("compositor.library_available"))
+                if not library:
+                    continue
             operator = layout.operator(
                 "fbp.add_compositor_asset",
                 text=item["label"],

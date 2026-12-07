@@ -7,6 +7,7 @@ imports this one after defining them.
 """
 
 import bpy
+import json
 import math
 import time
 import uuid
@@ -399,11 +400,48 @@ def _fbp_store_effect_group_cache(effect_id, node_group):
     return node_group
 
 
+FBP_EFFECTS_LIBRARY_FOLDER = "effects_library"
+FBP_EFFECTS_LIBRARY_INDEX = "fbp_effects_index.json"
+_FBP_EFFECTS_LIBRARY_INDEX_CACHE = {"key": None, "groups": {}}
+
+
+def fbp_effects_library_folder():
+    """Generated plane-effects asset library (tools/build_effects_library.py)."""
+    return Path(__file__).resolve().parent / "assets" / FBP_EFFECTS_LIBRARY_FOLDER
+
+
+def _fbp_effects_library_file(canonical_name):
+    """Return the library .blend holding one canonical group, or None."""
+    folder = fbp_effects_library_folder()
+    index_path = folder / FBP_EFFECTS_LIBRARY_INDEX
+    try:
+        stat = index_path.stat()
+    except OSError:
+        return None
+    key = (str(index_path), stat.st_mtime_ns, stat.st_size)
+    if _FBP_EFFECTS_LIBRARY_INDEX_CACHE["key"] != key:
+        groups = {}
+        try:
+            payload = json.loads(index_path.read_text(encoding="utf-8"))
+            if int(payload.get("version", 0)) == 1:
+                groups = {str(k): str(v) for k, v in dict(payload.get("groups", {})).items()}
+        except (OSError, TypeError, ValueError, AttributeError) as exc:
+            fbp_warn(f"Could not read {index_path.name}", exc)
+        _FBP_EFFECTS_LIBRARY_INDEX_CACHE["key"] = key
+        _FBP_EFFECTS_LIBRARY_INDEX_CACHE["groups"] = groups
+    filename = _FBP_EFFECTS_LIBRARY_INDEX_CACHE["groups"].get(canonical_name)
+    if not filename or Path(filename).name != filename:
+        return None
+    path = folder / filename
+    return path if path.is_file() else None
+
+
 def _fbp_append_effect_group_from_library(
-    effect_id, definition, canonical_name, source_names, asset_id, *, warn=True
+    effect_id, definition, canonical_name, source_names, asset_id, *, warn=True,
+    library_path=None,
 ):
     """Append one canonical effect group from the bundled asset library."""
-    library_path = fbp_geometry_nodes_library_path()
+    library_path = Path(library_path) if library_path else fbp_geometry_nodes_library_path()
     if not library_path.is_file():
         if warn:
             fbp_warn(f"Effect library not found: {library_path}")
@@ -435,6 +473,12 @@ def _fbp_append_effect_group_from_library(
     node_group = loaded[0] if loaded else None
     if not node_group:
         return None
+    try:
+        # Library groups are assets there; in the user's file they are not.
+        if getattr(node_group, "asset_data", None) is not None:
+            node_group.asset_clear()
+    except FBP_DATA_ERRORS:
+        pass
     try:
         if canonical_name:
             node_group.name = canonical_name
@@ -545,6 +589,63 @@ def _fbp_prepare_canonical_effect_group(effect_id, node_group):
     return node_group
 
 
+def _fbp_append_builtin_from_effects_library(effect_id, definition, canonical_name, asset_id):
+    """Append a built-in group from the generated library, or None to build it.
+
+    The library is optional. A group is accepted only when its tagged asset
+    revision is the one the registry expects and it passes the same complete
+    contract as a freshly built group; anything else falls back to the
+    Python builder, so a stale library can never replace a newer builder.
+    """
+    library_path = _fbp_effects_library_file(canonical_name) if canonical_name else None
+    if library_path is None:
+        return None
+    try:
+        if bpy.data.node_groups.get(canonical_name) is not None:
+            # A same-named group exists but was rejected above; let the
+            # builder resolve the name clash as it always did.
+            return None
+    except FBP_DATA_ERRORS:
+        return None
+    node_group = None
+    try:
+        with bpy.data.libraries.load(str(library_path), link=False) as (data_from, data_to):
+            if canonical_name not in set(getattr(data_from, "node_groups", []) or []):
+                return None
+            data_to.node_groups = [canonical_name]
+        loaded = data_to.node_groups
+        node_group = loaded[0] if loaded else None
+    except (OSError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
+        fbp_warn(f"Could not read {library_path.name}", exc)
+        return None
+    if node_group is None:
+        return None
+    try:
+        library_asset = str(node_group.get("fbp_effect_asset_id", "") or "")
+    except FBP_DATA_ERRORS:
+        library_asset = ""
+    accepted = library_asset == asset_id and _builtin_group_is_complete(node_group, definition)
+    if accepted:
+        accepted = _fbp_prepare_canonical_effect_group(effect_id, node_group) is not None
+    if not accepted:
+        try:
+            node_group.use_fake_user = False
+            if int(getattr(node_group, "users", 0) or 0) == 0:
+                _fbp_remove_node_group(node_group)
+        except FBP_DATA_ERRORS:
+            pass
+        return None
+    try:
+        if getattr(node_group, "asset_data", None) is not None:
+            node_group.asset_clear()
+        node_group.use_fake_user = False
+        node_group["fbp_effect_id"] = effect_id
+        node_group["fbp_effect_schema_version"] = FBP_EFFECT_SCHEMA_VERSION
+    except FBP_DATA_ERRORS:
+        pass
+    return node_group
+
+
 def _fbp_load_effect_group(effect_id):
     effect_id = fbp_normalize_effect_id(effect_id)
     definition = fbp_effect_definition(effect_id)
@@ -650,6 +751,11 @@ def _fbp_load_effect_group(effect_id):
                 pass
 
     if bool(definition.get("builtin", False)):
+        node_group = _fbp_append_builtin_from_effects_library(
+            effect_id, definition, canonical_name, asset_id
+        )
+        if node_group is not None:
+            return _fbp_store_effect_group_cache(effect_id, node_group)
         try:
             node_group = create_builtin_effect_group(
                 effect_id,

@@ -1,0 +1,57 @@
+{
+ "blender": "5.3.0",
+ "file": "fbp_compositor.blend",
+ "groups": {
+  "DEPTH_BLUR": {
+   "description": "Depth of field from the Depth pass: sharp around Focus Distance, blurred before and after",
+   "name": "FBP Depth Blur",
+   "role": "effect"
+  },
+  "DEPTH_FOG": {
+   "description": "Atmospheric depth: fade distant planes toward a fog color and desaturate them",
+   "name": "FBP Depth Fog",
+   "role": "effect"
+  },
+  "DEPTH_OUTLINE": {
+   "description": "Ink lines where depth jumps between planes, plus optional color edges",
+   "name": "FBP Depth Outline",
+   "role": "effect"
+  },
+  "MASK": {
+   "description": "Depth Range, Radial, Linear or Luminance mask with softness and invert",
+   "name": "FBP Mask",
+   "role": "mask"
+  },
+  "MASKED_BLUR": {
+   "description": "Gaussian blur limited by the mask: Linear and inverted gives tilt-shift, Depth Range blurs one depth band",
+   "name": "FBP Masked Blur",
+   "role": "effect"
+  },
+  "MASKED_GRADE": {
+   "description": "Hue, saturation, brightness and tint inside the mask, for example only on the background planes",
+   "name": "FBP Masked Grade",
+   "role": "effect"
+  },
+  "PAINTERLY": {
+   "description": "Painted look with the Kuwahara filter, optionally only on a depth band or region",
+   "name": "FBP Painterly",
+   "role": "effect"
+  },
+  "PIXELATE": {
+   "description": "Pixel-art blocks, optionally only on a depth band or region",
+   "name": "FBP Pixelate",
+   "role": "effect"
+  },
+  "POSTERIZE": {
+   "description": "Flat color bands like cel shading or print, optionally limited by the mask",
+   "name": "FBP Posterize",
+   "role": "effect"
+  },
+  "SCENE_DEPTH": {
+   "description": "Scene depth pass in Blender units and normalized between Near and Far",
+   "name": "FBP Scene Depth",
+   "role": "utility"
+  }
+ },
+ "version": 1
+}
