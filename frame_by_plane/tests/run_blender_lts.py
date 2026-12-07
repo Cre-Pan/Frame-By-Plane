@@ -17,6 +17,37 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNNER = Path(__file__).resolve().with_name("blender_lts_suite.py")
 from runner_process import run_logged_process
 
+# Platform tags of the bundled wheels this machine can load. An installed
+# extension gets them from Blender; a run from the source tree unpacks them
+# itself, so Pillow and psd-tools code paths are tested instead of skipped.
+_WHEEL_PLATFORM_TAGS = {
+    ("linux", "x86_64"): ("manylinux",),
+    ("win32", "amd64"): ("win_amd64",),
+    ("win32", "arm64"): ("win_arm64",),
+    ("darwin", "arm64"): ("macosx_11_0_arm64",),
+    ("darwin", "x86_64"): ("macosx_10_13_x86_64",),
+}
+
+
+def _unpack_bundled_wheels(destination: Path):
+    """Unpack the wheels for this platform into ``destination``; return it or None."""
+    import platform
+    import zipfile
+
+    tags = _WHEEL_PLATFORM_TAGS.get((sys.platform, platform.machine().lower()))
+    wheels = sorted((ROOT / "wheels").glob("*.whl"))
+    chosen = [
+        wheel for wheel in wheels
+        if wheel.name.endswith("-none-any.whl") or (tags and any(tag in wheel.name for tag in tags))
+    ]
+    if not tags or not chosen:
+        return None
+    destination.mkdir(parents=True, exist_ok=True)
+    for wheel in chosen:
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(destination)
+    return destination
+
 _BLENDER_VERSION_RE = re.compile(r"^Blender\s+(\d+)\.(\d+)\.(\d+)(?:\D|$)")
 
 
@@ -82,6 +113,15 @@ def run_suite(binary: Path, suite: str, output: Path, *, timeout_seconds: int):
     stderr_path = artifacts / "stderr.log"
 
     env = os.environ.copy()
+    # Outside the artifacts folder, which CI uploads; removed when the runner exits.
+    import atexit
+    import tempfile
+
+    wheel_root = Path(tempfile.mkdtemp(prefix="fbp-wheels-"))
+    atexit.register(shutil.rmtree, wheel_root, True)
+    site = _unpack_bundled_wheels(wheel_root)
+    if site is not None:
+        env["FBP_TEST_SITE_PACKAGES"] = str(site)
     env.update({
         "FBP_TEST_RUN_ID": run_id,
         "BLENDER_USER_CONFIG": str(user_root / "config"),
