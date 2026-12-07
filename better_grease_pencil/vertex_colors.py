@@ -2666,11 +2666,7 @@ def _draw_edit_stroke_tools(layout, context, *, enabled=True):
     group = layout.row(align=False)
     group.enabled = bool(enabled)
     types = group.row(align=True)
-    for value, icon, tip in (
-        ("STROKE", "GP_DRAW_STROKE", "Stroke"),
-        ("FILL", "GP_DRAW_FILL", "Fill"),
-        ("BOTH", "GP_DRAW_BOTH", "Both"),
-    ):
+    for value, icon in (("STROKE", "GP_DRAW_STROKE"), ("FILL", "GP_DRAW_FILL"), ("BOTH", "GP_DRAW_BOTH")):
         types.operator("grease_pencil.set_stroke_type", text="", icon=icon).type = value
     closed = bool(_RUNTIME.get("edit_all_cyclic"))
     cyclic = group.row(align=True)

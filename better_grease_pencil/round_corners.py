@@ -33,6 +33,7 @@ from .quick_shape import (
     _corner_curve,
     _curve_point_range,
     _mix,
+    selected_curves,
 )
 
 _ADDON_KEYMAPS = []
@@ -377,7 +378,12 @@ class BGP_OT_GPRoundCorners(Operator):
     def _collect(self, context):
         targets = []
         for _layer, drawing in _editable_drawings(context):
-            for index in range(len(drawing.strokes)):
+            # Only the strokes with a selected point are read in full: reading
+            # every point of every stroke takes seconds on a busy drawing.
+            candidates = selected_curves(drawing)
+            if candidates is None:
+                candidates = range(len(drawing.strokes))
+            for index in sorted(candidates):
                 stroke = read_stroke(drawing, index)
                 corners = selected_points(drawing, index, stroke)
                 if corners and len(stroke["points"]) >= 3:
