@@ -93,6 +93,7 @@ def _stale_class_matches(current, expected) -> bool:
 
 def _register_class_exact(cls) -> bool:
     try:
+        _refresh_blender_bases(cls)
         bpy.utils.register_class(cls)
         return True
     except FBP_DATA_IO_ERRORS:
@@ -105,6 +106,37 @@ def _unregister_class_exact(cls) -> bool:
         return True
     except FBP_DATA_IO_ERRORS:
         return False
+
+
+def _refresh_blender_bases(cls) -> None:
+    """Point ``cls`` at the Python class Blender uses now for its RNA base.
+
+    Blender 5.3 swaps the Python class behind some registrable bases (seen with
+    ``bpy.types.CompositorNodeCustomGroup``) when a subclass is registered or
+    unregistered. A class defined before the swap then fails with "expected
+    CompositorNodeCustomGroup subclass", which broke re-enabling or updating
+    Frame By Plane in the same session. Both classes wrap the same RNA struct,
+    so swapping the base back in is safe.
+    """
+    try:
+        bases = tuple(cls.__bases__)
+    except (AttributeError, TypeError):
+        return
+    refreshed = []
+    changed = False
+    for base in bases:
+        current = base
+        if getattr(base, "__module__", "") == "bpy.types":
+            candidate = getattr(bpy.types, getattr(base, "__name__", ""), None)
+            if isinstance(candidate, type) and candidate is not base:
+                current = candidate
+                changed = True
+        refreshed.append(current)
+    if changed:
+        try:
+            cls.__bases__ = tuple(refreshed)
+        except (TypeError, ValueError):
+            pass
 
 
 def register_classes(classes: Iterable[type]) -> tuple[type, ...]:
@@ -139,6 +171,7 @@ def register_classes(classes: Iterable[type]) -> tuple[type, ...]:
                         f"{existing.__module__}.{existing.__name__}"
                     )
                 replaced.append(existing)
+            _refresh_blender_bases(cls)
             bpy.utils.register_class(cls)
             active.append(cls)
             newly_registered.append(cls)
