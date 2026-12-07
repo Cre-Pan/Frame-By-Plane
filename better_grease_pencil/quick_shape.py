@@ -31,6 +31,7 @@ from mathutils import Vector
 from ._shared.errors import DATA_ERRORS, DATA_IO_ERRORS
 from ._shared.log import warn_once
 from ._shared.prefs import get_addon_preferences
+from ._shared.keymaps import unregister_keymap_items
 from ._shared.registration import register_classes, unregister_classes
 
 
@@ -211,6 +212,39 @@ def _active_target(context):
 def _curve_point_range(drawing, curve_index):
     offsets = drawing.curve_offsets
     return int(offsets[curve_index].value), int(offsets[curve_index + 1].value)
+
+
+def curve_offsets(drawing):
+    """Every stroke's first point index, plus the point count: one bulk read
+    instead of an RNA access per stroke."""
+    offsets = [0] * (len(drawing.strokes) + 1)
+    drawing.curve_offsets.foreach_get("value", offsets)
+    return offsets
+
+
+def selected_curves(drawing, names=(".selection",)):
+    """Indices of the strokes with a selected point (or selected as a whole)
+    in any of the attributes ``names``; None when none of them exists.
+
+    Reads each attribute in one bulk call: looping over ``attribute.data``
+    costs one RNA access per point, tens of milliseconds on a busy drawing."""
+    found = [drawing.attributes.get(name) for name in names]
+    found = [attribute for attribute in found if attribute is not None]
+    if not found:
+        return None
+    count = len(drawing.strokes)
+    offsets = None
+    selected = set()
+    for attribute in found:
+        values = [False] * len(attribute.data)
+        attribute.data.foreach_get("value", values)
+        if attribute.domain == "CURVE":
+            selected.update(i for i in range(min(count, len(values))) if values[i])
+            continue
+        if offsets is None:
+            offsets = curve_offsets(drawing)
+        selected.update(i for i in range(count) if i not in selected and any(values[offsets[i]:offsets[i + 1]]))
+    return selected
 
 
 # -- screen to drawing mapping ---------------------------------------------
@@ -1401,12 +1435,7 @@ def _register_keymaps():
 
 
 def _unregister_keymaps():
-    while _ADDON_KEYMAPS:
-        keymap, item = _ADDON_KEYMAPS.pop()
-        try:
-            keymap.keymap_items.remove(item)
-        except DATA_ERRORS:
-            pass
+    unregister_keymap_items(_ADDON_KEYMAPS)
 
 
 # Header toggle: shown first in the Tool Header in Grease Pencil Draw mode,

@@ -99,11 +99,15 @@ PREVIEW_INTERVAL = 0.12
 
 
 def _signature(operator):
+    # Only the filter's own settings: the Operator's ``bl_*`` attributes are
+    # RNA properties too, and reading ``bl_cursor_pending`` logs a warning on
+    # every preview tick.
+    settings = operator.properties
     values = []
-    for prop in operator.bl_rna.properties:
+    for prop in settings.bl_rna.properties:
         if prop.identifier == "rna_type":
             continue
-        value = getattr(operator, prop.identifier)
+        value = getattr(settings, prop.identifier)
         try:
             value = tuple(value)
         except TypeError:
@@ -183,7 +187,10 @@ class _PixelOperator:
             operator=self, image=image.name, size=tuple(image.size),
             raw=np.array(editing.read_pixels(image), copy=True), signature=None,
         )
-        bpy.app.timers.register(_preview_tick, first_interval=0.05)
+        # One preview timer: it ends by itself when the dialog closes, so one
+        # left from a dialog closed a moment ago serves this dialog too.
+        if not bpy.app.timers.is_registered(_preview_tick):
+            bpy.app.timers.register(_preview_tick, first_interval=0.05)
         return context.window_manager.invoke_props_dialog(self)
 
     def cancel(self, _context):

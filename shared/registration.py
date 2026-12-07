@@ -116,6 +116,16 @@ def register_interactive_classes(classes: Iterable[type]) -> tuple[type, ...]:
     return register_classes(classes)
 
 
+def unregister_tools(storage: list) -> None:
+    """Unregister every WorkSpaceTool in ``storage`` (last first) and empty it."""
+    while storage:
+        tool = storage.pop()
+        try:
+            bpy.utils.unregister_tool(tool)
+        except (ValueError, *DATA_IO_ERRORS):
+            pass
+
+
 def unregister_type_properties(owner, names: Iterable[str]) -> int:
     """Remove RNA properties from one Blender type without aborting teardown."""
     removed = 0

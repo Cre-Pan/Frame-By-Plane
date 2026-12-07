@@ -418,10 +418,7 @@ def _fbp_draw_generation_overlay():
         ui_scale = _fbp_ui_scale()
         font_id = 0
         font_size = max(10, int(round(14 * ui_scale)))
-        try:
-            blf.size(font_id, font_size)
-        except TypeError:
-            blf.size(font_id, font_size, 72)
+        blf.size(font_id, font_size)
 
         text_value = str(FBP_GENERATION_OVERLAY.get("text") or "Generating Frame By Plane Sequence…")
         text_w, text_h = blf.dimensions(font_id, text_value)

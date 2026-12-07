@@ -27,7 +27,7 @@ from bpy_extras import view3d_utils
 from mathutils import Vector, geometry
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
-from ._shared.registration import register_classes, unregister_classes
+from ._shared.registration import register_classes, unregister_classes, unregister_tools
 
 from . import quick_shape as quick
 from .quick_shape import (
@@ -505,14 +505,22 @@ def find_shape_strokes(drawing, shape_id):
     attribute = drawing.attributes.get("fbp_shape_id")
     if attribute is None or attribute.domain != "CURVE":
         return []
-    return [i for i in range(len(drawing.strokes)) if attribute.data[i].value == shape_id]
+    values = _curve_int_values(drawing, attribute)
+    return [i for i, value in enumerate(values) if value == shape_id]
 
 
 def _next_shape_id(drawing):
     attribute = drawing.attributes.get("fbp_shape_id")
     if attribute is None:
         return 1
-    return max((attribute.data[i].value for i in range(len(drawing.strokes))), default=0) + 1
+    return max(_curve_int_values(drawing, attribute), default=0) + 1
+
+
+def _curve_int_values(drawing, attribute):
+    """One INT value per stroke, read in one call."""
+    values = [0] * len(attribute.data)
+    attribute.data.foreach_get("value", values)
+    return values[:len(drawing.strokes)]
 
 
 class ShapeFrame:
@@ -1063,28 +1071,17 @@ def _pen_deselect(drawing):
     attributes = drawing.attributes
     for name in _SELECTION_ATTRIBUTES:
         attribute = attributes.get(name)
-        if attribute is None:
+        if attribute is None or not len(attribute.data):
             continue
-        for item in attribute.data:
-            item.value = False
+        attribute.data.foreach_set("value", [False] * len(attribute.data))
 
 
 def _pen_selected_stroke(drawing):
     """The stroke whose points or handles are selected, if only one is
-    (-1: none is)."""
-    found = [drawing.attributes.get(name) for name in _SELECTION_ATTRIBUTES]
-    found = [attribute for attribute in found if attribute is not None]
-    if not found:
+    (-1: none is). Runs on every viewport redraw while the Pen is active."""
+    selected = quick.selected_curves(drawing, _SELECTION_ATTRIBUTES)
+    if selected is None:
         return None
-    selected = set()
-    for attribute in found:
-        if attribute.domain == "CURVE":
-            selected.update(i for i in range(len(drawing.strokes)) if attribute.data[i].value)
-            continue
-        for i in range(len(drawing.strokes)):
-            first, last = _curve_point_range(drawing, i)
-            if any(attribute.data[k].value for k in range(first, last)):
-                selected.add(i)
     if not selected:
         return -1
     return next(iter(selected)) if len(selected) == 1 else None
@@ -1464,12 +1461,7 @@ def _register_tools():
 
 
 def _unregister_tools():
-    while _REGISTERED_TOOLS:
-        tool = _REGISTERED_TOOLS.pop()
-        try:
-            bpy.utils.unregister_tool(tool)
-        except (ValueError, RuntimeError, *DATA_ERRORS):
-            pass
+    unregister_tools(_REGISTERED_TOOLS)
 
 
 classes = (BGP_GPShapeToolSettings, BGP_OT_GPShapeDraw, BGP_OT_GPPen, BGP_OT_GPPenEnd)

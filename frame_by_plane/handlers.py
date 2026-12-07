@@ -1374,6 +1374,44 @@ def fbp_load_post_handler(_dummy):
     fbp_register_timer_once(fbp_deferred_load_post_rebuild, 0.08, restart=True)
 
 # SECTION 01 - Register handlers / timers #
+# Every callback Frame By Plane owns, by handler list: (name, module suffix).
+# Module ownership keeps another extension's function of the same name in place.
+_OWNED_HANDLERS = {
+    "frame_change_pre": (("fbp_frame_change_handler", "core"), ("fbp_shape_mask_frame_change_post", "object_masks")),
+    "frame_change_post": (("fbp_frame_change_handler", "core"), ("fbp_shape_mask_frame_change_post", "object_masks")),
+    "depsgraph_update_post": (
+        ("fbp_depsgraph_native_ops_handler", "scene_sync"),
+        ("effect_controls_depsgraph_update", "effect_controls"),
+        ("fbp_gp_depsgraph_update", "grease_pencil_bridge"),
+        ("_depsgraph_auto_timing_sync", "grease_pencil_workflow"),
+        ("_fbp_motion_depsgraph_update", "motion_runtime"),
+        ("fbp_compositor_sets_depsgraph_post", "compositor_sets"),
+    ),
+    **{
+        name: (
+            ("fbp_render_guard_pre", "core"),
+            ("fbp_render_guard_complete", "core"),
+            ("fbp_shape_mask_render_pre", "object_masks"),
+        )
+        for name in ("render_init", "render_pre", "render_post", "render_cancel", "render_complete")
+    },
+    "undo_pre": (("fbp_undo_pre_handler", "handlers"),),
+    "undo_post": (("fbp_undo_post_handler", "handlers"),),
+    "redo_pre": (("fbp_redo_pre_handler", "handlers"),),
+    "redo_post": (("fbp_redo_post_handler", "handlers"),),
+    "load_pre": (("fbp_load_pre_handler", "handlers"),),
+    "load_post": (("fbp_load_post_handler", "handlers"),),
+}
+
+
+def _remove_owned_handlers():
+    """Remove the current and any stale generation of every owned handler."""
+    for list_name, owned in _OWNED_HANDLERS.items():
+        handler_list = getattr(bpy.app.handlers, list_name)
+        for name, module_suffix in owned:
+            remove_handlers_by_name(handler_list, name, module_suffix=module_suffix)
+
+
 def register():
     is_background = bool(getattr(bpy.app, "background", False))
     # Recover from an interrupted maintenance run or in-place extension reload.
@@ -1402,73 +1440,10 @@ def register():
         fbp_subscribe_scene_msgbus()
 
     # Retire current and stale generations before installing one owned callback
-    # per lifecycle slot. Module ownership prevents touching another extension
-    # that happens to use the same Python function name.
-    for handler_list in (
-        bpy.app.handlers.frame_change_pre,
-        bpy.app.handlers.frame_change_post,
-    ):
-        remove_handlers_by_name(
-            handler_list, "fbp_frame_change_handler", module_suffix="core"
-        )
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_shape_mask_frame_change_post",
-            module_suffix="object_masks",
-        )
-
-    owned_depsgraph_handlers = (
-        ("fbp_depsgraph_native_ops_handler", "scene_sync"),
-        ("effect_controls_depsgraph_update", "effect_controls"),
-        ("fbp_gp_depsgraph_update", "grease_pencil_bridge"),
-        ("_depsgraph_auto_timing_sync", "grease_pencil_workflow"),
-        ("_fbp_motion_depsgraph_update", "motion_runtime"),
-        ("fbp_compositor_sets_depsgraph_post", "compositor_sets"),
-    )
-    for name, module_suffix in owned_depsgraph_handlers:
-        remove_handlers_by_name(
-            bpy.app.handlers.depsgraph_update_post,
-            name,
-            module_suffix=module_suffix,
-        )
-
-    for handler_list in (
-        bpy.app.handlers.render_init,
-        bpy.app.handlers.render_pre,
-        bpy.app.handlers.render_post,
-        bpy.app.handlers.render_cancel,
-        bpy.app.handlers.render_complete,
-    ):
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_render_guard_pre",
-            "fbp_render_guard_complete",
-            module_suffix="core",
-        )
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_shape_mask_render_pre",
-            module_suffix="object_masks",
-        )
-
-    history_names = (
-        (bpy.app.handlers.undo_pre, "fbp_undo_pre_handler"),
-        (bpy.app.handlers.undo_post, "fbp_undo_post_handler"),
-        (bpy.app.handlers.load_pre, "fbp_load_pre_handler"),
-        (bpy.app.handlers.load_post, "fbp_load_post_handler"),
-    )
-    for handler_list, name in history_names:
-        remove_handlers_by_name(handler_list, name, module_suffix="handlers")
-    redo_pre = getattr(bpy.app.handlers, "redo_pre", None)
-    redo_post = getattr(bpy.app.handlers, "redo_post", None)
-    if redo_pre is not None:
-        remove_handlers_by_name(
-            redo_pre, "fbp_redo_pre_handler", module_suffix="handlers"
-        )
-    if redo_post is not None:
-        remove_handlers_by_name(
-            redo_post, "fbp_redo_post_handler", module_suffix="handlers"
-        )
+    # per lifecycle slot.
+    _remove_owned_handlers()
+    redo_pre = bpy.app.handlers.redo_pre
+    redo_post = bpy.app.handlers.redo_post
 
     handler_specs = [
         (bpy.app.handlers.frame_change_pre, _core.fbp_frame_change_handler, "core"),
@@ -1492,10 +1467,8 @@ def register():
             (bpy.app.handlers.undo_pre, fbp_undo_pre_handler, "handlers"),
             (bpy.app.handlers.undo_post, fbp_undo_post_handler, "handlers"),
         ))
-        if redo_pre is not None:
-            handler_specs.append((redo_pre, fbp_redo_pre_handler, "handlers"))
-        if redo_post is not None:
-            handler_specs.append((redo_post, fbp_redo_post_handler, "handlers"))
+        handler_specs.append((redo_pre, fbp_redo_pre_handler, "handlers"))
+        handler_specs.append((redo_post, fbp_redo_post_handler, "handlers"))
     register_handlers(handler_specs)
 
 
@@ -1562,67 +1535,7 @@ def unregister():
             pass
     fbp_clear_managed_timers()
 
-    for handler_list in (
-        bpy.app.handlers.frame_change_pre,
-        bpy.app.handlers.frame_change_post,
-    ):
-        remove_handlers_by_name(
-            handler_list, "fbp_frame_change_handler", module_suffix="core"
-        )
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_shape_mask_frame_change_post",
-            module_suffix="object_masks",
-        )
-
-    owned_depsgraph_handlers = (
-        ("fbp_depsgraph_native_ops_handler", "scene_sync"),
-        ("effect_controls_depsgraph_update", "effect_controls"),
-        ("fbp_gp_depsgraph_update", "grease_pencil_bridge"),
-        ("_depsgraph_auto_timing_sync", "grease_pencil_workflow"),
-        ("_fbp_motion_depsgraph_update", "motion_runtime"),
-        ("fbp_compositor_sets_depsgraph_post", "compositor_sets"),
-    )
-    for name, module_suffix in owned_depsgraph_handlers:
-        remove_handlers_by_name(
-            bpy.app.handlers.depsgraph_update_post,
-            name,
-            module_suffix=module_suffix,
-        )
-
-    for handler_list in (
-        bpy.app.handlers.render_init,
-        bpy.app.handlers.render_pre,
-        bpy.app.handlers.render_post,
-        bpy.app.handlers.render_cancel,
-        bpy.app.handlers.render_complete,
-    ):
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_render_guard_pre",
-            "fbp_render_guard_complete",
-            module_suffix="core",
-        )
-        remove_handlers_by_name(
-            handler_list,
-            "fbp_shape_mask_render_pre",
-            module_suffix="object_masks",
-        )
-
-    history_handlers = [
-        (bpy.app.handlers.undo_pre, "fbp_undo_pre_handler"),
-        (bpy.app.handlers.undo_post, "fbp_undo_post_handler"),
-        (bpy.app.handlers.load_pre, "fbp_load_pre_handler"),
-        (bpy.app.handlers.load_post, "fbp_load_post_handler"),
-    ]
-    redo_pre = getattr(bpy.app.handlers, "redo_pre", None)
-    redo_post = getattr(bpy.app.handlers, "redo_post", None)
-    if redo_pre is not None:
-        history_handlers.append((redo_pre, "fbp_redo_pre_handler"))
-    if redo_post is not None:
-        history_handlers.append((redo_post, "fbp_redo_post_handler"))
-    for handler_list, name in history_handlers:
-        remove_handlers_by_name(handler_list, name, module_suffix="handlers")
+    _remove_owned_handlers()
     # Collection ID-properties are cosmetic caches. Skip their deletion when a
     # render is active or its state could not be queried; unregistering handlers
     # is safe, mutating render-owned datablocks is not.

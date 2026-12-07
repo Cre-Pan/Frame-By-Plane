@@ -1071,6 +1071,9 @@ def _update_all():
 @persistent
 def bie_image_layers_load_post(*_args):
     _LOCKS.clear()
+    # Their GPU textures too: kept by image name, they would stay in video
+    # memory until an image of the same name locked its alpha again.
+    render.forget_all_locks()
     _subscribe()
     schedule("image_layers.prime", _prime_spaces, first_interval=0.2)
     schedule("image_layers.load", _update_all, first_interval=0.3)
