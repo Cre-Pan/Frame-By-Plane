@@ -11,6 +11,8 @@ Checks, on the factory Layout screen split into a Timeline and a Graph Editor:
 * the two editors line up although their channel lists differ;
 * hiding the Graph Editor channel list makes it lead and the Timeline follows;
 * zooming/panning either editor makes it lead; opening a sidebar moves nothing;
+* a Timeline zoomed in to nothing (no ruler left) is widened again, and an
+  editor zoomed in deeper than two frames leaves the others at two frames;
 * with the toggle off nothing follows; turning it back on realigns;
 * a Timeline showing a scene used as a clip in the Sequencer lines up under
   that clip, follows it when the clip moves, and leads or follows on pan/zoom;
@@ -124,6 +126,55 @@ def step_timeline_pan():
     _check("aligned after Timeline pan", _aligned())
     bpy.context.window_manager.btl_link_timelines = False
     _op(0, bpy.ops.view2d.pan, deltax=-300, deltay=0)
+
+
+def _span(region):
+    view = region.view2d
+    return view.region_to_view(float(region.width), 0.0)[0] - view.region_to_view(0.0, 0.0)[0]
+
+
+def _zoom_to_span(area_index, span):
+    _window, found = _regions()
+    region = found[area_index][1]
+    scale = bpy.context.preferences.system.ui_scale
+    _op(area_index, bpy.ops.view2d.zoom, deltax=(_span(region) - span) * 0.5 * scale, deltay=0.0, use_cursor_init=False)
+
+
+def step_collapse():
+    # Zoomed in to nothing, a Timeline loses its ruler and a zoom out step
+    # cannot widen it again: the link has to put it back.
+    window, found = _regions()
+    area, region = found[0]
+    with bpy.context.temp_override(window=window, area=area, region=region):
+        for _step in range(200):
+            bpy.ops.view2d.zoom_in()
+    STATE["collapsed_span"] = _span(region)
+
+
+def step_collapsed():
+    _window, found = _regions()
+    _check("Timeline was collapsed", STATE["collapsed_span"] < link._COLLAPSED_SPAN)
+    _check("collapsed Timeline widened again", _span(found[0][1]) > 10.0)
+    _check("aligned after a collapsed Timeline", _aligned())
+    _zoom_to_span(1, 0.25)
+    _window, found = _regions()
+    view = found[1][1].view2d
+    STATE["graph_middle"] = view.region_to_view(found[1][1].width * 0.5, 0.0)[0]
+
+
+def step_graph_deep():
+    _window, found = _regions()
+    timeline = found[0][1]
+    span = _span(timeline)
+    _check("Timeline keeps a couple of frames when the Graph Editor zooms deeper", 1.9 <= span <= 2.1)
+    view = timeline.view2d
+    left = view.region_to_view(0.0, 0.0)[0]
+    _check("Timeline shows the frames the Graph Editor shows", left <= STATE["graph_middle"] <= left + span)
+    _zoom_to_span(1, 90.0)
+
+
+def step_graph_back():
+    _check("aligned again after the Graph Editor zooms out", _aligned())
 
 
 def step_off():
@@ -372,7 +423,8 @@ def step_unregister():
 
 
 STATE = {}
-STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan,
+STEPS = [step_split, step_initial, step_sidebar, step_channels, step_graph_zoom,
+         step_collapse, step_collapsed, step_graph_deep, step_graph_back, step_timeline_pan, step_off, step_on_again, step_clip, step_clip_moved, step_clip_pan,
          step_rows_start, step_rows_more, step_rows_check, step_sequencer_panels,
          step_scene_end, step_scene_start, step_clip_trim, step_playhead_sequencer, step_playhead_timeline,
          step_playhead_back, step_playhead_panels, step_playing, step_scrubbed, step_unregister]

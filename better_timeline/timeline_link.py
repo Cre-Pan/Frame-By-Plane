@@ -34,6 +34,8 @@ is switched off on those editors so the two do not fight each other.
 
 from __future__ import annotations
 
+import math
+
 import bpy
 from bpy.app.handlers import persistent
 from bpy.props import BoolProperty
@@ -54,6 +56,14 @@ _TICK_IDLE = 0.5
 _PIXEL_TOLERANCE = 0.5
 _SCALE_TOLERANCE = 1.0e-4
 _MAX_PASSES = 3
+# A linked editor is never zoomed in to show less than this many frames: the
+# Graph Editor may go down to a fraction of a frame, but a Timeline that
+# narrow has no frame numbers, no grid and no playhead left in its ruler.
+_MIN_FOLLOW_SPAN = 2.0
+# A view narrower than this has collapsed (float precision of the View2D):
+# zooming out cannot widen it again, since each step scales its width. It
+# never leads and is put back by the next alignment.
+_COLLAPSED_SPAN = 1.0e-3
 
 # Region key -> (window x of the region, region width, pixels per frame,
 # window x of frame 0). Plain numbers only: no RNA survives between ticks.
@@ -187,13 +197,20 @@ def _frame_shift(window, area):
     return float(shift) if shift is not None else 0.0
 
 
+def _finite(*values):
+    return all(math.isfinite(value) for value in values)
+
+
 def _measure(region, shift=0.0):
-    """Return (region x, width, pixels per frame, window x of Sequencer frame 0, shift)."""
+    """Return (region x, width, pixels per frame, window x of Sequencer frame 0, shift).
+
+    None for a collapsed view (see ``_COLLAPSED_SPAN``): it cannot lead.
+    """
     view = region.view2d
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if span <= 1.0e-9:
+    if not _finite(left, right) or span < _COLLAPSED_SPAN:
         return None
     scale = float(region.width) / span
     return (float(region.x), float(region.width), scale, float(region.x) - (left + shift) * scale, shift)
@@ -230,6 +247,11 @@ def _target_range(leader_window, leader_region, leader_state, window, region, sh
     else:
         first = (float(leader_region.x) - origin) / scale
         last = (float(leader_region.x + leader_region.width) - origin) / scale
+    if last - first < _MIN_FOLLOW_SPAN:
+        # The leader is zoomed in further than a Timeline can show: keep the
+        # same frames in the middle instead of following it all the way.
+        middle = (first + last) * 0.5
+        first, last = middle - _MIN_FOLLOW_SPAN * 0.5, middle + _MIN_FOLLOW_SPAN * 0.5
     return first - shift, last - shift
 
 
@@ -239,7 +261,7 @@ def _frame_to_pixels(region, frames):
     left = float(view.region_to_view(0.0, 0.0)[0])
     right = float(view.region_to_view(float(region.width), 0.0)[0])
     span = right - left
-    if span <= 1.0e-9:
+    if not _finite(left, right) or span < _COLLAPSED_SPAN:
         return None
     scale = float(region.width) / span
     return tuple((float(frame) - left) * scale for frame in frames)
@@ -248,7 +270,8 @@ def _frame_to_pixels(region, frames):
 def _range_matches(region, first, last):
     pixels = _frame_to_pixels(region, (first, last))
     if pixels is None:
-        return True
+        # A collapsed view never matches: it has to be widened again.
+        return False
     return (
         abs(pixels[0]) <= _PIXEL_TOLERANCE
         and abs(pixels[1] - float(region.width)) <= _PIXEL_TOLERANCE
@@ -286,7 +309,7 @@ def _apply_range(window, area, region, first, last):
     """
     target = float(last) - float(first)
     width = float(region.width)
-    if target <= 1.0e-9 or width <= 1.0:
+    if not _finite(first, last) or target < _COLLAPSED_SPAN or width <= 1.0:
         return
     for _pass in range(_MAX_PASSES):
         if _range_matches(region, first, last):
@@ -295,9 +318,11 @@ def _apply_range(window, area, region, first, last):
             with bpy.context.temp_override(window=window, area=area, region=region):
                 left, right = _view_x(region)
                 span = right - left
-                if span <= 1.0e-9:
+                if not _finite(left, right):
                     return
-                if abs(span - target) * width / span > _PIXEL_TOLERANCE * 0.5:
+                # The zoom adds the same amount to both sides, so it also
+                # widens a collapsed view, where a zoom out step cannot.
+                if span < _COLLAPSED_SPAN or abs(span - target) * width / span > _PIXEL_TOLERANCE * 0.5:
                     result = bpy.ops.view2d.zoom(
                         deltax=(span - target) * 0.5 * _ui_scale(), deltay=0.0, use_cursor_init=False,
                     )
@@ -305,9 +330,12 @@ def _apply_range(window, area, region, first, last):
                         return
                     left, right = _view_x(region)
                     span = right - left
-                    if span <= 1.0e-9:
+                    if not _finite(left, right) or span < _COLLAPSED_SPAN:
                         return
-                offset = int(round((float(first) - left) * width / span))
+                offset = round((float(first) - left) * width / span)
+                if abs(offset) > 1.0e8:
+                    return
+                offset = int(offset)
                 if offset:
                     result = bpy.ops.view2d.pan(deltax=offset, deltay=0)
                     if "FINISHED" not in result:
@@ -574,40 +602,46 @@ def sync_linked_timelines():
         return False
     by_key = {entry[0]: entry for entry in entries}
     current = {}
+    shifts = {}
     for key, window, area, region in entries:
         _disable_native_lock(area)
         try:
             shift = _frame_shift(window, area)
         except DATA_ERRORS:
             shift = 0.0
+        shifts[key] = shift
         current[key] = _measure(region, shift)
+    # A collapsed view (zoomed in to nothing) cannot lead: it is widened again
+    # from whichever editor leads, so it gets its ruler back.
+    collapsed = [key for key in current if current[key] is None]
     for _key, window, _area, _region in entries:
         _enable_scene_time_sync(window)
 
-    known = [key for key in current if key in _STATES]
+    known = [key for key in current if key in _STATES and current[key] is not None]
     # An editor whose clip moved, or that now sits under another clip, follows.
     regrounded = [key for key in known if _shift_changed(_STATES[key], current[key])]
     changed = [
         key for key in known
         if key not in regrounded and _state_changed(_STATES[key], current[key])
     ]
-    fresh = [key for key in current if key not in _STATES] + regrounded
+    fresh = [key for key in current if key not in _STATES and current[key] is not None] + regrounded
 
     leader = None
     hint = _LEADER_HINT[0]
     _LEADER_HINT[0] = None
     if hint is not None:
         hint_key = next((key for key in by_key if key[1] == hint), None)
-        if hint_key is not None:
+        if hint_key is not None and current.get(hint_key) is not None:
             leader = hint_key
     if leader is None and changed:
         leader = _LEADER[0] if _LEADER[0] in changed else changed[0]
-    if leader is None and fresh:
+    if leader is None and (fresh or collapsed):
         steady = [key for key in known if key not in regrounded]
         if _LEADER[0] in steady:
             leader = _LEADER[0]
         else:
-            leader = _pick_default_leader([by_key[key] for key in steady] or entries)
+            usable = [by_key[key] for key in current if current[key] is not None]
+            leader = _pick_default_leader([by_key[key] for key in steady] or usable)
 
     moved = False
     if leader is not None and current.get(leader) is not None:
@@ -615,9 +649,9 @@ def sync_linked_timelines():
         _key, leader_window, _leader_area, leader_region = by_key[leader]
         leader_state = current[leader]
         for key, window, area, region in entries:
-            if key == leader or current.get(key) is None:
+            if key == leader:
                 continue
-            shift = current[key][4]
+            shift = shifts[key]
             first, last = _target_range(leader_window, leader_region, leader_state, window, region, shift)
             if _range_matches(region, first, last):
                 continue
