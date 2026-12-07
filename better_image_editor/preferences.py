@@ -28,6 +28,14 @@ class BIE_AddonPreferences(AddonPreferences):
         ),
         default=True,
     )
+    image_editor_layers_tab: BoolProperty(
+        name="Open the Layers Tab",
+        description=(
+            "When an Image Editor switches to Paint, open its sidebar on the Layers tab (layer list, "
+            "opacity and the composite of the visible layers). Each editor is set once, so closing it again is kept"
+        ),
+        default=True,
+    )
     quick_shape_hold_time: FloatProperty(
         name="Quick Shape Hold Time",
         description="How long the pen must rest at the end of a stroke of the Quick Shape tool before it turns into a shape",
@@ -55,7 +63,9 @@ class BIE_AddonPreferences(AddonPreferences):
         layout = self.layout
         box = layout.box()
         box.label(text="Paint", icon='TPAINT_HLT')
-        box.prop(self, 'image_editor_paint_bars', toggle=True)
+        row = box.row(align=True)
+        row.prop(self, 'image_editor_paint_bars', toggle=True)
+        row.prop(self, 'image_editor_layers_tab', toggle=True)
         box = layout.box()
         box.label(text="Shape tools", icon='IPO_LINEAR')
         row = box.row(align=True)
@@ -64,6 +74,8 @@ class BIE_AddonPreferences(AddonPreferences):
         box = layout.box()
         box.label(text="Also in this add-on", icon='IMAGE')
         col = box.column(align=True)
+        col.label(text="Paint layers with opacity, in the Layers tab of the Image Editor sidebar")
+        col.label(text="Filters and Adjustments in the Image menu and the Layers tab")
         col.label(text="Erase tool and Randomize in the Image Editor Paint toolbar")
         col.label(text="Shape tools and Quick Shape in the Paint toolbar")
         col.label(text="Pixel selection: Copy, Cut, Paste, Duplicate, Move and Delete")

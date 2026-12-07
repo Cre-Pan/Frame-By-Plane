@@ -178,6 +178,7 @@ class PixelEdit:
         write_pixels(self.image, self.pixels)
         push_image_step(self.context)
         tag_redraw(self.context)
+        pixels_changed(self.image)
 
     def restore(self, original, box):
         """Put back ``original`` pixels inside ``box`` (cancel a live change)."""
@@ -185,6 +186,29 @@ class PixelEdit:
         self.pixels[y0:y1, x0:x1] = original
         write_pixels(self.image, self.pixels)
         tag_redraw(self.context)
+
+
+_PIXEL_LISTENERS = []
+
+
+def add_pixels_listener(callback):
+    """Call ``callback(image)`` after a tool here changed an image's pixels
+    (the paint layers merge their composite again)."""
+    if callback not in _PIXEL_LISTENERS:
+        _PIXEL_LISTENERS.append(callback)
+
+
+def remove_pixels_listener(callback):
+    while callback in _PIXEL_LISTENERS:
+        _PIXEL_LISTENERS.remove(callback)
+
+
+def pixels_changed(image):
+    for callback in tuple(_PIXEL_LISTENERS):
+        try:
+            callback(image)
+        except (*DATA_ERRORS, MemoryError) as exc:
+            warn_once("image_editing.pixels_listener", "Could not follow a pixel change", exc)
 
 
 def tag_redraw(context):
@@ -404,3 +428,4 @@ def unregister():
         except (ValueError, RuntimeError):
             pass
     _OVERLAYS.clear()
+    _PIXEL_LISTENERS.clear()
