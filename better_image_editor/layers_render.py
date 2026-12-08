@@ -142,25 +142,33 @@ def plan(document, lock_alpha=None):
 # -- NumPy ----------------------------------------------------------------------------
 
 
+# Straight colors of premultiplied pixels, in place (shared with the filters).
+unpremultiply = raster.unpremultiply
+
+
 def read_straight(image):
     """Straight alpha pixels of ``image`` in the display encoding."""
     pixels = editing.read_pixels(image)
-    alpha = pixels[..., 3:4]
     if editing.premultiplied(image):
-        pixels[..., :3] = np.where(alpha > 1.0e-6, pixels[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
+        unpremultiply(pixels)
     if editing.encoding(image) == "LINEAR":
         pixels[..., :3] = raster.linear_to_srgb_array(pixels[..., :3])
     return pixels
 
 
-def write_premultiplied(image, work):
-    """Write premultiplied display-encoded pixels into ``image``."""
-    pixels = np.array(work, dtype=np.float32, copy=True)
-    alpha = pixels[..., 3:4]
-    straight = np.where(alpha > 1.0e-6, pixels[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
+def write_premultiplied(image, work, copy=True):
+    """Write premultiplied display-encoded pixels into ``image``.
+
+    ``copy=False`` changes ``work`` (float32) instead of copying it first."""
+    if copy or not (isinstance(work, np.ndarray) and work.dtype == np.float32):
+        pixels = np.array(work, dtype=np.float32, copy=True)
+    else:
+        pixels = work
+    unpremultiply(pixels)
     if editing.encoding(image) == "LINEAR":
-        straight = raster.srgb_to_linear_array(straight)
-    pixels[..., :3] = straight * alpha if editing.premultiplied(image) else straight
+        pixels[..., :3] = raster.srgb_to_linear_array(pixels[..., :3])
+    if editing.premultiplied(image):
+        pixels[..., :3] *= pixels[..., 3:4]
     editing.write_pixels(image, pixels)
 
 
@@ -223,7 +231,7 @@ def _cpu_merge(steps, shape):
         if step.mask is not None:
             alpha = alpha * mask_values(step.mask)
         if step.base is not None:
-            base_alpha = read_straight(step.base)[..., 3]
+            base_alpha = editing.read_pixels(step.base)[..., 3]  # alpha only: no color conversion
             if step.base_mask is not None:
                 base_alpha = base_alpha * mask_values(step.base_mask)
             alpha = alpha * base_alpha
@@ -523,7 +531,9 @@ def _merge_passes(steps, program, first, second, group_buffers):
 
 
 def read_texture(texture):
-    return np.array(texture.read(), dtype=np.float32)
+    # The Buffer ``read`` returns is new each time: NumPy can use its memory
+    # as it is (a copy of a 2K RGBA32F texture costs tens of milliseconds).
+    return np.asarray(texture.read(), dtype=np.float32)
 
 
 def draw_composite(texture, corners):
@@ -583,9 +593,7 @@ def image_thumbnail(image, longest):
         pixels = read_texture(offscreen.texture_color)
     finally:
         offscreen.free()
-    alpha = pixels[..., 3:4]
-    pixels[..., :3] = np.where(alpha > 1.0e-6, pixels[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
-    return np.clip(pixels, 0.0, 1.0)
+    return np.clip(unpremultiply(pixels), 0.0, 1.0)
 
 
 class first_pass_target:

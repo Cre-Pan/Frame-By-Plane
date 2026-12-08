@@ -16,7 +16,7 @@ import bpy
 from bpy.props import EnumProperty, FloatVectorProperty, IntProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
-from . import layers, layers_render as render
+from . import editing, layers, layers_render as render, raster
 from ._shared.lazy_numpy import np
 
 KINDS = (
@@ -32,22 +32,55 @@ _DRAWN = {}
 # -- pixels --------------------------------------------------------------------------------
 
 
+def _window_max(values, length, axis):
+    """Max of ``length`` values from each one onwards along ``axis`` (fewer at
+    the end of the array), by doubling windows: a few passes for any length."""
+    result = np.array(np.moveaxis(values, axis, 0), copy=True)
+    span = 1
+    while span * 2 <= length:
+        np.maximum(result[:-span], result[span:], out=result[:-span])
+        span *= 2
+    rest = length - span
+    if rest > 0:
+        np.maximum(result[:-rest], result[rest:], out=result[:-rest])
+    return np.moveaxis(result, 0, axis)
+
+
+def _square_max(values, radius):
+    """Max over the (2 radius + 1) square around each pixel, inside the image."""
+    for axis in (0, 1):
+        ahead = _window_max(values, radius + 1, axis)
+        flipped = np.flip(values, axis)
+        behind = np.flip(_window_max(flipped, radius + 1, axis), axis)
+        values = np.maximum(ahead, behind)
+    return values
+
+
 def dilate(alpha, radius):
-    """Grow ``alpha`` (h, w) by ``radius`` pixels, round-ish (square and cross steps)."""
+    """Grow ``alpha`` (h, w) by ``radius`` pixels, round-ish: an octagon, as if
+    grown one pixel at a time with cross steps and, every other step, square
+    steps (that reach the diagonals too).
+
+    Growing is a max, so the order of the steps does not change the result:
+    the square steps are done together, as a max over one square."""
+    radius = int(radius)
+    squares = radius // 2
+    together = squares > 4  # a few square steps cost less one at a time
     result = np.array(alpha, dtype=np.float32, copy=True)
-    for step in range(int(radius)):
+    for step in range(radius - squares if together else radius):
         grown = result.copy()
         np.maximum(grown[1:], result[:-1], out=grown[1:])
         np.maximum(grown[:-1], result[1:], out=grown[:-1])
         np.maximum(grown[:, 1:], result[:, :-1], out=grown[:, 1:])
         np.maximum(grown[:, :-1], result[:, 1:], out=grown[:, :-1])
-        if step % 2 == 1:
-            # Every other step also reaches the diagonals: an octagon, close to a circle.
+        if not together and step % 2 == 1:
             np.maximum(grown[1:, 1:], result[:-1, :-1], out=grown[1:, 1:])
             np.maximum(grown[:-1, :-1], result[1:, 1:], out=grown[:-1, :-1])
             np.maximum(grown[1:, :-1], result[:-1, 1:], out=grown[1:, :-1])
             np.maximum(grown[:-1, 1:], result[1:, :-1], out=grown[:-1, 1:])
         result = grown
+    if together:
+        result = np.ascontiguousarray(_square_max(result, squares), dtype=np.float32)
     return result
 
 
@@ -57,11 +90,8 @@ def _box_blur_axis(values, radius, axis):
     pad = [(0, 0), (0, 0)]
     pad[axis] = (radius + 1, radius)
     padded = np.pad(values, pad, mode="constant")
-    summed = np.cumsum(padded, axis=axis, dtype=np.float64)
-    size = values.shape[axis]
-    upper = np.take(summed, np.arange(2 * radius + 1, 2 * radius + 1 + size), axis=axis)
-    lower = np.take(summed, np.arange(0, size), axis=axis)
-    return ((upper - lower) / float(2 * radius + 1)).astype(np.float32)
+    summed = raster.cumsum64(padded, axis)
+    return (raster.window_sums(summed, radius, axis) / float(2 * radius + 1)).astype(np.float32)
 
 
 def blur(alpha, radius):
@@ -115,7 +145,8 @@ def source_of(document, style_layer):
 
 def _shape(document, source):
     size = (int(document.size[0]), int(document.size[1]))
-    alpha = render.read_straight(source.image)[..., 3]
+    # Only the alpha: the colors would be converted for nothing.
+    alpha = np.ascontiguousarray(editing.read_pixels(source.image)[..., 3])
     mask = render.layer_mask(source, size)
     if mask is not None:
         alpha = alpha * render.mask_values(mask)
@@ -127,7 +158,8 @@ def _settings(style):
 
 
 def _crc(array):
-    return zlib.crc32(np.ascontiguousarray(array).tobytes())
+    # zlib reads the array's memory as it is: no copy into a bytes object.
+    return zlib.crc32(np.ascontiguousarray(array))
 
 
 def style_layers(document):
@@ -142,20 +174,27 @@ def refresh(document, force=False):
     if not layers.has_layers(document):
         return 0
     drawn = 0
+    # This runs before every merge (a slider dragged on any layer): read each
+    # source once, however many styles follow it, and compare the stored
+    # pixels as they are (a stroke on a style layer changes them too).
+    shapes = {}
     for item in style_layers(document):
         source = source_of(document, item)
         if source is None or source.image is None:
             continue
         style = item.image.bie_style
-        shape = _shape(document, source)
-        own = render.read_straight(item.image)
-        key = (_crc(shape), _settings(style), _crc(own))
+        found = shapes.get(source.uid)
+        if found is None:
+            shape = _shape(document, source)
+            found = shapes[source.uid] = (shape, _crc(shape))
+        shape, shape_crc = found
+        key = (shape_crc, _settings(style), _crc(editing.read_pixels(item.image)))
         if not force and _DRAWN.get(item.image.name) == key:
             continue
         pixels = style_pixels(shape, style)
         render.write_straight(item.image, pixels)
         item.image.update()
-        _DRAWN[item.image.name] = (key[0], key[1], _crc(render.read_straight(item.image)))
+        _DRAWN[item.image.name] = (key[0], key[1], _crc(editing.read_pixels(item.image)))
         drawn += 1
     return drawn
 
