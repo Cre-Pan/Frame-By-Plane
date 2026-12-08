@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "better_grease_pencil"
-version = "1.0.0"
+version = "1.1.0"
 name = "Better Grease Pencil"
 tagline = "Shape tools, Quick Shape, Stroke/Fill colors and clipping"
 maintainer = "Alessandro Pannoli <pannoli312@gmail.com>"
