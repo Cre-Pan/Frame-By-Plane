@@ -12,11 +12,22 @@ Timeline tools for every Blender project, split out of Frame By Plane 10.
   showing a Scene used as a Sequencer clip lines up under that clip.
 * **Playback buttons**: choose which jump buttons and Play Reverse the time editor headers show
   (bottom of the Playback popover), plus "current frame" buttons beside Start/End.
+* **Insert / Remove Frames** (Key menu of the Dope Sheet and Graph Editor, View menu of the
+  Timeline, right-click menu, under *Time*): makes room after the current frame, or takes frames
+  out, moving every key, Grease Pencil frame and marker after it, and the scene end with them.
+  Only Selected when the Dope Sheet shows only the selected objects.
+* **Retime Range** (same menus): stretches or squeezes the animation between two frames to a new
+  length (preview range or scene range by default); what follows moves with it.
 * **Apply Stepped** (Graph Editor, Modifiers tab and Channel menu): turns a Stepped modifier into
   constant keys, with the curve unchanged.
 
 Blender 5.2 and 5.3. Interface in English, Italian, Spanish, French, German, Japanese and
 Simplified Chinese (from Blender's language setting).
+
+Insert/Remove Frames and Retime Range follow ideas from open-source add-ons:
+[Frameshift](https://github.com/rmp135/frameshift), GP Toolbox by Samuel Bernou and
+[Scene Retimer](https://github.com/OEBS-OVER-ENGINEERED-BLENDER-SOLUTIONS/Scene-Retimer)
+(GPL-3.0-or-later). No code was copied from them.
 
 ## Coming from Frame By Plane
 
