@@ -49,6 +49,7 @@ from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
 from ._shared.registration import append_handler_once, register_classes, remove_handlers_by_name, unregister_classes
 from ._shared.tasks import cancel, schedule
+from . import header_icons
 
 
 MOD_NAME = "Flat Strokes"
@@ -1354,54 +1355,43 @@ class BGP_PT_GPFlatModifier(Panel):
         row.operator(BGP_OT_GPFlatRebuild.bl_idname, icon='FILE_REFRESH')
 
 
-def draw_header_toggle(self, context):
+def draw_header_toggle(layout, context):
     """Tool header of the 3D Viewport: one icon on/off. The settings are in the Modifiers tab."""
     obj = _gp_object(context)
     if obj is None or not hasattr(obj, "bgp_gp_flat"):
-        return
-    self.layout.prop(obj.bgp_gp_flat, "enabled", text="", icon=ICON)
+        return False
+    layout.prop(obj.bgp_gp_flat, "enabled", text="", icon=ICON)
+    return True
 
 
-# The icon goes right after the active tool's settings (in Draw Mode after Advanced, Stroke and
-# Cursor), not with Header.append: appended items come after the spacer, at the far right edge.
-_PATCH_ATTR = "_bgp_flat_original_draw_tool_settings"
-
-
-def _tool_settings_with_toggle(self, context, *args, **kwargs):
-    original = getattr(type(self), _PATCH_ATTR, None) or getattr(bpy.types.VIEW3D_HT_tool_header, _PATCH_ATTR)
-    result = original(self, context, *args, **kwargs)
-    try:
-        draw_header_toggle(self, context)
-    except DATA_ERRORS:
-        pass
-    return result
+# The icon is on the right of the tool header, next to Quick Shape (see
+# header_icons: drawn first in the header when the Viewport is too narrow).
+_OLD_PATCH_ATTR = "_bgp_flat_original_draw_tool_settings"
 
 
 def _patch_tool_header():
-    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
-    if header is None or not hasattr(header, "draw_tool_settings"):
-        return
-    current = header.draw_tool_settings
-    if getattr(current, "__name__", "") == _tool_settings_with_toggle.__name__:
-        # an earlier generation of this add-on: keep its original, swap in the new wrapper
-        header.draw_tool_settings = _tool_settings_with_toggle
-        return
-    setattr(header, _PATCH_ATTR, current)
-    header.draw_tool_settings = _tool_settings_with_toggle
+    _unpatch_old_tool_header()
+    header_icons.add("flat_strokes", draw_header_toggle, order=1)
 
 
-def _unpatch_tool_header():
+def _unpatch_old_tool_header():
+    """Undo how earlier versions drew the icon (a wrapper, or prepend/append)."""
     header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
     if header is None:
         return
-    original = getattr(header, _PATCH_ATTR, None)
-    if original is not None and getattr(header.draw_tool_settings, "__name__", "") == _tool_settings_with_toggle.__name__:
-        header.draw_tool_settings = original
-        delattr(header, _PATCH_ATTR)
-    for name in ("draw_header_toggle",):      # earlier versions drew it with Header.prepend/append
-        for func in tuple(getattr(header.draw, "_draw_funcs", ())):
-            if getattr(func, "__name__", "") == name and getattr(func, "__module__", "") == __name__:
-                header.remove(func)
+    original = getattr(header, _OLD_PATCH_ATTR, None)
+    if original is not None:
+        if getattr(header.draw_tool_settings, "__name__", "") == "_tool_settings_with_toggle":
+            header.draw_tool_settings = original
+        delattr(header, _OLD_PATCH_ATTR)
+    for func in tuple(getattr(header.draw, "_draw_funcs", ()) or ()):
+        if getattr(func, "__name__", "") == "draw_header_toggle" and getattr(func, "__module__", "") == __name__:
+            header.remove(func)
+
+
+def _unpatch_tool_header():
+    header_icons.remove("flat_strokes")
+    _unpatch_old_tool_header()
 
 
 CLASSES = (BGP_GPFlatSettings, BGP_OT_GPFlatRebuild, BGP_OT_GPFlatEditMaterial)

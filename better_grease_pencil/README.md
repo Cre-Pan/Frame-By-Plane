@@ -9,7 +9,9 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   delete points, handle types).
 * **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.
 * **Stroke and Fill colors**: separate Stroke and Fill colors for Draw and Vertex Paint (N panel >
-  Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke.
+  Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke. The
+  color popover has an Alpha slider (in Draw it is the brush's Mix Factor) and a row with the
+  last colors you picked.
 * **Flat Strokes**: draws the strokes of a Grease Pencil object flat on a plane or on a surface
   instead of facing the camera, with the same materials, limited to a layer, a layer group or a
   material if you want. Its settings are in the Modifiers tab: Emission (off to light the strokes
