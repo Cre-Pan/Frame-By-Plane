@@ -42,6 +42,7 @@ TESTS = (
     "paint_layers_regression.py",
     "plane_group_list_regression.py",
     "nested_group_rig_regression.py",
+    "duplicate_own_animation_regression.py",
 )
 
 
