@@ -452,12 +452,11 @@ def update_document(document, thumbnails=True):
             warn_once("image_layers.before_composite", "Could not update a layer style", exc)
     try:
         result = composite_pixels(document)
-        render.write_premultiplied(document, result)
+        # The thumbnail first: the composite is then written without a copy.
+        small = render.unpremultiply(np.array(_downscale(result), dtype=np.float32, copy=True)) if thumbnails else None
+        render.write_premultiplied(document, result, copy=False)
         document.update()
         if thumbnails:
-            small = np.array(_downscale(result), dtype=np.float32, copy=True)
-            alpha = small[..., 3:4]
-            small[..., :3] = np.where(alpha > 1.0e-6, small[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
             _set_preview(document, small)
             layer = active_layer(document)
             if layer is not None:

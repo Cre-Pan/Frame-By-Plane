@@ -76,13 +76,21 @@ def _selection_mask(context, image):
 
 
 def _to_display(image, pixels):
-    """Straight colors in the display encoding."""
+    """Straight colors in the display encoding.
+
+    While a dialog previews, its pixels before the filter are the same at
+    every change of a setting: they are converted once (read only)."""
+    cached = _PREVIEW.get("display")
+    if cached is not None and pixels is _PREVIEW.get("raw") and _PREVIEW.get("image") == image.name:
+        return cached
     result = np.array(pixels, dtype=np.float32, copy=True)
-    alpha = result[..., 3:4]
     if editing.premultiplied(image):
-        result[..., :3] = np.where(alpha > 1.0e-6, result[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
+        raster.unpremultiply(result)
     if editing.encoding(image) == "LINEAR":
         result[..., :3] = raster.linear_to_srgb_array(result[..., :3])
+    if pixels is _PREVIEW.get("raw") and _PREVIEW.get("image") == image.name:
+        result.setflags(write=False)
+        _PREVIEW["display"] = result
     return result
 
 
@@ -244,10 +252,8 @@ def _box_blur_axis(values, radius, axis):
     pad = [(0, 0)] * values.ndim
     pad[axis] = (radius + 1, radius)
     padded = np.pad(values, pad, mode="edge")
-    total = np.cumsum(padded, axis=axis, dtype=np.float64)
-    upper = np.take(total, np.arange(2 * radius + 1, total.shape[axis]), axis=axis)
-    lower = np.take(total, np.arange(0, total.shape[axis] - 2 * radius - 1), axis=axis)
-    return ((upper - lower) / (2 * radius + 1)).astype(np.float32)
+    total = raster.cumsum64(padded, axis)
+    return (raster.window_sums(total, radius, axis) / (2 * radius + 1)).astype(np.float32)
 
 
 def gaussian_blur(values, radius):
@@ -267,10 +273,7 @@ def gaussian_blur(values, radius):
 def blur_straight(pixels, radius):
     premultiplied = np.array(pixels, dtype=np.float32, copy=True)
     premultiplied[..., :3] *= premultiplied[..., 3:4]
-    blurred = gaussian_blur(premultiplied, radius)
-    alpha = blurred[..., 3:4]
-    blurred[..., :3] = np.where(alpha > 1.0e-6, blurred[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
-    return blurred
+    return raster.unpremultiply(gaussian_blur(premultiplied, radius))
 
 
 class BIE_OT_ImageFilterBlur(_PixelOperator, Operator):
@@ -527,8 +530,9 @@ class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
 
 def rgb_to_hsv(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    value = np.max(rgb, axis=-1)
-    low = np.min(rgb, axis=-1)
+    # The same values as max/min over the last axis, many times faster.
+    value = np.maximum(np.maximum(r, g), b)
+    low = np.minimum(np.minimum(r, g), b)
     delta = value - low
     saturation = np.where(value > 1.0e-6, delta / np.where(value > 1.0e-6, value, 1.0), 0.0)
     safe = np.where(delta > 1.0e-6, delta, 1.0)
