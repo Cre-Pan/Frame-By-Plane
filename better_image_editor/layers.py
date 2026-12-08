@@ -436,10 +436,20 @@ def update_thumbnail(image):
         warn_once("image_layers.thumbnail", "Could not update a layer thumbnail", exc)
 
 
+# Callables ``hook(document)`` run before every merge (Layer Styles redraw
+# their layers from the layers they follow).
+BEFORE_COMPOSITE = []
+
+
 def update_document(document, thumbnails=True):
     """Write the composite of the visible layers into ``document``."""
     if not has_layers(document) or not supports_layers(document):
         return False
+    for hook in tuple(BEFORE_COMPOSITE):
+        try:
+            hook(document)
+        except (*DATA_ERRORS, MemoryError) as exc:
+            warn_once("image_layers.before_composite", "Could not update a layer style", exc)
     try:
         result = composite_pixels(document)
         render.write_premultiplied(document, result)

@@ -16,6 +16,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+- Better Timeline 1.1.0: **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
 
 ### Better Grease Pencil (new add-on)
 
@@ -48,6 +49,8 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
+- Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
+- **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
 
 ### Release
 
