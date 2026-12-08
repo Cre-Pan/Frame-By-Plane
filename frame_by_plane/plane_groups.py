@@ -47,10 +47,17 @@ _GROUP_LINE_WIDTH = 1.0
 _GROUP_SELECTED_WIDTH = 2.0
 _GROUP_HALO_EXTRA = 2.0
 _DEFAULT_GROUP_COLOR = (0.82, 0.82, 0.82)
+# A group's box grows by this share of each plane's shorter side for every
+# level of groups nested in it, so an inner group's box sits inside the
+# outer one instead of on its lines.
+_GROUP_NEST_PAD = 0.04
 
 _DRAW_HANDLE = None
 _BADGE_HANDLE = None
 _LINE_SHADER = None
+# Region pointer -> [(group name, box corners, color)] of the groups whose
+# name is drawn next to their box (filled while the boxes are drawn).
+_LABELS = {}
 
 # Scene key -> name of the entered group collection.
 _ENTERED = {}
@@ -150,6 +157,30 @@ def group_chain(rig, scene, parent_map=None):
             break
         if key in visited or key not in parent_map:
             # Not linked in this scene's tree.
+            break
+        visited.add(key)
+        if is_plane_group(current):
+            chain.append(current)
+        current = parent_map.get(key)
+    chain.reverse()
+    return chain
+
+
+def group_chain_of_collection(collection, scene, parent_map=None):
+    """Plane groups from the outermost down to ``collection`` (included)."""
+    if collection is None or scene is None:
+        return []
+    parent_map = parent_map if parent_map is not None else _parent_map(scene)
+    root = getattr(scene, "collection", None)
+    chain = []
+    current = collection
+    visited = set()
+    while current is not None and current != root:
+        try:
+            key = int(current.as_pointer())
+        except FBP_DATA_ERRORS:
+            break
+        if key in visited:
             break
         visited.add(key)
         if is_plane_group(current):
@@ -572,7 +603,9 @@ _HANDLERS = (
 
 # -- Box rig ------------------------------------------------------------------
 
-def _rect_corners(rig, depsgraph):
+def _rect_corners(rig, depsgraph, pad=0.0):
+    """World corners of the layer's plane outline, grown by ``pad`` times its
+    shorter side on every edge."""
     try:
         from .layer_cage import layer_cage_rect
         rect = layer_cage_rect(rig, depsgraph)
@@ -586,10 +619,33 @@ def _rect_corners(rig, depsgraph):
     # Origin > Origin to 3D Cursor the origin can be far in front of or
     # behind the plane (the plane keeps its depth inside the layer).
     depth = _plane_depth(rig, center.z)
+    margin = max(0.0, float(pad)) * min(abs(size.x), abs(size.y))
+    half_x = abs(size.x) * 0.5 + margin
+    half_y = abs(size.y) * 0.5 + margin
     return [
-        world @ Vector((center.x + dx * size.x * 0.5, center.y + dy * size.y * 0.5, depth))
+        world @ Vector((center.x + dx * half_x, center.y + dy * half_y, depth))
         for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
     ]
+
+
+def nested_group_levels(collection, _seen=None):
+    """How many levels of plane groups (with layers) are nested in ``collection``."""
+    seen = _seen if _seen is not None else set()
+    try:
+        key = int(collection.as_pointer())
+        children = tuple(collection.children)
+    except FBP_DATA_ERRORS:
+        return 0
+    if key in seen:
+        return 0
+    seen.add(key)
+    deepest = 0
+    for child in children:
+        below = nested_group_levels(child, seen)
+        if is_plane_group(child) and group_rigs(child):
+            below += 1
+        deepest = max(deepest, below)
+    return deepest
 
 
 def _plane_depth(rig, fallback=0.0):
@@ -658,9 +714,10 @@ def group_outlines(collection, context, depsgraph=None, depth_cache=None):
     except (ImportError, *FBP_DATA_ERRORS):
         return None
     depths.sort(key=lambda item: (item[0], item[1]))
+    pad = _GROUP_NEST_PAD * nested_group_levels(collection)
     outlines = []
     for _depth, _index, rig in depths:
-        corners = _rect_corners(rig, depsgraph)
+        corners = _rect_corners(rig, depsgraph, pad)
         if corners is not None:
             outlines.append(corners)
     return outlines if len(outlines) >= 2 else None
@@ -812,8 +869,18 @@ def group_box_under_cursor(context, coord, radius):
     return None if best is None else best[1]
 
 
+def group_color_tag(collection):
+    """The group's color as its Layer List icon shows it: the color picked
+    for the group, otherwise the color its layers share."""
+    try:
+        from .layers import fbp_collection_effective_color_tag
+        return str(fbp_collection_effective_color_tag(collection) or "NONE")
+    except (ImportError, *FBP_DATA_ERRORS):
+        return str(getattr(collection, "color_tag", "NONE") or "NONE")
+
+
 def _group_color(context, collection):
-    tag = str(getattr(collection, "color_tag", "NONE") or "NONE")
+    tag = group_color_tag(collection)
     if tag.startswith("COLOR_"):
         try:
             index = int(tag.split("_")[-1]) - 1
@@ -844,6 +911,14 @@ def _draw_group_boxes():
     region = getattr(context, "region", None)
     if space is None or region is None:
         return
+    labels = []
+    try:
+        _LABELS[int(region.as_pointer())] = labels
+        if len(_LABELS) > 64:
+            _LABELS.clear()
+            _LABELS[int(region.as_pointer())] = labels
+    except FBP_DATA_ERRORS:
+        pass
     try:
         if not bool(space.overlay.show_overlays):
             return
@@ -877,6 +952,9 @@ def _draw_group_boxes():
         color = _group_color(context, collection)
         if collection == entered or selected:
             alpha, width = 1.0, _GROUP_SELECTED_WIDTH
+            # The name of a selected or entered group sits by its box, so
+            # nested boxes can be told apart.
+            labels.append((collection.name, segments, color))
         elif partly:
             alpha, width = 0.85, _GROUP_LINE_WIDTH
         else:
@@ -937,6 +1015,45 @@ def _solo_badge_shown(context, space):
         return False
 
 
+def _draw_group_labels(context, region, scale):
+    """The name of each selected or entered group, above its box, in the
+    group's color."""
+    import blf
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+
+    try:
+        labels = _LABELS.get(int(region.as_pointer()))
+    except FBP_DATA_ERRORS:
+        return
+    region_data = getattr(context, "region_data", None)
+    if not labels or region_data is None:
+        return
+    font_id = 0
+    blf.size(font_id, 11.0 * scale)
+    placed = []
+    for name, segments, color in labels:
+        points = [location_3d_to_region_2d(region, region_data, point) for point in segments]
+        points = [point for point in points if point is not None]
+        if not points:
+            continue
+        # Just above the box's highest corner on screen.
+        corner = max(points, key=lambda point: (round(point.y), -point.x))
+        x = corner.x
+        y = corner.y + 6.0 * scale
+        # Nested groups share corners: stack their names instead of
+        # writing one over the other.
+        height = blf.dimensions(font_id, "Hg")[1] + 4.0 * scale
+        while any(abs(x - px) < 40.0 * scale and abs(y - py) < height for px, py in placed):
+            y += height
+        placed.append((x, y))
+        blf.color(font_id, 0.0, 0.0, 0.0, 0.6)
+        blf.position(font_id, x + 1.0, y - 1.0, 0)
+        blf.draw(font_id, name)
+        blf.color(font_id, color[0], color[1], color[2], 1.0)
+        blf.position(font_id, x, y, 0)
+        blf.draw(font_id, name)
+
+
 @fbp_guarded("viewport.group_badge")
 def _draw_isolation_badge():
     """A "GROUP" badge in the same place and style as the Solo badge.
@@ -958,15 +1075,24 @@ def _draw_isolation_badge():
             return
     except FBP_DATA_ERRORS:
         return
-    if entered_group(scene) is None:
-        return
     try:
         from .common import ui_scale
         from .solo_overlay import _BADGE_FILL, _BADGE_TEXT, _pill, _top_inset
     except ImportError:
         return
     scale = ui_scale(context)
-    text = "GROUP"
+    gpu.state.blend_set("ALPHA")
+    try:
+        _draw_group_labels(context, region, scale)
+    finally:
+        gpu.state.blend_set("NONE")
+    entered = entered_group(scene)
+    if entered is None:
+        return
+    # The path of the entered group (outer > inner), its cube in its color.
+    names = [group.name for group in group_chain_of_collection(entered, scene)]
+    text = "GROUP  " + " › ".join(names) if names else "GROUP"
+    icon_color = (*_group_color(context, entered), 1.0)
     font_id = 0
     blf.size(font_id, 12.0 * scale)
     text_w, _text_h = blf.dimensions(font_id, text)
@@ -985,7 +1111,7 @@ def _draw_isolation_badge():
     gpu.state.blend_set("ALPHA")
     try:
         _pill(x, y, w, h, _BADGE_FILL)
-        _cube_icon(x + pad, y + (h - icon) * 0.5, icon, _BADGE_TEXT)
+        _cube_icon(x + pad, y + (h - icon) * 0.5, icon, icon_color)
         blf.color(font_id, *_BADGE_TEXT)
         blf.position(font_id, x + pad + icon + gap, y + (h - cap_h) * 0.5, 0)
         blf.draw(font_id, text)

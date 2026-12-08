@@ -53,6 +53,14 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
 - **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
 
+### Nested plane groups
+
+- **Transform box on the plane after Origin to 3D Cursor:** a layer whose origin was moved off its plane (onto the camera, say) showed its Digital transform box at the origin's depth, next to the camera, instead of on the plane. It now sits on the plane, in groups, nested groups and outside them; dragging it moves the plane at its own depth. The plane outlines of the Top/Front/Side views follow it too.
+- **Nested group boxes:** a group with groups inside it draws its box a little larger, so each inner box sits inside the outer one instead of on its lines.
+- **Group names in the viewport:** a selected or entered group shows its name above its box, in the group's color; the GROUP badge shows the entered group's path (outer › inner) with its cube in the group's color.
+- **Group color:** the group rig takes the color of the group's Layer List icon (the color picked for the group, otherwise the color its layers share). Layer Settings and the Layer Transform panel show the group's color icon instead of a white one; a click on it opens the colors.
+- New nested_group_rig_regression.py (in the 7.2 feature gate).
+
 ### Release
 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.

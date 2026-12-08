@@ -41,6 +41,7 @@ TESTS = (
     "group_rig_options_regression.py",
     "paint_layers_regression.py",
     "plane_group_list_regression.py",
+    "nested_group_rig_regression.py",
 )
 
 
