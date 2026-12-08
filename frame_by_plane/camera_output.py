@@ -426,6 +426,38 @@ def draw_camera_output(layout, scene, context=None, *, available_width=None):
     pixels.prop(scene, 'fbp_camera_height', text='Height (px)')
 
 
+def draw_format_panel_aspect(self, context):
+    """Aspect Ratio and Size at the top of Output > Format.
+
+    The pixel fields are Blender's own Resolution X/Y just below, so this adds
+    only what Blender lacks: a ratio menu, Swap, presets and a size budget.
+    """
+    scene = getattr(context, "scene", None)
+    if scene is None or not hasattr(scene, "fbp_camera_resolution"):
+        return
+    layout = self.layout
+    col = layout.column(align=False)
+    col.use_property_split = True
+    col.use_property_decorate = False
+    col.enabled = _CameraFormatOperator.poll(context)
+    # A menu has no label of its own: split like a property-split row.
+    split = col.split(factor=0.4, align=True)
+    label = split.row()
+    label.alignment = 'RIGHT'
+    label.label(text="Aspect Ratio")
+    row = split.row(align=True)
+    row.menu('FBP_MT_camera_aspect', text=camera_aspect_menu_label(scene))
+    row.operator('fbp.swap_camera_dimensions', text='', icon='RENDER_SWAP_DIMENSIONS')
+    row.popover(panel='FBP_PT_camera_format_presets', text='', icon='PRESET')
+    error = str(scene.get(_ERROR_KEY, '') or '')
+    if error:
+        alert = col.row()
+        alert.alert = True
+        alert.label(text=error, icon='ERROR')
+    col.prop(scene, 'fbp_camera_resolution', text='Size')
+    layout.separator(factor=0.5)
+
+
 classes = (FBP_CameraFormatPreset, FBP_OT_SetCameraAspect, FBP_OT_SwapCameraDimensions,
            FBP_MT_CameraAspect, FBP_OT_SaveCameraFormatPreset, FBP_OT_ApplyCameraFormatPreset,
            FBP_OT_RemoveCameraFormatPreset, FBP_PT_CameraFormatPresets)
@@ -433,7 +465,16 @@ classes = (FBP_CameraFormatPreset, FBP_OT_SetCameraAspect, FBP_OT_SwapCameraDime
 
 def register():
     register_classes(classes)
+    format_panel = getattr(bpy.types, "RENDER_PT_format", None)
+    if format_panel is not None:
+        format_panel.prepend(draw_format_panel_aspect)
 
 
 def unregister():
+    format_panel = getattr(bpy.types, "RENDER_PT_format", None)
+    if format_panel is not None:
+        try:
+            format_panel.remove(draw_format_panel_aspect)
+        except (ValueError, RuntimeError):
+            pass
     unregister_classes(classes)

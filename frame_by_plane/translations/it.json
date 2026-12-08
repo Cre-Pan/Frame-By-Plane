@@ -7878,5 +7878,12 @@
 "Drag to edit the selected strokes": "Trascina per modificare i tratti selezionati",
 "Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Riporta il gizmo e il suo pivot attorno ai tratti selezionati. I tratti non cambiano",
 "Hold < comes with the Better Timeline add-on.": "Tieni premuto < arriva con l'add-on Better Timeline.",
-"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Collega timeline e i pulsanti di riproduzione ora sono nell'add-on Better Timeline."
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Collega timeline e i pulsanti di riproduzione ora sono nell'add-on Better Timeline.",
+"Create one Grease Pencil mask for the selected layers: it is drawn once and masks each layer where the strokes are in the scene. It starts with Invert on": "Crea una sola maschera Grease Pencil per i livelli selezionati: si disegna una volta e maschera ogni livello dove si trovano i tratti nella scena. Parte con Inverti attivo",
+"One Grease Pencil mask for the selected layers, drawn once. Invert starts on.": "Una sola maschera Grease Pencil per i livelli selezionati, disegnata una volta. Parte con Inverti attivo.",
+"Masks in this File": "Maschere in questo file",
+"No other layer has a mask yet": "Nessun altro livello ha ancora una maschera",
+"Use Mask": "Usa maschera",
+"Use this mask on the layer. A Grease Pencil mask stays shared: editing it changes every layer that uses it": "Usa questa maschera sul livello. Una maschera Grease Pencil resta condivisa: modificarla cambia tutti i livelli che la usano",
+"Mask Slot": "Slot maschera"
 }

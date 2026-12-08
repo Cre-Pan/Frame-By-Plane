@@ -16,6 +16,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+- Better Timeline 1.1.0: **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
 
 ### Better Grease Pencil (new add-on)
 
@@ -35,6 +36,10 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **New Puppet tool** in the Draw and Edit mode toolbars: click to place pins on the drawing, then drag a pin to bend the strokes of the current frame around the other pins, like a puppet. The deformation is a rigid Moving Least Squares map on the drawing plane, so lines bend and turn without stretching; radius, opacity and colors stay, Bezier handles follow. The mouse wheel turns the dragged pin, Shift+click selects more pins, Alt+click or X deletes them, Esc or right click cancels the drag; each drag is one Undo step. Pins are saved with the Grease Pencil data per layer, so they are still there on the next frame. **New Keyframe** (on by default, or Blender's Auto Keying) adds a keyframe with a copy of the drawing before changing a frame without one. Options in the header: Falloff, Active or All Layers, Only Selected (Edit Mode), Show Pins and Clear Pins.
 - **The Pen and Round Corners no longer slow down on big drawings:** with the Pen active, every viewport redraw read the selection one point at a time (about 50 ms per redraw on a drawing of 40,000 points, so orbiting and drawing stuttered), and so did every Pen click. Round Corners read every point of every stroke before rounding the selected ones. They now read the selection in one call per attribute (about 1 ms) and Round Corners reads only the strokes with selected points.
 - **Shape Gizmo, Ctrl on a corner (perspective):** dragging the corner past the middle of the box threw the strokes far away, and the box slid away from the strokes and from the mouse while dragging. The corner now stays under the mouse and stops before the box would fold inward, and the box keeps the same gap on every side of the strokes, also in perspective.
+- Better Grease Pencil 1.1.0, **Stroke / Fill color popover:** an **Alpha** slider right under the color (in Draw it is the brush's Mix Factor, the alpha Blender gives new strokes), and a row with the **last 10 colors** picked, as small swatches: a click uses the color again. They are kept in the preferences.
+- **The color no longer jumps back while it is being picked (Edit Mode):** every step of a drag first re-read the selection and wrote its previous color into the picker, so the cursor jumped, to the black corner of the reds when that color was black or grey. The color being picked is no longer refreshed until the picker lets go.
+- **Quick Shape and Flat Strokes icons back on the right of the tool header**, before the icons other add-ons add there. When the Viewport is too narrow for them they move to the start of the header instead of disappearing past its edge.
+- Edit Mode: no more Stroke / Fill icons beside the color strip (they only decorated it); a side with several colors keeps its list button.
 
 ### Better Image Editor (new add-on)
 
@@ -42,14 +47,45 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Layers** for the Image Editor: a Layers tab in the sidebar (opened once when an editor starts painting) with a list in the style of Frame By Plane's layer list (drag grip, Clipping Mask icon, thumbnails, mask thumbnail, blend badge, Lock Alpha, visibility). Blend modes, opacity, layer masks, Clipping Mask and Lock Alpha; add, delete, duplicate, merge down, reorder and flatten. The editor paints the active layer or its mask and draws the whole stack while painting (merged on the GPU); the image always holds the composite of the visible layers, written when a stroke or a pixel tool ends, on Undo/Redo and before saving. Layer images are packed into the .blend.
 - **Layer groups** (folders with blend mode, opacity, visibility, open/close; layers move into and out of them with the arrows or the grip) and editable **text layers** (typed right on the image, Shift+Enter for a new line; text, font, size, color, position, alignment, line spacing; Rasterize Text to paint on them) for the Image Editor. **Open Image** / **Image** add an image file or an image of the file (a texture) as a layer. Picking a select tool selects the active layer's pixels, so its transform gizmo shows at once. Undo after Flatten, Remove or Merge Down brings the layers back with their pixels. The layer row reads grip, group arrow, thumbnail, mask, Clipping Mask, name, then Lock Alpha, visibility and a Lock; the buttons beside the list are a settings menu, Add, Text, Image, Group and Delete. **Merge Group** merges a group into one layer. Filters and adjustments preview in the image while their dialog is open. The first `+` keeps the image as a locked Background with a transparent layer above it, active. Text layers cannot be painted (strokes are taken back; filters are off). While a stroke goes on, the image (materials, 3D View) and the layer thumbnail follow it.
 - **Filters and Adjustments** for the Image Editor: Blur, Sharpen, Add Noise, Pixelate, Make Seamless, Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves (Blender's curve editor), Invert and Desaturate, on the active layer and inside the pixel selection; **Transform** selects a layer's pixels for the gizmo.
+- **Normal Map** filter for the Image Editor (Image > Filters, previewed while its dialog is open): the image read as a height map becomes a tangent space normal map. Height from luminance, average or one channel; Strength, Smooth (blur the height first), Invert Height, Sobel or Simple slopes, OpenGL or DirectX green and Tileable (reads across the edges, for seamless textures). New Image (on by default) writes a packed Non-Color `<name>_normal` image and keeps the source; off, it changes the active layer in place, inside the pixel selection, as one Ctrl+Z. Idea from Image Editor Plus (GPL-3.0), written again for this add-on.
+- **Better Image Editor, faster** (same results, pixel for pixel): Blur, Sharpen, the Normal Map's Smooth and the Drop Shadow's softness about 3 times faster (on a 2048 px image a Blur preview went from about 2.9 s to 1.1 s); Hue/Saturation/Value about 2 times faster; a filter dialog on a float image converts its pixels once instead of at every change of a setting; the layers merge faster after every stroke and slider change, above all with Layer Styles (each source layer read once, the colors not converted just to read the alpha, no extra copies), and wide Outlines are drawn up to 2 times faster.
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
+- Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
+- **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
+- **Normal Map panel** in the Layers tab (Generate Normal Map moves here from Image > Filters). Generated maps remember their source and settings: the panel edits them and the map is drawn again; with **Live** on the map follows its source whenever it changes, also while a stroke goes on. **PBR Set** makes Normal, Ambient Occlusion, Curvature and Roughness maps from one image and a material with them wired to a Principled BSDF. **Tools**: Flip Green (OpenGL / DirectX), Normalize, Blend Normal Map (Reoriented Normal Mapping). **Paint Direction** sets the brush color to the normal of a direction. Ideas from Materialize, Laigter and Krita's tangent normal brush (no code copied).
+
+### Nested plane groups
+
+- **Transform box on the plane after Origin to 3D Cursor:** a layer whose origin was moved off its plane (onto the camera, say) showed its Digital transform box at the origin's depth, next to the camera, instead of on the plane. It now sits on the plane, in groups, nested groups and outside them; dragging it moves the plane at its own depth. The plane outlines of the Top/Front/Side views follow it too.
+- **Nested group boxes:** a group with groups inside it draws its box a little larger, so each inner box sits inside the outer one instead of on its lines.
+- **Group names in the viewport:** a selected or entered group shows its name above its box, in the group's color; the GROUP badge shows the entered group's path (outer › inner) with its cube in the group's color.
+- **Group color:** the group rig takes the color of the group's Layer List icon (the color picked for the group, otherwise the color its layers share). Layer Settings and the Layer Transform panel show the group's color icon instead of a white one; a click on it opens the colors.
+- New nested_group_rig_regression.py (in the 7.2 feature gate).
+
+### Extend: Edge Pixel after Crop and Crop Alpha
+
+- **Edge Pixel now repeats the pixel at the edge of the cropped image.** After Crop or Crop Alpha the faces added by Extend sampled the crop line itself, which lies between the last pixel kept and the first one cropped away: the border came out dotted with the cropped pixels (after Crop Alpha, transparent dots), or half transparent with Linear interpolation, and the corners were nearly empty. They now sample the centre of the last pixel inside the crop, on every side and in the corners. A crop that ends inside a pixel repeats that pixel.
+- Files saved with an earlier version are rebuilt when opened (only cropped layers with Extend in Edge Pixel; transforms are kept).
+- New edge_pixel_crop_regression.py (in the 7.2 feature gate).
 
 ### Release
 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 - Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
+
+### Interface pass
+
+- **What's New is a native Blender dialog** with the 10.0 highlights and buttons for All Changes, Tutorial and Report a Bug. The custom splash window, its images and the scripts that built them are gone.
+- **The Frame By Plane tab in the 3D View sidebar works again:** it showed only Retouch Layers, because three panels reused the classes of the Tool tab panels. It is now on by default, and the Tool tab copy hides in the 3D View sidebar while the tab is on (Properties > Tool keeps it).
+- **Camera settings live in Blender's own panels:** Aspect Ratio, Swap, the presets and Size are at the top of Output > Format, and Advanced Render is a sub-panel of Output. The separate Camera and Output panels are removed, so nothing is shown twice. Generate Camera still shows the same settings in its dialog.
+- **Each layer setting is shown once in Properties:** Object Data has an **Image Plane** panel with the name, rig shape, Fit, Transform and Effects, and a button to the Material tab; color, opacity, timing and frames are only in Material > Plane Material. With the rig selected (no Material tab) the Image Plane panel shows them too.
+- **Readable layer names:** the list counts only the columns that are switched on, and the default icon set is Essential. Layer Settings uses icon buttons for the color tag, Fit, Transform and Effects when the sidebar is narrow; the list header reads "Drawings" and the Grease Pencil tools are one row.
+- **Preferences use Blender's collapsible sub-panels**, with less vertical spacing. Hints wrap to the panel width on Blender 5.3.
+- Retouch Layers: the original drawing row reads "Original", and a still image shows its file name as the current drawing.
+- Better Grease Pencil: the shape settings (Width, Height, Corners, Roundness) are a popover in the tool header named after the shape, so the header no longer runs off screen; in the sidebar they are labelled rows.
+- Better Image Editor: the empty layer list says how to start, Transform Layer is in the layer menu and the Image menu, and the sidebar keeps only the Filters and Adjustments menus.
 
 ### Asset libraries for effects
 
@@ -75,8 +111,27 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Duplicate Group** in the right-click menu, in the Layer Options menu with a group row active, and next to Ungroup in Layer Settings: copies the group with its layers, inner groups and controller next to the original, and selects the copy.
 - **Group rig after Origin to 3D Cursor:** the group's rig stays on its planes. It moved to the depth of the 3D cursor (where the layer origins went), and Add Group Controller put the controller on the cursor instead of in the middle of the planes.
 
+### Older files
+
+- **Image sequences from older files are repaired when the file opens.** Project Doctor listed "native playback metadata is stale" and "native Image/ImageUser/F-Curve contract is invalid" for every layer of a file saved by an earlier version, and nothing repaired them before a final render. Opening the file now refreshes those layers once; the frames and timing are unchanged.
+- Layers that never changed **Extend Mode** keep the border they were built with (Edge Pixel in older versions) instead of switching to the new default, Repeat Flipped.
+- **Project Doctor:** these errors have a **Rebuild Playback** button. The hint used to point to a "Deep Audit Repair" command that does not exist; the other issues now point to their own fix button.
+- **Project Doctor: Rebuild Scene.** One button regenerates every layer in place (rig, plane mesh with Crop / Extend, materials, image playback, effects, masks, viewport controls and layer relations) to fix visual errors. Positions, keyframes, constraints and layer settings are kept and checked afterwards. A copy of the file (`<name>_before_rebuild_<date>.blend`) is saved next to it first, and Ctrl+Z undoes the whole rebuild. Custom rig shapes are left as they are.
+- Blender 5.3 no longer reports "Optional Blender 5.2 capability unavailable: Geometry Nodes modifier panels": no Frame By Plane feature uses it.
+
+### Duplicated layers and the Graph Editor
+
+- **A duplicated plane moves on its own:** Duplicate (Layer List, Shift+D, Duplicate Group) and Split to New Layer gave the copy the original's animation (the same Action), so moving or keying one moved the other too. The copy now gets its own animation.
+- **Graph Editor pin:** the copy of a pinned layer was pinned as well, sharing the original's curves: unpinning or deselecting the original left the same curves in the Graph Editor. The copy is no longer pinned.
+- **Files saved with shared animation are repaired on load:** the original layer keeps its animation and pin, every copy gets its own animation and loses the inherited pin.
+- New duplicate_own_animation_regression.py (in the 7.2 feature gate).
+
 ### Masks
 
+- **One Grease Pencil Mask for several layers:** Grease Pencil Mask with several layers selected makes one mask, drawn once. Every layer is masked where the strokes are in the scene, whatever the size and position of its plane: a layer that borrows the mask gets the strokes projected onto its own plane, and follows when it moves. Before, each selected layer got its own empty mask.
+- **Invert is on for a new Grease Pencil Mask:** what you draw is hidden. Adding the mask again to a layer that has one no longer resets its settings.
+- **Grease Pencil Mask keys in the Timeline:** with the layer selected, the keys of its Grease Pencil Mask are shown on the summary row of the Timeline and Dope Sheet (light blue). They disappeared as soon as the mask editing ended, because the mask is a separate, hidden object.
+- **Imported Layer Mask lists the masks of the other layers:** "Masks in this File" shows every Grease Pencil Mask and imported mask of the scene, with how many layers use it. A click uses it on the layer, shows a preview and the mask's own settings (Edit, Opacity, Invert, Blur, Expand). A Grease Pencil Mask stays shared: editing it changes every layer that uses it.
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
 - **Dense Grease Pencil lines rasterize several times faster:** points closer than a fifth of a mask pixel to the line through their neighbours (in position and in radius) are skipped while computing the mask. The strokes themselves are not changed, and the mask does not visibly change (a test of 12,000 points: 0.15 s to 0.04 s, no pixel changed with hard edges).
 - **Mask Stack:** switching a mask between Add, Subtract and Intersect now edits its one node instead of rebuilding every mask of the layer (about 0.1 s to under 1 ms). Difference still rebuilds.

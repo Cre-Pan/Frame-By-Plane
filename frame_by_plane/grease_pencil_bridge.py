@@ -172,6 +172,7 @@ DEFAULT_GP_MASK_EXPAND = 0.0
 DEFAULT_GP_MASK_BLUR = 0.125
 DEFAULT_GP_MASK_QUALITY = "1024"
 DEFAULT_GP_MASK_PREVIEW_QUALITY = "256"
+DEFAULT_GP_MASK_INVERT = True
 
 QUALITY_ITEMS = (
     ("128", "Low · 128", "Fast preview mask"),
@@ -1520,6 +1521,12 @@ def _refresh_canvas_dependencies(canvas, scene=None):
         # Index every slot so editing a GP material invalidates its mask without
         # waiting for an unrelated object or frame update.
         datablocks.extend(materials)
+        # Layers borrowing this mask get their own projected raster, which
+        # must follow them when they move.
+        for user in gp_mask_users(canvas):
+            if gp_mask_binding_is_shared(canvas, user):
+                user_plane = getattr(user, "fbp_plane_target", None)
+                datablocks.extend((user, user_plane))
         for datablock in datablocks:
             dependency_pointer = _data_pointer(datablock)
             if dependency_pointer and dependency_pointer not in dependencies:
@@ -2317,8 +2324,13 @@ def _sync_canvas_mask_output_bindings(canvas, image):
             )
         )
         try:
-            if not _same_datablock(getattr(rig, contract["image"], None), image):
-                fbp_set_rna_property_silent(rig, contract["image"], image)
+            binding_image = image
+            if gp_mask_binding_is_shared(canvas, rig):
+                binding_image = _shared_mask_image_for_binding(
+                    canvas, rig, effect_id, contract
+                ) or image
+            if not _same_datablock(getattr(rig, contract["image"], None), binding_image):
+                fbp_set_rna_property_silent(rig, contract["image"], binding_image)
                 binding_changed = True
             if str(getattr(rig, contract["source_type"], "FILE") or "FILE") != "GREASE_PENCIL":
                 fbp_set_rna_property_silent(rig, contract["source_type"], "GREASE_PENCIL")
@@ -2341,6 +2353,243 @@ def gp_mask_users(canvas):
             seen.add(key)
             result.append(rig)
     return tuple(result)
+
+
+# ---------------------------------------------------------------------------
+# One Grease Pencil mask shared by several layers
+# ---------------------------------------------------------------------------
+# The canvas raster lives in the space of the plane that owns the canvas. A
+# layer that borrows the mask samples it with its own UVs, so the same raster
+# would be stretched over a plane with another size or position. Each
+# borrowing layer therefore gets its own raster: the same strokes, projected
+# onto that layer's plane, in world space.
+_GP_SHARED_RASTER_SIGNATURES = globals().get("_GP_SHARED_RASTER_SIGNATURES", {})
+if not isinstance(_GP_SHARED_RASTER_SIGNATURES, dict):
+    _GP_SHARED_RASTER_SIGNATURES = {}
+KEY_SHARED_MASK_BUFFER = "fbp_gp_shared_mask_key"
+
+
+def _gp_mask_raster_surface(canvas):
+    """Return the layer whose plane space holds the canvas' own raster."""
+    rig = gp_canvas_owner(canvas)
+    if rig is not None:
+        return rig
+    return canvas if is_gp_drawing_canvas(canvas) else None
+
+
+def gp_mask_binding_is_shared(canvas, rig):
+    """True when *rig* borrows a mask canvas owned by another layer."""
+    surface = _gp_mask_raster_surface(canvas)
+    return bool(surface is not None and rig is not None and not _same_datablock(surface, rig))
+
+
+def _shared_raster_key(canvas, rig, effect_id):
+    return (_canvas_pointer(canvas), _canvas_pointer(rig), str(effect_id or ""))
+
+
+def _shared_raster_signature(canvas, rig, resolution, scene=None):
+    plane = getattr(rig, "fbp_plane_target", None)
+    target_scene = _scene_for_canvas(canvas, scene)
+    try:
+        relative = plane.matrix_world.inverted_safe() @ canvas.matrix_world
+    except FBP_DATA_ERRORS:
+        relative = None
+    camera = getattr(target_scene, "camera", None) if target_scene is not None else None
+    camera_signature = ()
+    if str(getattr(canvas, "fbp_gp_attachment_mode", "PLANE") or "PLANE") == "CAMERA" and camera is not None:
+        try:
+            camera_signature = _matrix_signature(camera.matrix_world)
+        except FBP_DATA_ERRORS:
+            camera_signature = ()
+    try:
+        primary = str(canvas.get(KEY_MASK_SIGNATURE, "") or "")
+    except FBP_DATA_ERRORS:
+        primary = ""
+    return (
+        primary,
+        int(resolution),
+        tuple(round(float(value), 7) for value in _plane_bounds(rig)),
+        tuple(round(float(value), 7) for row in relative for value in row) if relative is not None else (),
+        camera_signature,
+    )
+
+
+def _shared_mask_buffer(canvas, rig, effect_id, contract, resolution):
+    """Return ``(new_buffer, current_buffer)`` for one borrowing layer."""
+    canvas_id = str(stable_id(canvas, "MASK") or ensure_mask_identity(canvas))
+    rig_id = str(stable_id(rig, "LAYER") or getattr(rig, "name", "") or "")
+    buffer_key = f"{canvas_id}|{rig_id}|{effect_id}"
+    try:
+        current = getattr(rig, contract["image"], None)
+        if current is not None and str(current.get(KEY_SHARED_MASK_BUFFER, "") or "") != buffer_key:
+            current = None
+    except FBP_DATA_ERRORS:
+        current = None
+    token = canvas_id.split(":")[-1][:12]
+    base_name = f"FBP GP Mask • {token} • Shared • {getattr(rig, 'name', 'Layer')}"
+    now = time.monotonic()
+    image = None
+    for candidate_name, retired_at_value in tuple(_GP_MASK_IMAGE_RETIRED_AT.items()):
+        candidate = bpy.data.images.get(str(candidate_name))
+        if candidate is None:
+            _GP_MASK_IMAGE_RETIRED_AT.pop(str(candidate_name), None)
+            continue
+        try:
+            if _same_datablock(candidate, current):
+                continue
+            if str(candidate.get(KEY_SHARED_MASK_BUFFER, "") or "") != buffer_key:
+                continue
+            if int(getattr(candidate, "users", 0) or 0) > 0:
+                continue
+            if now - float(retired_at_value or 0.0) < _GP_MASK_IMAGE_REUSE_DELAY:
+                continue
+            if tuple(int(v) for v in candidate.size[:2]) != (resolution, resolution):
+                continue
+            image = candidate
+            break
+        except FBP_DATA_ERRORS:
+            continue
+    if image is None:
+        image = bpy.data.images.new(
+            base_name, width=resolution, height=resolution, alpha=True, float_buffer=False,
+        )
+    try:
+        image[KEY_IS_MASK_IMAGE] = True
+        image[KEY_OWNER_ID] = rig_id
+        image[KEY_SCHEMA] = FBP_GP_SCHEMA_VERSION
+        image["fbp_mask_canvas_id"] = canvas_id
+        image["fbp_generated_buffer"] = True
+        image[KEY_SHARED_MASK_BUFFER] = buffer_key
+        if str(image.colorspace_settings.name or "") != "Non-Color":
+            image.colorspace_settings.name = "Non-Color"
+    except FBP_DATA_ERRORS:
+        pass
+    return image, current
+
+
+def _shared_mask_pixels(canvas, polygons, polylines, bounds, resolution, frame_number):
+    """Rasterize like ``_mask_pixels`` without touching the canvas' own cache."""
+    try:
+        from . import gp_mask_core as _gp_mask_core
+        from . import gp_mask_raster as _gp_mask_raster
+        geometry = _gp_mask_core.FBPMaskGeometry(
+            strokes=(),
+            fill_groups=tuple(polygons or ()),
+            polylines=tuple(polylines or ()),
+            bounds=tuple(bounds or (-1.0, 1.0, -1.0, 1.0)),
+            frame=_coerce_frame_number(frame_number, 1),
+        )
+        base_alpha = _gp_mask_raster.generate_base_alpha(geometry, canvas, resolution)
+        return _gp_mask_raster.generate_pixels(
+            geometry,
+            canvas,
+            resolution,
+            reveal_callback=lambda alpha, frame: _apply_reveal_numpy(canvas, alpha, _numpy_module(), frame),
+            frame_number=frame_number,
+            base_alpha=base_alpha,
+        )
+    except Exception as exc:
+        fbp_warn("Could not rasterize a shared Grease Pencil mask", exc)
+        return None
+
+
+def _shared_mask_image_for_binding(canvas, rig, effect_id, contract, scene=None, *, force=False):
+    """Return the raster of *canvas* projected onto *rig*'s plane.
+
+    The raster is rebuilt only when the canvas raster, the frame or the
+    position of the plane relative to the canvas changed.
+    """
+    primary = getattr(canvas, "fbp_gp_mask_image", None)
+    if primary is None:
+        return None
+    try:
+        resolution = max(8, int(primary.size[0]))
+    except FBP_DATA_ERRORS:
+        return None
+    target_scene = _scene_for_canvas(canvas, scene)
+    key = _shared_raster_key(canvas, rig, effect_id)
+    signature = _shared_raster_signature(canvas, rig, resolution, target_scene)
+    current = getattr(rig, contract["image"], None)
+    try:
+        current_is_own = current is not None and bool(current.get(KEY_SHARED_MASK_BUFFER, ""))
+    except FBP_DATA_ERRORS:
+        current_is_own = False
+    if not force and current_is_own and _GP_SHARED_RASTER_SIGNATURES.get(key) == signature:
+        return current
+    frame_number = _scene_current_frame_number(target_scene, 1)
+    bounds = _plane_bounds(rig)
+    pointer = _canvas_pointer(canvas)
+    # Extraction records debug and emptiness state for the canvas' own
+    # raster; a projection onto another plane must not overwrite it.
+    saved_debug = _GP_MASK_DEBUG_STATE.get(pointer)
+    saved_state = _GP_MASK_GEOMETRY_STATE.get(pointer)
+    try:
+        _key, exposure_state = _canvas_exposure_state(canvas, frame_number)
+        polygons, polylines = _canvas_geometry(
+            canvas, rig, bounds,
+            frame_number=frame_number, scene=target_scene, exposure_state=exposure_state,
+        )
+    finally:
+        if saved_debug is None:
+            _GP_MASK_DEBUG_STATE.pop(pointer, None)
+        else:
+            _GP_MASK_DEBUG_STATE[pointer] = saved_debug
+        if saved_state is None:
+            _GP_MASK_GEOMETRY_STATE.pop(pointer, None)
+        else:
+            _GP_MASK_GEOMETRY_STATE[pointer] = saved_state
+    pixels = _shared_mask_pixels(canvas, polygons, polylines, bounds, resolution, frame_number)
+    if pixels is None:
+        return current
+    image, previous = _shared_mask_buffer(canvas, rig, effect_id, contract, resolution)
+    try:
+        image.pixels.foreach_set(pixels)
+        image.update()
+        image["fbp_gp_mask_bounds"] = [float(v) for v in bounds]
+        image["fbp_gp_mask_frame"] = frame_number
+        image["fbp_orphan_candidate"] = False
+        fbp_mark_image_in_use(image)
+        _GP_MASK_IMAGE_RETIRED_AT.pop(str(image.name), None)
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not update a shared Grease Pencil mask image", exc)
+        return current
+    if previous is not None and not _same_datablock(previous, image):
+        try:
+            previous["fbp_orphan_candidate"] = True
+            _GP_MASK_IMAGE_RETIRED_AT[str(previous.name)] = time.monotonic()
+        except FBP_DATA_ERRORS:
+            pass
+    _GP_SHARED_RASTER_SIGNATURES[key] = signature
+    return image
+
+
+def _sync_shared_mask_rasters(canvas, scene=None):
+    """Bring the rasters of borrowing layers up to date; return how many changed."""
+    changed = 0
+    try:
+        bindings = gp_mask_bindings(canvas)
+    except FBP_DATA_ERRORS:
+        return 0
+    if not bindings or getattr(canvas, "fbp_gp_mask_image", None) is None:
+        return 0
+    try:
+        from .geometry_nodes import fbp_update_shader_effect
+    except (ImportError, AttributeError):
+        return 0
+    for rig, effect_id, contract in bindings:
+        if not gp_mask_binding_is_shared(canvas, rig):
+            continue
+        try:
+            previous = getattr(rig, contract["image"], None)
+            image = _shared_mask_image_for_binding(canvas, rig, effect_id, contract, scene)
+            if image is None or _same_datablock(previous, image):
+                continue
+            fbp_set_rna_property_silent(rig, contract["image"], image)
+            fbp_update_shader_effect(rig, effect_id, property_names=None)
+            changed += 1
+        except FBP_DATA_ERRORS:
+            continue
+    return changed
 
 
 def _active_canvas(context):
@@ -3737,7 +3986,8 @@ def _initialize_canvas_defaults(canvas, rig=None, *, kind="DRAWING"):
         canvas[KEY_REFERENCE_OPACITY] = float(getattr(rig, "fbp_opacity", 1.0) or 1.0) if rig is not None else 1.0
         if kind == "MASK":
             canvas.fbp_gp_mask_source = "AUTO"
-            canvas.fbp_gp_mask_invert = False
+            # New masks start inverted: what is drawn is hidden.
+            canvas.fbp_gp_mask_invert = DEFAULT_GP_MASK_INVERT
             canvas.fbp_gp_mask_opacity = 1.0
             canvas.fbp_gp_mask_quality = DEFAULT_GP_MASK_QUALITY
             canvas.fbp_gp_mask_preview_quality = DEFAULT_GP_MASK_PREVIEW_QUALITY
@@ -4795,6 +5045,9 @@ def refresh_gp_mask(canvas, *, force=False, scene=None, allow_edit_mode=False):
         except FBP_DATA_ERRORS:
             pass
         _remember_canvas_frame_state(canvas, target_scene, frame_number, exposure_key)
+        # The canvas raster is unchanged, but a layer borrowing this mask may
+        # have moved relative to it.
+        _sync_shared_mask_rasters(canvas, target_scene)
         return image, False
     image, previous_image = _mask_image(canvas, resolution)
     pixels = _mask_pixels(
@@ -6696,6 +6949,46 @@ class FBP_OT_BakeGreasePencilMask(Operator):
         return {"FINISHED"}
 
 
+def bind_gp_mask_to_layer(canvas, rig, *, image=None, scene=None, effect_id=None):
+    """Use *canvas* as a layer mask of *rig*; return the mask slot or None.
+
+    A layer already using this canvas keeps its slot. Any other layer gets a
+    free mask slot (or *effect_id* when given), so a mask drawn for one layer
+    can be shared by many.
+    """
+    if not is_gp_mask_canvas(canvas) or rig is None:
+        return None
+    try:
+        from .geometry_nodes import fbp_add_effect, fbp_effect_is_active, fbp_set_effect_mask_target
+        for assigned_effect_id, assigned, _slot in gp_mask_assignments(rig):
+            if _same_datablock(assigned, canvas) and effect_id in (None, assigned_effect_id):
+                return assigned_effect_id
+        if image is None:
+            image, _changed = refresh_gp_mask(canvas, force=False, scene=scene)
+        if image is None:
+            return None
+        if effect_id is None:
+            effect_id = gp_mask_effect_for_target(rig, "LAYER")
+        if effect_id is None or effect_id not in GP_MASK_EFFECT_IDS:
+            return None
+        if not fbp_effect_is_active(rig, effect_id) and not fbp_add_effect(rig, effect_id, select_object_mask_helper=False):
+            return None
+        slot = gp_mask_slot_contract(effect_id)
+        setattr(rig, slot["canvas"], canvas)
+        setattr(rig, slot["source_type"], "GREASE_PENCIL")
+        setattr(rig, slot["path"], "")
+        if gp_mask_binding_is_shared(canvas, rig):
+            setattr(rig, slot["image"], _shared_mask_image_for_binding(canvas, rig, effect_id, slot, scene, force=True) or image)
+        else:
+            setattr(rig, slot["image"], image)
+        fbp_set_effect_mask_target(rig, effect_id, "LAYER")
+        _apply_canvas_mask_to_binding(canvas, rig, effect_id, slot)
+        _refresh_canvas_dependencies(canvas, scene=scene)
+        return effect_id
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        return None
+
+
 class FBP_OT_UseGreasePencilAsMask(Operator):
     bl_idname = "fbp.use_grease_pencil_as_mask"
     bl_label = "Use Grease Pencil as Mask"
@@ -6754,7 +7047,7 @@ class FBP_OT_UseGreasePencilAsMask(Operator):
 class FBP_OT_AddGreasePencilMask(Operator):
     bl_idname = "fbp.add_grease_pencil_mask"
     bl_label = "Grease Pencil Mask"
-    bl_description = "Create or reuse a Grease Pencil layer, show it at 50% viewport opacity and assign it as a mask"
+    bl_description = "Create one Grease Pencil mask for the selected layers: it is drawn once and masks each layer where the strokes are in the scene. It starts with Invert on"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -6765,15 +7058,19 @@ class FBP_OT_AddGreasePencilMask(Operator):
         targets = list(get_selected_fbp_roots(context))
         if not targets:
             return {"CANCELLED"}
-        applied = 0
-        first_canvas = None
-        for rig in targets:
-            canvas, _created = _create_mask_canvas(rig, context)
-            if canvas is None:
-                continue
+        # One mask for every selected layer: it is drawn once, on the active
+        # layer, and each other layer gets the same strokes projected onto
+        # its own plane.
+        active = fbp_resolve_rig_from_any_object(getattr(context, "object", None), context)
+        owner = active if any(_same_datablock(active, rig) for rig in targets) else targets[0]
+        canvas, created = _create_mask_canvas(owner, context)
+        if canvas is None:
+            self.report({"ERROR"}, "Could not create a Grease Pencil mask")
+            return {"CANCELLED"}
+        if created:
             fbp_set_rna_property_silent(canvas, "fbp_gp_canvas_visible", True)
             fbp_set_rna_property_silent(canvas, "fbp_gp_canvas_opacity", 0.5)
-            fbp_set_rna_property_silent(canvas, "fbp_gp_mask_invert", False)
+            fbp_set_rna_property_silent(canvas, "fbp_gp_mask_invert", DEFAULT_GP_MASK_INVERT)
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_opacity", 1.0)
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_quality", DEFAULT_GP_MASK_QUALITY)
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_preview_quality", DEFAULT_GP_MASK_PREVIEW_QUALITY)
@@ -6782,29 +7079,16 @@ class FBP_OT_AddGreasePencilMask(Operator):
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_use_expand", False)
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_expand", DEFAULT_GP_MASK_EXPAND)
             fbp_set_rna_property_silent(canvas, "fbp_gp_mask_stroke_width", DEFAULT_GP_MASK_STROKE_WIDTH)
-            _apply_canvas_opacity(canvas)
-            _ensure_gp_current_keyframe(canvas, context)
-            image, _changed = refresh_gp_mask(canvas, force=True, scene=getattr(context, "scene", None))
-            if image is None:
-                continue
-            try:
-                from .geometry_nodes import fbp_add_effect, fbp_effect_is_active, fbp_set_effect_mask_target
-                effect_id = gp_mask_effect_for_target(rig, "LAYER")
-                if effect_id is None:
-                    continue
-                if not fbp_effect_is_active(rig, effect_id) and not fbp_add_effect(rig, effect_id, select_object_mask_helper=False):
-                    continue
-                slot = gp_mask_slot_contract(effect_id)
-                setattr(rig, slot["canvas"], canvas)
-                setattr(rig, slot["image"], image)
-                setattr(rig, slot["source_type"], "GREASE_PENCIL")
-                setattr(rig, slot["path"], "")
-                fbp_set_effect_mask_target(rig, effect_id, "LAYER")
-                _apply_canvas_mask_to_binding(canvas, rig, effect_id, slot)
-            except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-                continue
-            first_canvas = first_canvas or canvas
-            applied += 1
+        _apply_canvas_opacity(canvas)
+        _ensure_gp_current_keyframe(canvas, context)
+        image, _changed = refresh_gp_mask(canvas, force=True, scene=getattr(context, "scene", None))
+        applied = 0
+        if image is not None:
+            ordered = [owner] + [rig for rig in targets if not _same_datablock(rig, owner)]
+            for rig in ordered:
+                if bind_gp_mask_to_layer(canvas, rig, image=image) is not None:
+                    applied += 1
+        first_canvas = canvas if applied else None
         _refresh_layer_tree(context)
         if not applied:
             self.report({"ERROR"}, "Could not create a Grease Pencil mask")
@@ -8103,6 +8387,262 @@ def _draw_gp_mask_action_buttons(row, context, canvas, rig=None, *, include_deta
     return selected
 
 
+# ---------------------------------------------------------------------------
+# Masks of other layers, offered by Imported Layer Mask
+# ---------------------------------------------------------------------------
+
+def shared_mask_library_entries(scene, rig=None):
+    """List the masks of this scene that a layer can use.
+
+    Each entry is a dict with ``kind`` (``GREASE_PENCIL`` or ``FILE``),
+    ``name`` (the canvas, or the layer holding the file), ``label``, ``owner``
+    (the layer the mask was made on), ``image`` and, for Grease Pencil masks,
+    ``canvas`` and ``users``.
+    """
+    entries = []
+    if scene is None:
+        return entries
+    try:
+        canvases = tuple(iter_scene_gp_canvases(scene, kind="MASK"))
+    except FBP_DATA_ERRORS:
+        canvases = ()
+    for canvas in canvases:
+        if not is_gp_mask_canvas(canvas):
+            continue
+        owner = gp_canvas_owner(canvas)
+        try:
+            users = gp_mask_users(canvas)
+        except FBP_DATA_ERRORS:
+            users = ()
+        owner_name = str(getattr(owner, "name", "") or "")
+        entries.append({
+            "kind": "GREASE_PENCIL",
+            "name": str(canvas.name),
+            "label": owner_name or str(canvas.name),
+            "owner": owner,
+            "canvas": canvas,
+            "image": getattr(canvas, "fbp_gp_mask_image", None),
+            "users": users,
+        })
+    seen_paths = set()
+    try:
+        rigs = tuple(iter_scene_fbp_rigs(scene, fallback=True))
+    except FBP_DATA_ERRORS:
+        rigs = ()
+    for source in rigs:
+        try:
+            if str(getattr(source, "fbp_imported_mask_source_type", "FILE") or "FILE") != "FILE":
+                continue
+            path = str(getattr(source, "fbp_imported_mask_path", "") or "")
+        except FBP_DATA_ERRORS:
+            continue
+        if not path:
+            continue
+        key = bpy.path.abspath(path)
+        if key in seen_paths:
+            continue
+        seen_paths.add(key)
+        name = bpy.path.basename(path) or path
+        entries.append({
+            "kind": "FILE",
+            "name": str(source.name),
+            "label": f"{source.name} • {name}",
+            "owner": source,
+            "path": path,
+            "image": None,
+            "users": (),
+        })
+    return entries
+
+
+def gp_mask_preview_icon(image):
+    """Icon id of a small preview of a mask image, or 0."""
+    if image is None:
+        return 0
+    try:
+        preview = image.preview_ensure() if hasattr(image, "preview_ensure") else image.preview
+        return int(getattr(preview, "icon_id", 0) or 0)
+    except FBP_DATA_ERRORS:
+        return 0
+
+
+def _refresh_mask_preview(image):
+    try:
+        preview = getattr(image, "preview", None)
+        if preview is not None:
+            preview.reload()
+    except FBP_DATA_ERRORS:
+        pass
+
+
+class FBP_OT_UseMaskFromLibrary(Operator):
+    bl_idname = "fbp.use_mask_from_library"
+    bl_label = "Use Mask"
+    bl_description = (
+        "Use this mask on the layer. A Grease Pencil mask stays shared: "
+        "editing it changes every layer that uses it"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    rig_name: StringProperty(name="Layer", default="", options={"SKIP_SAVE"})
+    effect_id: StringProperty(name="Mask Slot", default="IMPORTED_MASK", options={"SKIP_SAVE"})
+    source_kind: StringProperty(name="Kind", default="GREASE_PENCIL", options={"SKIP_SAVE"})
+    source_name: StringProperty(name="Mask", default="", options={"SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, _context, properties):
+        source = bpy.data.objects.get(str(getattr(properties, "source_name", "") or ""))
+        if str(getattr(properties, "source_kind", "") or "") == "GREASE_PENCIL" and is_gp_mask_canvas(source):
+            owner = gp_canvas_owner(source)
+            users = len(gp_mask_users(source))
+            text = f"Grease Pencil Mask drawn on {getattr(owner, 'name', source.name)}"
+            if users > 1:
+                text += f", used by {users} layers"
+            return text + ". Click to use it on this layer and see its settings: it stays shared, so editing it changes every layer that uses it"
+        path = str(getattr(source, "fbp_imported_mask_path", "") or "") if source is not None else ""
+        if path:
+            return f"Imported mask of {source.name}: {bpy.path.basename(path)}. Click to use it on this layer"
+        return cls.bl_description
+
+    def execute(self, context):
+        rig = bpy.data.objects.get(self.rig_name) if self.rig_name else None
+        if rig is None:
+            roots = get_selected_fbp_roots(context)
+            rig = roots[0] if roots else None
+        if rig is None or not bool(getattr(rig, "is_fbp_control", False)):
+            self.report({"WARNING"}, "Select a Frame By Plane layer")
+            return {"CANCELLED"}
+        effect_id = str(self.effect_id or "IMPORTED_MASK").upper()
+        if effect_id not in GP_MASK_EFFECT_IDS:
+            return {"CANCELLED"}
+        slot = gp_mask_slot_contract(effect_id)
+        scene = getattr(context, "scene", None)
+        kind = str(self.source_kind or "").upper()
+        if kind == "GREASE_PENCIL":
+            canvas = bpy.data.objects.get(self.source_name)
+            if not is_gp_mask_canvas(canvas):
+                self.report({"ERROR"}, "This Grease Pencil mask no longer exists")
+                return {"CANCELLED"}
+            previous = getattr(rig, slot["canvas"], None)
+            if bind_gp_mask_to_layer(canvas, rig, scene=scene, effect_id=effect_id) is None:
+                self.report({"ERROR"}, "Could not use this mask on the layer")
+                return {"CANCELLED"}
+            if previous is not None and not _same_datablock(previous, canvas):
+                _invalidate_gp_binding_cache()
+                _delete_orphan_gp_mask(context, previous)
+            _refresh_mask_preview(getattr(rig, slot["image"], None))
+            self.report({"INFO"}, f"{rig.name} uses {canvas.name}")
+            return {"FINISHED"}
+        source = bpy.data.objects.get(self.source_name)
+        path = str(getattr(source, "fbp_imported_mask_path", "") or "") if source is not None else ""
+        if not path:
+            self.report({"ERROR"}, "This mask has no image file")
+            return {"CANCELLED"}
+        try:
+            from .geometry_nodes import fbp_add_effect, fbp_effect_is_active, fbp_update_shader_effect
+            if not fbp_effect_is_active(rig, effect_id) and not fbp_add_effect(rig, effect_id, select_object_mask_helper=False):
+                return {"CANCELLED"}
+            previous = getattr(rig, slot["canvas"], None)
+            setattr(rig, slot["canvas"], None)
+            setattr(rig, slot["image"], None)
+            setattr(rig, slot["source_type"], "FILE")
+            setattr(rig, slot["path"], path)
+            factor_prop = slot["invert"].replace("_invert", "_factor")
+            for prop, source_prop in ((factor_prop, "fbp_imported_mask_factor"), (slot["invert"], "fbp_imported_mask_invert")):
+                if hasattr(rig, prop):
+                    setattr(rig, prop, getattr(source, source_prop))
+            _invalidate_gp_binding_cache()
+            if previous is not None:
+                _delete_orphan_gp_mask(context, previous)
+            fbp_update_shader_effect(rig, effect_id, property_names=None)
+        except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
+            self.report({"ERROR"}, f"Could not use this mask: {exc}")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{rig.name} uses the mask of {source.name}")
+        return {"FINISHED"}
+
+
+def draw_mask_library_ui(layout, context, rig, effect_id):
+    """Masks of the other layers, for an Imported Layer Mask slot."""
+    scene = getattr(context, "scene", None)
+    entries = shared_mask_library_entries(scene, rig)
+    slot = gp_mask_slot_contract(effect_id)
+    current_canvas = getattr(rig, slot["canvas"], None)
+    current_path = str(getattr(rig, slot["path"], "") or "")
+    source_type = str(getattr(rig, slot["source_type"], "FILE") or "FILE").upper()
+    box = layout.box()
+    header = box.row(align=True)
+    header.label(text="Masks in this File", icon="MOD_MASK")
+    count = header.row(align=True)
+    count.alignment = "RIGHT"
+    count.label(text=str(len(entries)))
+    if not entries:
+        box.label(text="No other layer has a mask yet", icon="INFO")
+        return
+    column = box.column(align=True)
+    for entry in entries:
+        row = column.row(align=True)
+        if entry["kind"] == "GREASE_PENCIL":
+            current = source_type == "GREASE_PENCIL" and _same_datablock(current_canvas, entry["canvas"])
+            icon_kwargs = ui_icon_kwargs("menu.gp_layer", fallback="menu.gp_layer")
+        else:
+            current = source_type == "FILE" and bool(current_path) and bpy.path.abspath(current_path) == bpy.path.abspath(entry["path"])
+            icon_kwargs = {"icon": "FILE_IMAGE"}
+        op = row.operator(
+            "fbp.use_mask_from_library", text=entry["label"], depress=current, **icon_kwargs,
+        )
+        op.rig_name = rig.name
+        op.effect_id = effect_id
+        op.source_kind = entry["kind"]
+        op.source_name = entry["name"]
+        users = len(entry.get("users", ()) or ())
+        if users > 1:
+            count = row.row(align=True)
+            count.enabled = False
+            count.label(text=str(users), icon="LINKED")
+    image = getattr(rig, slot["image"], None)
+    icon_id = gp_mask_preview_icon(image)
+    if icon_id:
+        preview = box.row()
+        preview.alignment = "CENTER"
+        preview.template_icon(icon_value=icon_id, scale=4.0)
+
+
+# ---------------------------------------------------------------------------
+# Timeline: keys of the masks of the selected layers
+# ---------------------------------------------------------------------------
+
+def gp_mask_timeline_frames(scene, rigs, *, skip_selected=False):
+    """Keyframes of the Grease Pencil masks used by *rigs*.
+
+    With *skip_selected*, masks that are selected are left out: Blender lists
+    their keys itself.
+    """
+    del scene
+    frames = set()
+    seen = set()
+    for rig in tuple(rigs or ()):
+        try:
+            assignments = gp_mask_assignments(rig)
+        except FBP_DATA_ERRORS:
+            continue
+        for _effect_id, canvas, _slot in assignments:
+            pointer = _canvas_pointer(canvas)
+            if not pointer or pointer in seen or not is_gp_mask_canvas(canvas):
+                continue
+            seen.add(pointer)
+            try:
+                if skip_selected and canvas.select_get():
+                    continue
+                for layer in canvas.data.layers:
+                    if layer.hide:
+                        continue
+                    frames.update(int(frame.frame_number) for frame in layer.frames)
+            except FBP_DATA_ERRORS:
+                continue
+    return tuple(sorted(frames))
+
+
 def draw_gp_mask_settings_ui(layout, context, canvas=None, *, embedded=False, header_actions=True):
     """Draw the simplified GP Mask controls from either mask or owner plane."""
     canvas = canvas or _active_canvas(context)
@@ -8139,7 +8679,6 @@ def draw_gp_mask_settings_ui(layout, context, canvas=None, *, embedded=False, he
     # the closed Grease Pencil Settings section.
     editing = gp_mask_is_being_edited(context, canvas)
     edit_row = root.row(align=True)
-    edit_row.scale_y = 1.2
     edit = edit_row.operator(
         "fbp.edit_grease_pencil_mask",
         text="Done" if editing else "Edit Grease Pencil Mask",
@@ -8254,7 +8793,7 @@ class FBP_PT_GreasePencilCanvas(Panel):
         configure_layout(top)
         section_header(top, "Active Drawing", icon="GREASEPENCIL")
         row = top.row(align=False)
-        row.prop(canvas, "fbp_color_tag", text="", icon_only=False)
+        row.prop(canvas, "fbp_color_tag", text="", icon_only=True)
         row.prop(canvas, "fbp_layer_name", text="", **ui_icon_kwargs("menu.gp_layer", fallback="menu.gp_layer"))
         row.operator("fbp.delete_grease_pencil_canvas", text="", icon="TRASH")
 
@@ -8888,6 +9427,7 @@ def _reindex_gp_canvases_for_history(scene=None):
     """
     _invalidate_gp_binding_cache()
     _invalidate_gp_owner_cache()
+    _GP_SHARED_RASTER_SIGNATURES.clear()
     _GP_CANVAS_REGISTRY.clear()
     _GP_PENDING_DEPSGRAPH_EVENTS.clear()
     _GP_DATA_CANVAS_INDEX.clear()
@@ -8986,6 +9526,12 @@ def fbp_gp_load_post(_dummy):
     # Mask raster buffers belong to the previous file; release them (up to
     # 48 MB) instead of keeping them until the add-on is disabled.
     _gp_mask_raster_module().clear_runtime_caches()
+    # Generated rasters are not saved with the file: every layer borrowing a
+    # mask needs its projection again.
+    _GP_SHARED_RASTER_SIGNATURES.clear()
+    # Pointer indexes of the previous file are stale; they rebuild lazily.
+    _invalidate_gp_binding_cache()
+    _invalidate_gp_owner_cache()
     # Background snapshots are rendered immediately after load. Avoid queuing a
     # broad authoring/bootstrap task that could wake during the native render;
     # the render guard and frame handlers resolve GP canvases scene-locally.
@@ -9604,6 +10150,7 @@ classes = (
     FBP_OT_RefreshGreasePencilMask,
     FBP_OT_BakeGreasePencilMask,
     FBP_OT_UseGreasePencilAsMask,
+    FBP_OT_UseMaskFromLibrary,
     FBP_OT_AddGreasePencilMask,
     FBP_OT_AssignGreasePencilMaskToEffect,
     FBP_OT_DetachGreasePencilMaskFromEffect,
@@ -9732,6 +10279,9 @@ __all__ = (
     "gp_mask_bindings", "gp_mask_assignments",
     "refresh_gp_mask",
     "mark_gp_mask_dirty",
+    "bind_gp_mask_to_layer", "gp_mask_binding_is_shared",
+    "shared_mask_library_entries", "draw_mask_library_ui",
+    "gp_mask_timeline_frames",
     "audit_gp_canvases",
     "gp_internal_layer_icon", "gp_internal_layer_native_mask_active",
 )

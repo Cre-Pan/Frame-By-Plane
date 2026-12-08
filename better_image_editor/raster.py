@@ -145,6 +145,37 @@ def stroke_coverage(paths, closed, line_width, box):
     return coverage
 
 
+# -- running sums ----------------------------------------------------------------
+
+
+def cumsum64(values, axis):
+    """``np.cumsum(values, axis=axis, dtype=np.float64)``, the same sums.
+
+    Along the first axis NumPy's cumsum walks the array one column at a time,
+    many times slower than along the last one: adding whole rows gives the
+    same values (the same additions, in the same order) much faster. The box
+    blurs of the filters and the layer styles spend most of their time here.
+    """
+    values = np.asarray(values)
+    if axis != 0 or values.ndim < 2 or values.shape[0] < 2:
+        return np.cumsum(values, axis=axis, dtype=np.float64)
+    total = np.empty(values.shape, dtype=np.float64)
+    total[0] = values[0]
+    for row in range(1, values.shape[0]):
+        np.add(total[row - 1], values[row], out=total[row])
+    return total
+
+
+def window_sums(total, radius, axis):
+    """Sums of ``2 * radius + 1`` values along ``axis`` from the running sums
+    ``total`` of values padded with ``radius + 1`` before and ``radius`` after."""
+    upper = [slice(None)] * total.ndim
+    lower = [slice(None)] * total.ndim
+    upper[axis] = slice(2 * radius + 1, total.shape[axis])
+    lower[axis] = slice(0, total.shape[axis] - 2 * radius - 1)
+    return total[tuple(upper)] - total[tuple(lower)]
+
+
 # -- color -----------------------------------------------------------------------
 
 
@@ -163,6 +194,18 @@ def srgb_to_linear_array(values):
 def linear_to_srgb_array(values):
     values = np.maximum(values, 0.0)
     return np.where(values <= 0.0031308, values * 12.92, 1.055 * np.power(values, 1.0 / 2.4) - 0.055)
+
+
+def unpremultiply(pixels):
+    """Straight colors of premultiplied RGBA ``pixels``, in place: the color
+    divided by alpha, black where alpha is about 0 (the same values as
+    ``np.where(alpha > 1e-6, rgb / alpha, 0)``, without its temporary arrays)."""
+    alpha = pixels[..., 3:4]
+    seen = alpha > 1.0e-6
+    rgb = pixels[..., :3]
+    np.divide(rgb, alpha, out=rgb, where=seen)
+    np.copyto(rgb, 0.0, where=~seen)
+    return pixels
 
 
 # -- compositing -----------------------------------------------------------------

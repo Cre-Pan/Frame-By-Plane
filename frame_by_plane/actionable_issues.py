@@ -88,6 +88,11 @@ _ACTION_SPECS = {
         "Rebuild invalid local effect-mask routing without removing the effects.",
         "NODE_INSERT_ON",
     ),
+    "REPAIR_NATIVE_SEQUENCE": (
+        "Rebuild Playback",
+        "Rebuild this layer's image playback from its rows; files and timing are kept.",
+        "FILE_REFRESH",
+    ),
     "REPAIR_NATIVE_CACHE": (
         "Repair Media Cache",
         "Reconcile Frame By Plane native media-cache ownership and stale entries.",
@@ -189,6 +194,8 @@ def _fix_action_for_issue(issue):
         return "REPAIR_EFFECT_ASSET"
     if code == "MASK_TARGET":
         return "REPAIR_LOCAL_MASK"
+    if code == "NATIVE_SEQUENCE":
+        return "REPAIR_NATIVE_SEQUENCE"
     if code == "NATIVE_CACHE":
         return "REPAIR_NATIVE_CACHE"
     if code == "GP_MASK":
@@ -392,6 +399,25 @@ def execute_project_doctor_action(scene, issue, action_id=""):
             changed = _repaired_count(
                 fbp_local_effect_mask_contract_report(rig, repair=True)
             )
+        elif action_id == "REPAIR_NATIVE_SEQUENCE":
+            from .core import fbp_refresh_sequence_backend_from_rig
+            from .native_backend import (
+                _native_material_from_rig,
+                fbp_native_adopt_saved_extension_mode,
+                fbp_native_rig_contract_issues,
+            )
+
+            if rig is None:
+                raise ValueError("The affected layer no longer exists")
+            fbp_native_adopt_saved_extension_mode(
+                rig, _native_material_from_rig(rig)
+            )
+            if not fbp_refresh_sequence_backend_from_rig(rig):
+                raise RuntimeError("The layer playback could not be rebuilt")
+            remaining = fbp_native_rig_contract_issues(rig)
+            if remaining:
+                raise RuntimeError("; ".join(remaining[:2]))
+            changed = 1
         elif action_id == "REPAIR_NATIVE_CACHE":
             from .native_backend import fbp_native_media_cache_report
 

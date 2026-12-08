@@ -10,9 +10,7 @@ from bpy.types import PropertyGroup, AddonPreferences
 from .i18n import FBP_LANGUAGE_ITEMS, update_interface_language_cb
 from .constants import (
     COLLECTION_COLOR_ENUM_ITEMS, FBP_LAYER_BLEND_MODE_ITEMS,
-    FBP_BLENDER_VERSION_SERIES_STRING, FBP_LTS_TARGET_VERSION,
-    FBP_RELEASE_CHANNEL_LABEL, FBP_SUPPORTED_PLATFORM_LABEL,
-    FBP_VERSION_STRING, fbp_icon,
+    FBP_LTS_TARGET_VERSION, fbp_icon,
 )
 from .matrix_presets import ASCII_ATLAS_COLUMNS, ASCII_TEXT_GLYPH_LIMIT, ascii_enum_items
 from .ui_icons import custom_icon_generation, layer_custom_icon_value, ui_icon, ui_icon_kwargs
@@ -973,15 +971,15 @@ class FBP_AddonPreferences(AddonPreferences):
         update=update_node_view_annotations_cb,
     )
     show_control_panel_properties: BoolProperty(
-        name="Properties",
-        description="Show Frame By Plane control panels in Blender Properties and the standard Tool context",
+        name="Properties > Tool",
+        description="Show the Frame By Plane panels in the Tool tab of the Properties editor. When the Frame By Plane tab is off, they also appear in the Tool tab of the 3D View sidebar",
         default=True,
         update=update_interface_preferences_cb,
     )
     show_control_panel_n_panel: BoolProperty(
-        name="N-Panel / Side Panel",
-        description="Show Frame By Plane control panels in the dedicated Frame By Plane tab of the 3D View N-Panel",
-        default=False,
+        name="Frame By Plane Tab",
+        description="Show the Frame By Plane panels in their own Frame By Plane tab of the 3D View sidebar (N)",
+        default=True,
         update=update_interface_preferences_cb,
     )
     shortcut_duplicate_layer: BoolProperty(
@@ -1435,7 +1433,7 @@ class FBP_AddonPreferences(AddonPreferences):
         name="UI List Icon Preset",
         description="Choose how many controls and status icons appear in Frame By Plane UI Lists",
         items=UILIST_ICON_PRESET_ITEMS,
-        default='FULL',
+        default='ESSENTIAL',
         update=update_interface_preferences_cb,
     )
     uilist_label_alignment: EnumProperty(
@@ -2016,7 +2014,7 @@ class FBP_AddonPreferences(AddonPreferences):
 
         # Fixed presentation: Comfortable responsive rows and Extra Airy spacing.
         def _preference_row_gap():
-            return 0.46
+            return 0.2
 
         def _preference_section_gap():
             return 0.66
@@ -2031,31 +2029,17 @@ class FBP_AddonPreferences(AddonPreferences):
             major=False,
             boxed=False,
         ):
-            # Top-level categories stay directly on the Preferences canvas.
-            # Only their individual subsections receive a compact box, avoiding
-            # one large nested container around an entire category.
-            section_gap(parent, 0.78 if major else _preference_section_gap())
-            container = parent.box() if boxed else parent
-            configure_layout(container)
-
-            expanded = bool(getattr(self, prop_name, True))
-            header = container.row(align=False)
-            header.scale_y = 1.18 if major else 1.08
-            header.prop(
-                self,
-                prop_name,
-                text='',
-                icon='DOWNARROW_HLT' if expanded else 'RIGHTARROW',
-                emboss=False,
-            )
+            # Native Blender sub-panels: same look, drag-to-open and Ctrl+click
+            # behavior as the rest of Preferences. The open state still lives
+            # in the existing pref_ui_show_* booleans, so it is remembered.
+            del major, boxed
+            header, body = parent.panel_prop(self, prop_name)
             if int(icon_value or 0) > 0:
                 header.label(text=title, icon_value=int(icon_value))
             else:
                 header.label(text=title, icon=icon)
-            if not expanded:
+            if body is None:
                 return None
-
-            body = container.column(align=False)
             configure_layout(body)
             return body
 
@@ -2071,7 +2055,7 @@ class FBP_AddonPreferences(AddonPreferences):
                 boxed=True,
             )
 
-        def _row(parent, scale=1.08, gap=True):
+        def _row(parent, scale=1.0, gap=True):
             if gap:
                 parent.separator(factor=_preference_row_gap())
             return adaptive_row(
@@ -2092,17 +2076,6 @@ class FBP_AddonPreferences(AddonPreferences):
                 boxed=False,
             )
 
-        header_row = layout.row(align=False)
-        header_row.scale_y = 1.18
-        header_row.label(
-            text=f"Frame By Plane {FBP_VERSION_STRING} · {FBP_RELEASE_CHANNEL_LABEL}",
-            icon=fbp_icon('CHECKMARK'),
-        )
-        hint_row(
-            layout,
-            f"Target {FBP_BLENDER_VERSION_SERIES_STRING} · {FBP_SUPPORTED_PLATFORM_LABEL} · LTS {FBP_LTS_TARGET_VERSION}",
-            icon='INFO',
-        )
         hint_row(layout, 'Defaults affect new scenes; update the current file from the controls below.', icon='INFO')
 
         def _diagnostic_row(parent, operator_id, label, icon, report_name):
@@ -2298,20 +2271,19 @@ class FBP_AddonPreferences(AddonPreferences):
                 # Two explicit icon+text toggle buttons are clearer than a four-state
                 # enum and allow both locations to be independently enabled/disabled.
                 placement = body.row(align=False)
-                placement.scale_y = 1.18
-                placement.prop(
-                    self,
-                    'show_control_panel_properties',
-                    text='Properties',
-                    toggle=True,
-                    icon=fbp_icon('PROPERTIES'),
-                )
                 placement.prop(
                     self,
                     'show_control_panel_n_panel',
-                    text='N-Panel / Side Panel',
+                    text='Frame By Plane Tab',
                     toggle=True,
                     icon=fbp_icon('MENU_PANEL'),
+                )
+                placement.prop(
+                    self,
+                    'show_control_panel_properties',
+                    text='Properties > Tool',
+                    toggle=True,
+                    icon=fbp_icon('PROPERTIES'),
                 )
 
                 controls = body.column(align=False)
@@ -2437,7 +2409,6 @@ class FBP_AddonPreferences(AddonPreferences):
         # File actions remain visible before the optional Advanced tools.
         section_gap(layout, _preference_section_gap())
         footer = layout.row(align=False)
-        footer.scale_y = 1.12
         footer.operator('fbp.apply_preferences_to_scene', text='Update Current File', icon=fbp_icon('CHECKMARK'))
         footer.operator('fbp.save_file', text='Save .blend', icon=fbp_icon('FILE_TICK'))
 

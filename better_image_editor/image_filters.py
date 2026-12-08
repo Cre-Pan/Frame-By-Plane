@@ -1,6 +1,8 @@
 """Filters and color adjustments for the Image Editor, and Transform Layer.
 
-Filters: Blur, Sharpen, Add Noise, Pixelate and Make Seamless. Adjustments:
+Filters: Blur, Sharpen, Add Noise, Pixelate, Make Seamless, and Normal Map
+(a normal map from the image used as a height map, in the Normal Map panel of
+``normal_maps``). Adjustments:
 Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves (Blender's
 curve editor) and Invert. They change the
 image the editor paints (with layers: the active layer, or its mask), only
@@ -11,8 +13,9 @@ colors, blurring premultiplied colors so transparent edges do not darken.
 Transform Layer selects the layer's pixels and picks Select Box, whose gizmo
 moves, scales and rotates them.
 
-Ideas from Image Editor Plus (filters, Make Seamless, layer transform) and
-Image Editor Master (color adjustments), written again for this add-on.
+Ideas from Image Editor Plus (filters, Make Seamless, Normal Map, layer
+transform) and Image Editor Master (color adjustments), written again for
+this add-on.
 """
 
 from __future__ import annotations
@@ -73,13 +76,21 @@ def _selection_mask(context, image):
 
 
 def _to_display(image, pixels):
-    """Straight colors in the display encoding."""
+    """Straight colors in the display encoding.
+
+    While a dialog previews, its pixels before the filter are the same at
+    every change of a setting: they are converted once (read only)."""
+    cached = _PREVIEW.get("display")
+    if cached is not None and pixels is _PREVIEW.get("raw") and _PREVIEW.get("image") == image.name:
+        return cached
     result = np.array(pixels, dtype=np.float32, copy=True)
-    alpha = result[..., 3:4]
     if editing.premultiplied(image):
-        result[..., :3] = np.where(alpha > 1.0e-6, result[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
+        raster.unpremultiply(result)
     if editing.encoding(image) == "LINEAR":
         result[..., :3] = raster.linear_to_srgb_array(result[..., :3])
+    if pixels is _PREVIEW.get("raw") and _PREVIEW.get("image") == image.name:
+        result.setflags(write=False)
+        _PREVIEW["display"] = result
     return result
 
 
@@ -241,10 +252,8 @@ def _box_blur_axis(values, radius, axis):
     pad = [(0, 0)] * values.ndim
     pad[axis] = (radius + 1, radius)
     padded = np.pad(values, pad, mode="edge")
-    total = np.cumsum(padded, axis=axis, dtype=np.float64)
-    upper = np.take(total, np.arange(2 * radius + 1, total.shape[axis]), axis=axis)
-    lower = np.take(total, np.arange(0, total.shape[axis] - 2 * radius - 1), axis=axis)
-    return ((upper - lower) / (2 * radius + 1)).astype(np.float32)
+    total = raster.cumsum64(padded, axis)
+    return (raster.window_sums(total, radius, axis) / (2 * radius + 1)).astype(np.float32)
 
 
 def gaussian_blur(values, radius):
@@ -264,10 +273,7 @@ def gaussian_blur(values, radius):
 def blur_straight(pixels, radius):
     premultiplied = np.array(pixels, dtype=np.float32, copy=True)
     premultiplied[..., :3] *= premultiplied[..., 3:4]
-    blurred = gaussian_blur(premultiplied, radius)
-    alpha = blurred[..., 3:4]
-    blurred[..., :3] = np.where(alpha > 1.0e-6, blurred[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
-    return blurred
+    return raster.unpremultiply(gaussian_blur(premultiplied, radius))
 
 
 class BIE_OT_ImageFilterBlur(_PixelOperator, Operator):
@@ -358,13 +364,175 @@ class BIE_OT_ImageFilterSeamless(_PixelOperator, Operator):
         return pixels * (1.0 - weight) + moved * weight
 
 
+# -- normal map -----------------------------------------------------------------------
+
+
+NORMAL_SOURCES = (
+    ("LUMINANCE", "Luminance", "Height from the brightness of the colors"),
+    ("AVERAGE", "Average", "Height from the average of red, green and blue"),
+    ("RED", "Red", "Height from the red channel"),
+    ("GREEN", "Green", "Height from the green channel"),
+    ("BLUE", "Blue", "Height from the blue channel"),
+    ("ALPHA", "Alpha", "Height from the alpha channel"),
+)
+LUMINANCE_WEIGHTS = (0.2126, 0.7152, 0.0722)
+IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "tga", "tif", "tiff", "exr", "webp", "bmp"})
+
+
+def height_from_pixels(pixels, source):
+    """A height map (height, width) from straight display colors."""
+    if source == "AVERAGE":
+        return pixels[..., :3].mean(axis=-1).astype(np.float32)
+    if source in {"RED", "GREEN", "BLUE", "ALPHA"}:
+        return np.array(pixels[..., ("RED", "GREEN", "BLUE", "ALPHA").index(source)], dtype=np.float32)
+    weights = np.asarray(LUMINANCE_WEIGHTS, dtype=np.float32)
+    return (pixels[..., :3] @ weights).astype(np.float32)
+
+
+def normal_map(height, strength=2.0, sobel=True, wrap=False, directx=False):
+    """Tangent space normals encoded as colors (rows bottom up, like Blender).
+
+    Red points right, green up (OpenGL; DirectX flips green) and blue out of
+    the surface: flat areas are (0.5, 0.5, 1.0). White is high, black low.
+    ``wrap`` reads across the edges, for textures that tile.
+    """
+    padded = np.pad(np.asarray(height, dtype=np.float32), 1, mode="wrap" if wrap else "edge")
+    rows, columns = height.shape
+
+    def at(dy, dx):
+        return padded[1 + dy:1 + dy + rows, 1 + dx:1 + dx + columns]
+    if sobel:
+        # Sobel: central differences smoothed across, less noisy on photos.
+        dx = ((at(-1, 1) + 2.0 * at(0, 1) + at(1, 1)) - (at(-1, -1) + 2.0 * at(0, -1) + at(1, -1))) / 8.0
+        dy = ((at(1, -1) + 2.0 * at(1, 0) + at(1, 1)) - (at(-1, -1) + 2.0 * at(-1, 0) + at(-1, 1))) / 8.0
+    else:
+        dx = (at(0, 1) - at(0, -1)) / 2.0
+        dy = (at(1, 0) - at(-1, 0)) / 2.0
+    # Strength 1 is a slope of 45 degrees for a step from black to white
+    # across 4 pixels; most textures want 1-10.
+    scale = np.float32(strength * 4.0)
+    nx, ny = -dx * scale, -dy * scale
+    nz = np.ones_like(nx)
+    length = np.sqrt(nx * nx + ny * ny + 1.0)
+    if directx:
+        ny = -ny
+    return (np.stack((nx, ny, nz), axis=-1) / length[..., None] * 0.5 + 0.5).astype(np.float32)
+
+
+class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
+    """Generate a normal map from the image used as a height map (white high, black low)"""
+
+    bl_idname = "bie.image_filter_normal_map"
+    bl_label = "Normal Map"
+
+    source: EnumProperty(name="Height From", items=NORMAL_SOURCES, default="LUMINANCE")
+    strength: FloatProperty(
+        name="Strength", description="How steep the bumps are", default=2.0, min=0.0, soft_max=20.0, max=200.0,
+    )
+    detail: FloatProperty(
+        name="Smooth", description="Blur the height first, in pixels: less noise, softer bumps",
+        default=0.0, min=0.0, soft_max=16.0, max=128.0,
+    )
+    invert: BoolProperty(name="Invert Height", description="Black is high and white is low", default=False)
+    method: EnumProperty(
+        name="Method",
+        items=(
+            ("SOBEL", "Sobel", "Smoothed slopes from 3x3 pixels: cleaner on photos and painted textures"),
+            ("SIMPLE", "Simple", "Slopes from the next pixels only: sharpest, for pixel art"),
+        ),
+        default="SOBEL",
+    )
+    convention: EnumProperty(
+        name="Format",
+        items=(
+            ("OPENGL", "OpenGL", "Green points up (Blender, Godot, Unity)"),
+            ("DIRECTX", "DirectX", "Green points down (Unreal, Substance in DirectX mode)"),
+        ),
+        default="OPENGL",
+    )
+    tileable: BoolProperty(
+        name="Tileable", description="Read across the edges, so a seamless texture gives a seamless normal map",
+        default=False,
+    )
+    new_image: BoolProperty(
+        name="New Image", description="Write the normal map into a new Non-Color image and keep this one",
+        default=True,
+    )
+    live: BoolProperty(
+        name="Live", description="The new normal map follows this image when you paint it (Normal Map panel)",
+        default=True,
+    )
+
+    def draw(self, _context):
+        layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
+        layout.prop(self, "source")
+        layout.prop(self, "strength")
+        layout.prop(self, "detail")
+        layout.prop(self, "invert")
+        layout.prop(self, "method")
+        layout.prop(self, "convention", expand=True)
+        layout.prop(self, "tileable")
+        layout.prop(self, "new_image")
+        row = layout.row()
+        row.enabled = self.new_image
+        row.prop(self, "live")
+
+    def normals(self, image, raw):
+        """The normal map of ``raw`` as values to store, (height, width, 3)."""
+        display = _to_display(image, raw)
+        height = height_from_pixels(display, self.source)
+        if self.invert:
+            height = 1.0 - height
+        if self.detail > 0.0:
+            height = gaussian_blur(height[..., None], self.detail)[..., 0]
+        return normal_map(
+            height, self.strength, sobel=self.method == "SOBEL", wrap=self.tileable,
+            directx=self.convention == "DIRECTX",
+        )
+
+    def result(self, image, raw):
+        # Normals are data: they go into the pixels as they are, without the
+        # color conversion of the other filters.
+        result = np.array(raw, dtype=np.float32, copy=True)
+        normals = self.normals(image, raw)
+        if editing.premultiplied(image):
+            normals = normals * result[..., 3:4]
+        mask = None if self.new_image else _selection_mask(None, image)
+        if mask is not None:
+            weight = mask[..., None]
+            normals = result[..., :3] * (1.0 - weight) + normals * weight
+        result[..., :3] = normals
+        return result
+
+    def execute(self, context):
+        if not self.new_image:
+            return _PixelOperator.execute(self, context)
+        image = target_image(context)
+        if _PREVIEW.get("image") == getattr(image, "name", None):
+            end_preview(True)
+        else:
+            end_preview(False)
+        from . import normal_maps
+
+        output = normal_maps.create_map(
+            image, "NORMAL", self.live, height_from=self.source, strength=self.strength, smooth=self.detail,
+            invert=self.invert, method=self.method, convention=self.convention, tileable=self.tileable,
+        )
+        context.space_data.image = output
+        self.report({"INFO"}, f"Normal map: {output.name}")
+        return {"FINISHED"}
+
+
 # -- adjustments ----------------------------------------------------------------------
 
 
 def rgb_to_hsv(rgb):
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
-    value = np.max(rgb, axis=-1)
-    low = np.min(rgb, axis=-1)
+    # The same values as max/min over the last axis, many times faster.
+    value = np.maximum(np.maximum(r, g), b)
+    low = np.minimum(np.minimum(r, g), b)
     delta = value - low
     saturation = np.where(value > 1.0e-6, delta / np.where(value > 1.0e-6, value, 1.0), 0.0)
     safe = np.where(delta > 1.0e-6, delta, 1.0)
@@ -654,17 +822,17 @@ def draw_image_menu(self, _context):
     layout.separator()
     layout.menu(BIE_MT_image_filters.bl_idname)
     layout.menu(BIE_MT_image_adjustments.bl_idname)
+    layout.operator_context = "INVOKE_DEFAULT"
+    layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
 
 
 def draw_panel_buttons(layout):
-    """Filters, Adjustments and Transform, for the Layers panel."""
+    """Filters and Adjustments menus, for the Layers tab. Curves is in
+    Adjustments; Transform is a layer operation, in the layer list's menu and
+    in Image."""
     row = layout.row(align=True)
     row.menu(BIE_MT_image_filters.bl_idname, icon="MODIFIER")
     row.menu(BIE_MT_image_adjustments.bl_idname, icon="COLOR")
-    row = layout.row(align=True)
-    row.operator_context = "INVOKE_DEFAULT"
-    row.operator(BIE_OT_ImageAdjustCurves.bl_idname, icon="FCURVE")
-    layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
 
 
 classes = (
@@ -673,6 +841,7 @@ classes = (
     BIE_OT_ImageFilterNoise,
     BIE_OT_ImageFilterPixelate,
     BIE_OT_ImageFilterSeamless,
+    BIE_OT_ImageFilterNormalMap,
     BIE_OT_ImageAdjustBrightnessContrast,
     BIE_OT_ImageAdjustHSV,
     BIE_OT_ImageAdjustLevels,

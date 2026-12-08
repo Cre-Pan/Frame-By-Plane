@@ -127,7 +127,7 @@ Requires **Blender 5.2.x LTS or 5.3.x** on Windows (x64, ARM64), macOS (Apple Si
 | Apple Silicon Mac | `frame_by_plane-10.0.0-macos_arm64.zip` |
 | Intel Mac | `frame_by_plane-10.0.0-macos_x64.zip` |
 | 64-bit Linux | `frame_by_plane-10.0.0-linux_x64.zip` |
-| Any (Better add-ons) | `better_timeline-1.0.2.zip` · `better_grease_pencil-1.0.0.zip` · `better_image_editor-1.0.0.zip` |
+| Any (Better add-ons) | `better_timeline-1.1.0.zip` · `better_grease_pencil-1.1.0.zip` · `better_image_editor-1.1.0.zip` |
 
 > [!IMPORTANT]
 > Don't install GitHub's **Source code (zip)**: use the release assets above. Checksums are in `SHA256SUMS.txt`.

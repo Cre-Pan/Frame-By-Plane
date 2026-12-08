@@ -2440,7 +2440,6 @@ def _draw_lattice_settings(box, rig, effect_id, definition, labels, context, ins
 
     # Type picker and the cage visibility on one line.
     top = box.row(align=True)
-    top.scale_y = 1.2
     top.prop(rig, "fbp_lattice_rig_type", text="")
     top.prop(
         rig, "fbp_lattice_show_cage", text="", toggle=True,
@@ -2542,7 +2541,6 @@ def _draw_lattice_settings(box, rig, effect_id, definition, labels, context, ins
     def _draw_grid(target):
         row = target.row(align=True)
         row.enabled = lattice_ready
-        row.scale_y = 1.2
         if cage_editing:
             done = row.operator("fbp.finish_lattice_editing", text="Back to Plane", icon="CHECKMARK")
         else:
@@ -2585,7 +2583,6 @@ def _draw_lattice_settings(box, rig, effect_id, definition, labels, context, ins
     def _draw_bones(target):
         row = target.row(align=True)
         row.enabled = lattice_ready
-        row.scale_y = 1.2
         drawing = _geometry_nodes_module().FBP_OT_AddLatticeBones.fbp_is_running(rig_name)
         add = row.operator(
             "fbp.add_lattice_bones", text="Done Drawing" if drawing else "Add Bones",
@@ -2611,7 +2608,6 @@ def _draw_lattice_settings(box, rig, effect_id, definition, labels, context, ins
     def _draw_pins(target):
         row = target.row(align=True)
         row.enabled = lattice_ready
-        row.scale_y = 1.2
         row.prop(rig, "fbp_lattice_pin_kind", text="")
         placing = _geometry_nodes_module().FBP_OT_AddLatticePins.fbp_is_running(rig_name)
         add = row.operator(
@@ -2659,7 +2655,6 @@ def _draw_lattice_settings(box, rig, effect_id, definition, labels, context, ins
         if lattice_mode != "CAMERA_FLATTEN":
             row = target.row(align=False)
             row.enabled = camera_valid
-            row.scale_y = 1.2
             setup = row.operator("fbp.setup_lattice_camera_flatten", text="Set Up Camera Flatten", icon="CAMERA_DATA")
             setup.rig_name = rig_name
             if not camera_valid:
@@ -2999,11 +2994,13 @@ def _draw_gp_mask_settings(box, rig, effect_id, definition, labels, context, ins
             gp_mask_slot_contract,
             is_gp_mask_canvas,
             draw_gp_mask_settings_ui,
+            draw_mask_library_ui,
         )
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         gp_mask_slot_contract = None
         is_gp_mask_canvas = lambda _canvas: False
         draw_gp_mask_settings_ui = None
+        draw_mask_library_ui = None
     contract = gp_mask_slot_contract(effect_id) if gp_mask_slot_contract else {}
     source_prop = contract.get("source_type", "fbp_imported_mask_source_type")
     canvas_prop = contract.get("canvas", "fbp_gp_mask_canvas")
@@ -3036,6 +3033,13 @@ def _draw_gp_mask_settings(box, rig, effect_id, definition, labels, context, ins
         row = box.row(align=True)
         row.prop(rig, factor_prop, text="Factor", slider=True)
         row.prop(rig, invert_prop, text="Invert", toggle=True, icon=ui_icon("action.invert"))
+    # Imported Layer Mask also offers the masks made on the other layers:
+    # clicking one uses it here and shows its settings above.
+    if effect_id == FBP_EFFECT_IMPORTED_MASK and draw_mask_library_ui is not None:
+        try:
+            draw_mask_library_ui(box, context, rig, effect_id)
+        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+            pass
 
 
 def _draw_layer_blend_settings(box, rig, effect_id, definition, labels, context, instance_id):

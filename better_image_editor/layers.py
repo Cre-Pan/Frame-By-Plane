@@ -436,18 +436,27 @@ def update_thumbnail(image):
         warn_once("image_layers.thumbnail", "Could not update a layer thumbnail", exc)
 
 
+# Callables ``hook(document)`` run before every merge (Layer Styles redraw
+# their layers from the layers they follow).
+BEFORE_COMPOSITE = []
+
+
 def update_document(document, thumbnails=True):
     """Write the composite of the visible layers into ``document``."""
     if not has_layers(document) or not supports_layers(document):
         return False
+    for hook in tuple(BEFORE_COMPOSITE):
+        try:
+            hook(document)
+        except (*DATA_ERRORS, MemoryError) as exc:
+            warn_once("image_layers.before_composite", "Could not update a layer style", exc)
     try:
         result = composite_pixels(document)
-        render.write_premultiplied(document, result)
+        # The thumbnail first: the composite is then written without a copy.
+        small = render.unpremultiply(np.array(_downscale(result), dtype=np.float32, copy=True)) if thumbnails else None
+        render.write_premultiplied(document, result, copy=False)
         document.update()
         if thumbnails:
-            small = np.array(_downscale(result), dtype=np.float32, copy=True)
-            alpha = small[..., 3:4]
-            small[..., :3] = np.where(alpha > 1.0e-6, small[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
             _set_preview(document, small)
             layer = active_layer(document)
             if layer is not None:
@@ -2115,6 +2124,8 @@ class BIE_MT_image_layer_specials(Menu):
         layout.operator(BIE_OT_ImageLayerFromImage.bl_idname, text="Image of the File as Layer")
         layout.operator(BIE_OT_ImageLayerTextType.bl_idname)
         layout.separator()
+        from .image_filters import BIE_OT_ImageTransformLayer
+        layout.operator(BIE_OT_ImageTransformLayer.bl_idname, icon="ORIENTATION_GLOBAL")
         layout.operator(BIE_OT_ImageLayerDuplicate.bl_idname)
         layout.operator(BIE_OT_ImageLayerMove.bl_idname, text="Move Up").direction = "UP"
         layout.operator(BIE_OT_ImageLayerMove.bl_idname, text="Move Down").direction = "DOWN"
@@ -2172,9 +2183,12 @@ class BIE_PT_image_layers(Panel):
             else:
                 row.operator(BIE_OT_ImageLayersShowComposite.bl_idname, text="", icon="IMAGE_RGB_ALPHA")
         if not has_layers(document):
-            sub = box.row()
-            sub.scale_y = 0.8
-            sub.label(text="No layers yet: + keeps this image as Background")
+            # Two short lines, so neither is cut in a narrow sidebar.
+            col = box.column(align=True)
+            col.label(text="No layers yet", icon="INFO")
+            hint = col.row()
+            hint.active = False
+            hint.label(text="+ keeps this image as Background", icon="BLANK1")
 
         layer = active_layer(document)
         if layer is not None:
