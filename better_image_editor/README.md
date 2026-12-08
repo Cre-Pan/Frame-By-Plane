@@ -29,6 +29,11 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   Image > Adjustments and the Layers tab, on the active layer and only inside the pixel
   selection when there is one; **Transform** selects the layer's pixels and shows the gizmo to
   move, scale and rotate them.
+* **Normal Map** (Image > Filters): turns the image, read as a height map (white high, black
+  low), into a tangent space normal map. Height from luminance or one channel, Strength,
+  Smooth, Invert Height, Sobel or Simple slopes, OpenGL or DirectX green, Tileable for seamless
+  textures. By default it writes a new packed Non-Color image (`<name>_normal`) and keeps the
+  source; with New Image off it changes the layer in place (inside the selection, one Ctrl+Z).
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
 * **Erase tool** right below Paint, with an eraser brush; Paint and Erase each keep their own

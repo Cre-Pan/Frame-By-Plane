@@ -6,6 +6,8 @@
 - Each is one Ctrl+Z; with a pixel selection only the selected pixels change.
 - With layers they change the active layer and the composite follows.
 - Transform selects the layer's pixels and picks Select Box (its gizmo).
+- Normal Map turns a height map into tangent space normals (OpenGL or
+  DirectX), in place (one Ctrl+Z) or into a new packed Non-Color image.
 
     xvfb-run -a -s "-screen 0 1600x1000x24" blender --factory-startup \\
         --gpu-backend opengl \\
@@ -28,6 +30,7 @@ import addon_utils  # noqa: E402
 addon_utils.enable(PACKAGE_NAME, default_set=True, handle_error=None)
 layers = importlib.import_module(PACKAGE_NAME + ".layers")
 selection = importlib.import_module(PACKAGE_NAME + ".selection")
+image_filters = importlib.import_module(PACKAGE_NAME + ".image_filters")
 
 SIZE = 64
 FAILS = []
@@ -150,6 +153,64 @@ def run():
           (float(leveled[0, 20, 1]), float(original[0, 20, 1])))
     undo()
     yield 0.1
+
+    # Normal Map: a ramp rising to the right tilts the normals to the left.
+    y, x = np.mgrid[0:SIZE, 0:SIZE]
+    ramp = np.ones((SIZE, SIZE, 4), dtype=np.float32)
+    ramp[..., :3] = (x / (SIZE - 1))[..., None]
+    set_pixels(image, ramp)
+    with override():
+        bpy.ops.ed.undo_push(message="ramp")
+    op("bie.image_filter_normal_map", strength=4.0, new_image=False)
+    normals = pixels(image)
+    inner = normals[4:-4, 4:-4]
+    check("Normal Map: a ramp to the right points red left", float(inner[..., 0].max()) < 0.45, float(inner[..., 0].max()))
+    check("green stays flat on a horizontal ramp", np.allclose(inner[..., 1], 0.5, atol=1.0 / 255.0), float(abs(inner[..., 1] - 0.5).max()))
+    check("blue points out of the surface", float(inner[..., 2].min()) > 0.5)
+    lengths = np.linalg.norm(inner[..., :3] * 2.0 - 1.0, axis=-1)
+    check("the normals have length 1", np.allclose(lengths, 1.0, atol=0.02), (float(lengths.min()), float(lengths.max())))
+    undo()
+    yield 0.2
+    check("Normal Map is one Ctrl+Z", np.allclose(pixels(image), ramp, atol=1.0 / 255.0))
+
+    flat = np.full((SIZE, SIZE, 4), 0.5, dtype=np.float32)
+    flat[..., 3] = 1.0
+    set_pixels(image, flat)
+    op("bie.image_filter_normal_map", new_image=False)
+    check("a flat image is (0.5, 0.5, 1)", np.allclose(pixels(image)[..., :3], (0.5, 0.5, 1.0), atol=1.0 / 255.0), pixels(image)[5, 5])
+
+    rise = np.ones((SIZE, SIZE, 4), dtype=np.float32)
+    rise[..., :3] = (y / (SIZE - 1))[..., None]  # rows bottom up: rising upward
+    set_pixels(image, rise)
+    op("bie.image_filter_normal_map", strength=4.0, convention="OPENGL", new_image=False)
+    opengl_green = float(pixels(image)[32, 32, 1])
+    set_pixels(image, rise)
+    op("bie.image_filter_normal_map", strength=4.0, convention="DIRECTX", new_image=False)
+    directx_green = float(pixels(image)[32, 32, 1])
+    check("OpenGL: a slope rising upward points green down", opengl_green < 0.45, opengl_green)
+    check("DirectX flips the green", abs((1.0 - directx_green) - opengl_green) < 2.0 / 255.0, (opengl_green, directx_green))
+
+    set_pixels(image, rise)
+    op("bie.image_filter_normal_map", strength=4.0, invert=True, convention="OPENGL", new_image=False)
+    check("Invert Height flips the slope", float(pixels(image)[32, 32, 1]) > 0.55, float(pixels(image)[32, 32, 1]))
+
+    wave = np.sin(np.arange(SIZE) / SIZE * 2.0 * np.pi)[None, :] * np.ones((SIZE, 1))
+    wrapped = image_filters.normal_map(wave.astype(np.float32), 3.0, wrap=True)
+    rolled = image_filters.normal_map(np.roll(wave, 7, axis=1).astype(np.float32), 3.0, wrap=True)
+    check("Tileable: the normals tile like the height", np.allclose(np.roll(wrapped, 7, axis=1), rolled, atol=1.0e-5))
+
+    set_pixels(image, ramp)
+    count = len(bpy.data.images)
+    op("bie.image_filter_normal_map", strength=4.0, new_image=True)
+    made = space.image
+    check("New Image makes one image", len(bpy.data.images) == count + 1 and made != image, (len(bpy.data.images), count))
+    check("named after the source", made.name.startswith(image.name + "_normal"), made.name)
+    check("Non-Color, packed, the editor shows it", made.colorspace_settings.is_data and made.packed_file is not None)
+    made_pixels = pixels(made)
+    check("with the normal map", float(made_pixels[4:-4, 4:-4, 0].max()) < 0.45 and np.allclose(made_pixels[..., 3], 1.0))
+    check("and the source keeps its pixels", np.allclose(pixels(image), ramp, atol=1.0 / 255.0))
+    space.image = image
+    set_pixels(image, original)
 
     red = np.zeros((SIZE, SIZE, 4), dtype=np.float32)
     red[..., 0] = 1.0
