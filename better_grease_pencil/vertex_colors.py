@@ -86,6 +86,9 @@ _RUNTIME = {
     "draw_frame_count": 0,
     "edit_undo_label": "Grease Pencil Color",
     "paint_colors": None,
+    "edit_stroke_edited": 0.0,
+    "edit_fill_edited": 0.0,
+    "edit_held": False,
 }
 
 
@@ -519,8 +522,8 @@ def _sync_vertex_state(context=None, *, force=False):
 
 def _sync_draw_state(context=None, *, force=False):
     context = context or getattr(bpy, "context", None)
-    _paint, _brush, owner, gp_settings = _draw_brush_context(context)
-    return _sync_paint_state(
+    _paint, brush, owner, gp_settings = _draw_brush_context(context)
+    changed = _sync_paint_state(
         context,
         "DRAW",
         owner,
@@ -528,6 +531,7 @@ def _sync_draw_state(context=None, *, force=False):
         _draw_mode(gp_settings),
         force=force,
     )
+    return bool(_pull_mix_factor(_state(context), brush, gp_settings, _draw_mode(gp_settings))) or changed
 
 
 def _draw_uses_vertex_color(context, gp_settings):
@@ -1222,7 +1226,14 @@ def _selection_all_cyclic(fill_targets):
     return found
 
 
-def _sync_edit_state(context=None, *, force=False):
+def _sync_edit_state(context=None, *, force=False, keep=None):
+    """Read the selection's colors into the state.
+
+    ``keep`` ("STROKE" or "FILL") leaves that side's color alone: it is the
+    one being changed right now, and writing the selection's previous color
+    back into it made Blender's color picker jump (to black / red when the
+    previous color had no hue).
+    """
     context = context or getattr(bpy, "context", None)
     obj = _active_gp_object(context)
     state = _state(context)
@@ -1276,7 +1287,7 @@ def _sync_edit_state(context=None, *, force=False):
     all_cyclic = _selection_all_cyclic(fill_targets)
     cyclic_changed = all_cyclic != _RUNTIME.get("edit_all_cyclic")
     _RUNTIME["edit_all_cyclic"] = all_cyclic
-    if not force and signature == _RUNTIME.get("edit_signature"):
+    if not force and signature == _RUNTIME.get("edit_signature") and not _RUNTIME.get("edit_held"):
         return cyclic_changed
     _RUNTIME["edit_signature"] = signature
     _RUNTIME["context_mode"] = _context_mode(context)
@@ -1290,14 +1301,47 @@ def _sync_edit_state(context=None, *, force=False):
     _set_state_scalar(state, "fill_available", bool(fill_values))
     _set_state_scalar(state, "stroke_mixed", stroke_unique > 1)
     _set_state_scalar(state, "fill_mixed", fill_unique > 1)
-    if stroke_values:
-        _set_state_value(state, "stroke_color", stroke_values[0][0])
-    if fill_values:
-        _set_state_value(state, "fill_color", fill_values[0][0])
+    held = False
+    for side, values, name in (("STROKE", stroke_values, "stroke_color"), ("FILL", fill_values, "fill_color")):
+        if not values:
+            continue
+        if keep == side:
+            continue
+        if not force and _keeps_color(side, None):
+            # Still being dragged: read it again once the picker lets go.
+            held = True
+            continue
+        _set_state_value(state, name, values[0][0])
+    _RUNTIME["edit_held"] = held
+    if held:
+        _RUNTIME["edit_dirty"] = True
+        _RUNTIME["edit_last_dirty"] = now
     # Header redraws cannot write ID data; a failed write leaves
     # swatch_dirty set and the sync timer retries without a new snapshot.
     _sync_swatch_items(state)
     return True
+
+
+# While a color is being dragged in a picker, its side is not refreshed from
+# the selection: the picker owns it until the edit settles.
+_EDIT_PICKER_HOLD = 0.5
+
+
+def _note_color_edit(target):
+    _RUNTIME[f"edit_{target.lower()}_edited"] = time.perf_counter()
+
+
+def _clear_color_edits():
+    _RUNTIME["edit_stroke_edited"] = 0.0
+    _RUNTIME["edit_fill_edited"] = 0.0
+    _RUNTIME["edit_held"] = False
+
+
+def _keeps_color(target, keep):
+    if keep == target:
+        return True
+    edited = float(_RUNTIME.get(f"edit_{target.lower()}_edited", 0.0) or 0.0)
+    return bool(edited) and time.perf_counter() - edited < _EDIT_PICKER_HOLD
 
 
 def _sync_swatch_collection(items, target, colors, *, allow_shrink=True):
@@ -1551,8 +1595,9 @@ def _apply_selected_color(context, target, color, *, record_undo=False):
         or _RUNTIME.get("edit_signature") is None
         or dirty_ready
     )
+    _note_color_edit(target)
     if needs_refresh:
-        _sync_edit_state(context, force=True)
+        _sync_edit_state(context, force=True, keep=target)
 
     if target == "STROKE":
         swatches = tuple(_RUNTIME.get("stroke_swatches", ()) or ())
@@ -1853,6 +1898,7 @@ def _swatch_color_changed(item, context):
         return
     clean = _promote_unset_alpha(tuple(item.source), item.color)
     _replace_selected_color(context, item.target, tuple(item.source), clean, record_undo=True)
+    _schedule_recent_color(clean)
     _STATE_GUARD += 1
     try:
         if not _colors_close(item.color, clean):
@@ -1891,9 +1937,60 @@ def _state_color_changed(state, context, target):
             color = visible
             _set_state_value(state, "stroke_color" if target == "STROKE" else "fill_color", color)
         _apply_selected_color(context, target, color, record_undo=True)
-    _kind, _paint, _brush, owner, gp_settings, target_mode = _semantic_brush_context(context)
+    kind, _paint, brush, owner, gp_settings, target_mode = _semantic_brush_context(context)
     if owner is not None and gp_settings is not None:
         _canonical_brush_colors(state, owner, target_mode)
+        if kind == "DRAW":
+            _push_mix_factor(state, brush, gp_settings, target_mode)
+    if mode in {"EDIT_GREASE_PENCIL", "PAINT_GREASE_PENCIL", "VERTEX_GREASE_PENCIL"}:
+        _schedule_recent_color(color)
+
+
+# -- Alpha in Draw Mode ------------------------------------------------------------
+# Blender paints a Draw stroke's vertex color with the brush's Mix Factor as
+# its alpha (and the fill too, with the Fill stroke type). The Alpha of the
+# color the brush paints with is that Mix Factor: changing one changes the
+# other. In Both, the Fill alpha is applied to new fills by
+# _sync_draw_both_fill like the Fill color.
+
+
+def _uses_mix_factor(brush, gp_settings):
+    if brush is None or gp_settings is None or not hasattr(gp_settings, "vertex_color_factor"):
+        return False
+    return str(getattr(brush, "gpencil_brush_type", "") or "") in {"DRAW", "FILL"}
+
+
+def _mix_factor_target(mode):
+    return "fill_color" if mode == "FILL" else "stroke_color"
+
+
+def _push_mix_factor(state, brush, gp_settings, mode):
+    """Picked alpha -> the brush's Mix Factor."""
+    if state is None or not _uses_mix_factor(brush, gp_settings):
+        return False
+    alpha = _rgba(getattr(state, _mix_factor_target(mode)))[3]
+    try:
+        if abs(float(gp_settings.vertex_color_factor) - alpha) <= 1.0e-5:
+            return False
+        gp_settings.vertex_color_factor = alpha
+        return True
+    except DATA_ERRORS:
+        return False
+
+
+def _pull_mix_factor(state, brush, gp_settings, mode):
+    """The brush's Mix Factor -> Alpha of the color it paints with."""
+    if state is None or not _uses_mix_factor(brush, gp_settings):
+        return False
+    name = _mix_factor_target(mode)
+    try:
+        factor = min(1.0, max(0.0, float(gp_settings.vertex_color_factor)))
+    except DATA_ERRORS:
+        return False
+    color = _rgba(getattr(state, name))
+    if abs(color[3] - factor) <= 1.0e-5:
+        return False
+    return _set_state_value(state, name, color[:3] + (factor,))
 
 
 def _depsgraph_touches_active_gp(depsgraph, obj):
@@ -1944,6 +2041,7 @@ def bgp_gp_vertex_brush_color_sync(_scene, depsgraph):
 @persistent
 def bgp_gp_vertex_color_undo_pre(_scene):
     _cancel_edit_color_undo()
+    _clear_color_edits()
     _reset_draw_both_tracking()
     _RUNTIME.update(
         edit_signature=None,
@@ -2367,6 +2465,218 @@ class BGP_PT_GPVertexColors(Panel):
         layout.operator("bgp.swap_gp_vertex_colors", text="Swap Stroke / Fill", icon="ARROW_LEFTRIGHT")
 
 
+# -- Recent colors -----------------------------------------------------------
+# The last colors picked in the Stroke / Fill popovers, newest first, shown as
+# a row of small swatches like a palette. They are kept in the add-on
+# preferences, so they survive file changes and restarts, and Undo never
+# touches them.
+RECENT_COLOR_LIMIT = 10
+_RECENT_SETTLE = 0.6
+_RECENT_PENDING = {"color": None}
+_RECENT_ICONS = {"collection": None, "keys": {}}
+
+
+def _recent_preferences(context=None):
+    try:
+        from ._shared.prefs import get_addon_preferences
+    except ImportError:
+        return None
+    preferences = get_addon_preferences(context)
+    return preferences if hasattr(preferences, "gp_recent_colors") else None
+
+
+def parse_recent_colors(text):
+    """``"r,g,b,a;r,g,b,a"`` to a tuple of RGBA tuples; skips bad entries."""
+    colors = []
+    for chunk in str(text or "").split(";"):
+        parts = chunk.split(",")
+        if len(parts) != 4:
+            continue
+        try:
+            colors.append(_rgba(tuple(float(part) for part in parts)))
+        except ValueError:
+            continue
+    return tuple(colors[:RECENT_COLOR_LIMIT])
+
+
+def format_recent_colors(colors):
+    return ";".join(",".join(f"{component:.5f}" for component in _rgba(color)) for color in colors)
+
+
+def push_recent_color(colors, color, limit=RECENT_COLOR_LIMIT):
+    """Put ``color`` first; an equal color already in the list moves up."""
+    clean = _rgba(color)
+    kept = [item for item in colors if not _colors_close(item, clean, 1.0e-4)]
+    return (clean,) + tuple(kept[: max(0, int(limit) - 1)])
+
+
+def recent_colors(context=None):
+    preferences = _recent_preferences(context)
+    return parse_recent_colors(preferences.gp_recent_colors) if preferences is not None else ()
+
+
+def remember_recent_color(color, context=None):
+    """Store ``color`` as the newest recent color now; True when the list changed."""
+    preferences = _recent_preferences(context)
+    if preferences is None:
+        return False
+    current = parse_recent_colors(preferences.gp_recent_colors)
+    updated = push_recent_color(current, color)
+    if updated == current:
+        return False
+    try:
+        preferences.gp_recent_colors = format_recent_colors(updated)
+    except DATA_ERRORS:
+        return False
+    return True
+
+
+def _commit_recent_color():
+    color = _RECENT_PENDING.get("color")
+    _RECENT_PENDING["color"] = None
+    if color is not None and remember_recent_color(color):
+        _tag_view3d_redraw()
+    return None
+
+
+def _schedule_recent_color(color):
+    """Remember a picked color once the picker stops moving.
+
+    A drag in the color wheel changes the color dozens of times; only the
+    color it settles on goes into the list.
+    """
+    _RECENT_PENDING["color"] = _rgba(color)
+    try:
+        if bpy.app.timers.is_registered(_commit_recent_color):
+            bpy.app.timers.unregister(_commit_recent_color)
+        bpy.app.timers.register(_commit_recent_color, first_interval=_RECENT_SETTLE)
+    except DATA_ERRORS:
+        _commit_recent_color()
+
+
+def _cancel_recent_color():
+    _RECENT_PENDING["color"] = None
+    try:
+        if bpy.app.timers.is_registered(_commit_recent_color):
+            bpy.app.timers.unregister(_commit_recent_color)
+    except DATA_ERRORS:
+        pass
+
+
+def _linear_to_display(value):
+    value = min(1.0, max(0.0, float(value)))
+    if value <= 0.0031308:
+        return value * 12.92
+    return 1.055 * (value ** (1.0 / 2.4)) - 0.055
+
+
+def recent_swatch_pixels(color, size=16):
+    """RGBA pixels of a swatch icon: the color (sRGB for display) over a
+    grey checker where it is transparent, like Blender's color buttons."""
+    clean = _rgba(color)
+    rgb = tuple(_linear_to_display(component) for component in clean[:3])
+    alpha = clean[3]
+    pixels = []
+    half = max(1, size // 4)
+    for y in range(size):
+        for x in range(size):
+            checker = 0.6 if ((x // half) + (y // half)) % 2 else 0.4
+            pixels.extend(
+                (rgb[0] * alpha + checker * (1.0 - alpha),
+                 rgb[1] * alpha + checker * (1.0 - alpha),
+                 rgb[2] * alpha + checker * (1.0 - alpha),
+                 1.0)
+            )
+    return pixels
+
+
+def _recent_icon(color):
+    """Icon id of a swatch for ``color`` (0 when previews are unavailable)."""
+    collection = _RECENT_ICONS.get("collection")
+    if collection is None:
+        try:
+            import bpy.utils.previews
+
+            collection = bpy.utils.previews.new()
+        except DATA_ERRORS + (ImportError,):
+            return 0
+        _RECENT_ICONS["collection"] = collection
+        _RECENT_ICONS["keys"] = {}
+    key = "bgp_recent_" + "_".join(f"{component:.4f}" for component in _rgba(color))
+    preview = collection.get(key)
+    if preview is None:
+        try:
+            preview = collection.new(key)
+            preview.icon_size = (16, 16)
+            preview.icon_pixels_float = recent_swatch_pixels(color)
+            preview.image_size = (16, 16)
+            preview.image_pixels_float = recent_swatch_pixels(color)
+        except DATA_ERRORS:
+            return 0
+    try:
+        return int(preview.icon_id)
+    except DATA_ERRORS:
+        return 0
+
+
+def _release_recent_icons():
+    collection = _RECENT_ICONS.get("collection")
+    _RECENT_ICONS["collection"] = None
+    _RECENT_ICONS["keys"] = {}
+    if collection is not None:
+        try:
+            import bpy.utils.previews
+
+            bpy.utils.previews.remove(collection)
+        except DATA_ERRORS + (ImportError, KeyError):
+            pass
+
+
+class BGP_OT_UseRecentGPColor(Operator):
+    bl_idname = "bgp.use_recent_gp_color"
+    bl_label = "Use Recent Color"
+    bl_description = "Use this recently picked color"
+    bl_options = {"INTERNAL"}
+
+    target: EnumProperty(
+        items=(("STROKE", "Stroke", ""), ("FILL", "Fill", "")),
+        default="STROKE",
+        options={"SKIP_SAVE"},
+    )
+    index: IntProperty(default=0, min=0, options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, context):
+        return _state(context) is not None
+
+    def execute(self, context):
+        colors = recent_colors(context)
+        state = _state(context)
+        if state is None or self.index >= len(colors):
+            return {"CANCELLED"}
+        name = "stroke_color" if self.target == "STROKE" else "fill_color"
+        # Through the property, as if picked: the selection (Edit Mode) or
+        # the brush (Draw) gets it, with Undo where the picker has it.
+        setattr(state, name, colors[self.index])
+        _tag_view3d_redraw()
+        return {"FINISHED"}
+
+
+def _draw_recent_colors(layout, context, target):
+    colors = recent_colors(context)
+    if not colors:
+        return False
+    row = layout.row(align=True)
+    row.scale_x = 0.9
+    for index, color in enumerate(colors):
+        icon_value = _recent_icon(color)
+        kwargs = {"icon_value": icon_value} if icon_value else {"icon": "COLOR"}
+        operator = row.operator(BGP_OT_UseRecentGPColor.bl_idname, text="", emboss=False, **kwargs)
+        operator.target = target
+        operator.index = index
+    return True
+
+
 def _draw_color_popover(layout, context, property_name):
     state = _state(context)
     if state is None:
@@ -2377,6 +2687,10 @@ def _draw_color_popover(layout, context, property_name):
     row.prop(state, property_name, text="")
 
     mode = _context_mode(context)
+    if mode in {"EDIT_GREASE_PENCIL", "PAINT_GREASE_PENCIL"}:
+        # Alpha right here, not only in the picker of the color field.
+        layout.prop(state, property_name, index=3, text="Alpha", slider=True)
+    _draw_recent_colors(layout, context, "STROKE" if property_name == "stroke_color" else "FILL")
     paint = None
     try:
         if mode == "PAINT_GREASE_PENCIL":
@@ -2546,11 +2860,13 @@ def header_side_split(count, limit=None):
 
 
 def _draw_side_icon(layout, target, items, extra):
-    """Stroke/Fill icon next to the swap button; a list dropdown when mixed."""
-    icon = "GP_DRAW_STROKE" if target == "STROKE" else "GP_DRAW_FILL"
+    """List dropdown next to the swap button when a side has several colors.
+
+    One color gets nothing: the Stroke / Fill icons drawn there before only
+    decorated the strip.
+    """
     if len(items) <= 1:
-        layout.label(text="", icon=icon)
-        return
+        return False
     layout.popover(
         panel=(
             BGP_PT_GPStrokeSwatchesPopover.bl_idname
@@ -2558,14 +2874,16 @@ def _draw_side_icon(layout, target, items, extra):
             else BGP_PT_GPFillSwatchesPopover.bl_idname
         ),
         text=f"+{extra}" if extra else "",
-        icon=icon,
+        icon="DOWNARROW_HLT",
     )
+    return True
 
 
 def _draw_header_side(layout, state, target, items, *, enabled=True):
     """One side of the strip, mirrored around the swap button.
 
-    Stroke: ``[colors] [Stroke icon ▾ +N]``; Fill: ``[Fill icon ▾ +N] [colors]``.
+    Stroke: ``[colors] [▾ +N]``; Fill: ``[▾ +N] [colors]``; the list button
+    only when the side has several colors.
     """
     side = layout.row(align=True)
     side.enabled = bool(enabled)
@@ -2588,6 +2906,23 @@ def _draw_header_side(layout, state, target, items, *, enabled=True):
             swatch.prop(item, "color", text="")
     if target == "STROKE":
         _draw_side_icon(side, target, items, extra)
+
+
+def header_strip_units(context=None):
+    """Width of the Edit Mode color strip and stroke tools, in UI units.
+
+    Mirrors _draw_header_swatch_strip and _draw_edit_stroke_tools, for the
+    header icons that must know whether they still fit on the right.
+    """
+    units = 6.25
+    for target in ("STROKE", "FILL"):
+        count = int(_RUNTIME.get("stroke_unique" if target == "STROKE" else "fill_unique", 0) or 0)
+        if count > 1:
+            shown, extra = header_side_split(count)
+            units += shown * 1.1 + (2.2 if extra else 1.2) - 2.5
+    if native_cyclic_stroke():
+        units += 10.5
+    return units
 
 
 def _draw_header_swatch_strip(layout, context, state, *, enabled=True):
@@ -2941,6 +3276,7 @@ def _unregister_sample_color_keymaps():
 
 property_classes = (BGP_GPColorSwatch, BGP_GPVertexColorState)
 classes = (
+    BGP_OT_UseRecentGPColor,
     BGP_OT_SampleGPStrokeColor,
     BGP_OT_SwapGPVertexColors,
     BGP_OT_RefreshGPVertexColors,
@@ -3020,6 +3356,8 @@ def register():
 
 def unregister():
     global _STATE_GUARD
+    _cancel_recent_color()
+    _release_recent_icons()
     _unregister_brush_color_timer()
     _cancel_edit_color_undo()
     _unregister_tool_header()
@@ -3074,3 +3412,4 @@ def unregister():
         edit_undo_label="Grease Pencil Color",
         paint_colors=None,
     )
+    _clear_color_edits()

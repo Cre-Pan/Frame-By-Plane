@@ -7,7 +7,7 @@ imported once from Frame By Plane (see ``import_from_frame_by_plane``).
 from __future__ import annotations
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy.types import AddonPreferences
 
 from ._shared import ADDON_PACKAGE
@@ -21,6 +21,12 @@ class BGP_AddonPreferences(AddonPreferences):
         name="Settings Imported",
         description="Quick Shape settings were copied from Frame By Plane once",
         default=False,
+        options={'HIDDEN'},
+    )
+    gp_recent_colors: StringProperty(
+        name="Recent Vertex Colors",
+        description="Last vertex colors picked in Draw and Edit Mode, newest first",
+        default="",
         options={'HIDDEN'},
     )
     gp_quick_shape_enabled: BoolProperty(

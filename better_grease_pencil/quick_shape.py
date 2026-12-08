@@ -31,6 +31,7 @@ from mathutils import Vector
 from ._shared.errors import DATA_ERRORS, DATA_IO_ERRORS
 from ._shared.log import warn_once
 from ._shared.prefs import get_addon_preferences
+from . import header_icons
 from ._shared.keymaps import unregister_keymap_items
 from ._shared.registration import register_classes, unregister_classes
 
@@ -1438,36 +1439,42 @@ def _unregister_keymaps():
     unregister_keymap_items(_ADDON_KEYMAPS)
 
 
-# Header toggle: shown first in the Tool Header in Grease Pencil Draw mode,
-# it switches the Quick Shape preference on and off. Appended after the brush
-# settings it fell off the right end of the header on narrow Viewports, so it
-# is drawn before them.
+# Header toggle: on the right of the Tool Header in Grease Pencil Draw mode
+# (see header_icons: drawn first in the header when the Viewport is too
+# narrow, so it never disappears), it switches the Quick Shape preference on
+# and off.
 HEADER_ICON = "GEOMETRY_SET"
 
 
-def draw_quick_shape_header(self, context):
+def draw_quick_shape_toggle(layout, context):
     if str(getattr(context, "mode", "") or "") != "PAINT_GREASE_PENCIL":
-        return
+        return False
     preferences = get_addon_preferences(context)
     if preferences is None or not hasattr(preferences, "gp_quick_shape_enabled"):
-        return
-    self.layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)
+        return False
+    layout.prop(preferences, "gp_quick_shape_enabled", text="", icon=HEADER_ICON)
+    return True
 
 
 def _register_header():
     _unregister_header()
-    header = getattr(bpy.types, "VIEW3D_HT_tool_header", None)
-    if header is not None:
-        header.prepend(draw_quick_shape_header)
+    header_icons.add("quick_shape", draw_quick_shape_toggle, order=0)
 
 
 def _unregister_header():
-    # Also from the main header, where earlier versions drew it.
+    header_icons.remove("quick_shape")
+    # Earlier versions drew it with Header.prepend/append, in the tool header
+    # or the main header.
     for name in ("VIEW3D_HT_tool_header", "VIEW3D_HT_header"):
-        try:
-            getattr(bpy.types, name).remove(draw_quick_shape_header)
-        except (AttributeError, RuntimeError, ValueError):
-            pass
+        header = getattr(bpy.types, name, None)
+        if header is None:
+            continue
+        for func in tuple(getattr(header.draw, "_draw_funcs", ()) or ()):
+            if getattr(func, "__name__", "") == "draw_quick_shape_header":
+                try:
+                    header.remove(func)
+                except (AttributeError, RuntimeError, ValueError):
+                    pass
 
 
 def register():
