@@ -29,11 +29,22 @@ Painting tools for Blender's Image Editor (Paint mode), with the feel of Grease 
   Image > Adjustments and the Layers tab, on the active layer and only inside the pixel
   selection when there is one; **Transform** selects the layer's pixels and shows the gizmo to
   move, scale and rotate them.
-* **Normal Map** (Image > Filters): turns the image, read as a height map (white high, black
-  low), into a tangent space normal map. Height from luminance or one channel, Strength,
-  Smooth, Invert Height, Sobel or Simple slopes, OpenGL or DirectX green, Tileable for seamless
-  textures. By default it writes a new packed Non-Color image (`<name>_normal`) and keeps the
-  source; with New Image off it changes the layer in place (inside the selection, one Ctrl+Z).
+* **Normal Map panel** (Layers tab of the sidebar):
+  * **Generate Normal Map**: the image, read as a height map (white high, black low), becomes a
+    tangent space normal map. Height from luminance or one channel, Strength, Smooth, Invert
+    Height, Sobel or Simple slopes, OpenGL or DirectX green, Tileable for seamless textures. By
+    default it writes a new packed Non-Color image (`<name>_normal`) and keeps the source; with
+    New Image off it changes the layer in place (inside the selection, one Ctrl+Z).
+  * **Generated maps stay linked to their source**: showing a map, the panel edits its settings
+    and the map is drawn again at once. With **Live** on it follows the source whenever it
+    changes, also while a stroke goes on: paint a gray height and watch the normal map.
+  * **PBR Set**: Normal, Ambient Occlusion, Curvature and Roughness maps from one image, and a
+    material with the image times the AO as color, the roughness and the normal map wired to a
+    Principled BSDF (the curvature map is there to mix wear and dirt).
+  * **Tools**: Flip Green (OpenGL / DirectX), Normalize, Blend Normal Map (adds the bumps of
+    another normal map, Reoriented Normal Mapping).
+  * **Paint Direction**: sets the brush color to the normal of a direction and tilt, to paint
+    normals by hand; Flat paints (0.5, 0.5, 1).
 * **Paint bars**: switching an Image Editor to Paint shows its Tool Settings bar and toolbar
   once (brush, Size, Strength, pressure, Stroke). Hide them again and they stay hidden.
 * **Erase tool** right below Paint, with an eraser brush; Paint and Erase each keep their own

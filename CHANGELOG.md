@@ -52,6 +52,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
 - Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
 - **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
+- **Normal Map panel** in the Layers tab (Generate Normal Map moves here from Image > Filters). Generated maps remember their source and settings: the panel edits them and the map is drawn again; with **Live** on the map follows its source whenever it changes, also while a stroke goes on. **PBR Set** makes Normal, Ambient Occlusion, Curvature and Roughness maps from one image and a material with them wired to a Principled BSDF. **Tools**: Flip Green (OpenGL / DirectX), Normalize, Blend Normal Map (Reoriented Normal Mapping). **Paint Direction** sets the brush color to the normal of a direction. Ideas from Materialize, Laigter and Krita's tangent normal brush (no code copied).
 
 ### Release
 
