@@ -199,6 +199,7 @@ EXACT_TOOLTIPS = {
     "fbp.remove_pending_tree_selection": "Remove the selected layer or collection from Multiplane Setup.",
     "fbp.remove_pending_plane_at_index": "Remove this layer from Multiplane Setup.",
     "fbp.project_health_check": "Check the project for missing media and broken layers.",
+    "fbp.rebuild_scene": "Regenerate every layer in place to fix visual errors; keeps keyframes and saves a backup.",
     "fbp.relink_from_project_root": "Find missing files in the Project Folder and relink them.",
     "fbp.select_missing_layers": "Select the layers with missing media.",
     "fbp.sync_collection_colors": "Color the layers with their collection color.",

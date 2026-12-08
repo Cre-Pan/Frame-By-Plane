@@ -271,6 +271,8 @@ def blender_52_runtime_contract(*, refresh=False):
     # Blender 5.2 generates modifier.properties.inputs from the assigned group.
     # Its absence on the static NodesModifier class is expected.
     capabilities["geometry_nodes_dynamic_inputs"] = capabilities["geometry_nodes"]
+    # Informational only: no FBP feature reads NodesModifier.panels, and
+    # Blender 5.3 no longer exposes it, so it is not reported as missing.
     capabilities["geometry_nodes_panels"] = bool(
         nodes_modifier is not None and _rna_property(nodes_modifier, "panels") is not None
     )
@@ -333,7 +335,6 @@ def blender_52_runtime_contract(*, refresh=False):
         ("Material surface render method", "material_surface_render_method"),
         ("Render job query", "render_job_query"),
         ("Grease Pencil drawing RNA", "grease_pencil_drawing"),
-        ("Geometry Nodes modifier panels", "geometry_nodes_panels"),
         ("Geometry Nodes evaluation warnings", "geometry_nodes_warnings"),
         ("Geometry Nodes interface panels", "node_interface_panels"),
         ("Render texture cache", "texture_cache"),

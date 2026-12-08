@@ -3221,6 +3221,7 @@ class FBP_PT_ProjectDoctor(Panel):
             row = layout.row(align=True)
             scan = row.operator("fbp.project_health_check", text="Scan Project", icon="VIEWZOOM")
             scan.repair = False
+            layout.operator("fbp.rebuild_scene", text="Rebuild Scene", icon="FILE_REFRESH")
             return
 
         # Result summary: one clear line, then the actions.
@@ -3263,6 +3264,8 @@ class FBP_PT_ProjectDoctor(Panel):
         )
         repair.repair = True
         actions.operator("fbp.clear_project_doctor_results", text="", icon="X")
+        rebuild = summary.row(align=True)
+        rebuild.operator("fbp.rebuild_scene", text="Rebuild Scene", icon="FILE_REFRESH")
 
         if not issue_count:
             self._draw_report_tools(layout)

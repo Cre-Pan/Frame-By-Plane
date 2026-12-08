@@ -186,6 +186,7 @@ from .operator_project import (
     FBP_OT_ApplyPreferencesToScene,
 )
 from .persistence import FBP_OT_RunPersistenceAudit
+from .scene_rebuild import FBP_OT_RebuildScene
 
 
 _addon_keymaps = []
@@ -480,6 +481,7 @@ classes = (
     FBP_OT_RemovePendingTreeSelection,
     FBP_OT_RemovePendingPlaneAtIndex,
     FBP_OT_ProjectHealthCheck,
+    FBP_OT_RebuildScene,
     FBP_OT_RunPersistenceAudit,
     FBP_OT_OpenLastDiagnosticReport,
     FBP_OT_CopyLastDiagnosticReport,
