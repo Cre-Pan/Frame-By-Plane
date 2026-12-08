@@ -61,6 +61,12 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Group color:** the group rig takes the color of the group's Layer List icon (the color picked for the group, otherwise the color its layers share). Layer Settings and the Layer Transform panel show the group's color icon instead of a white one; a click on it opens the colors.
 - New nested_group_rig_regression.py (in the 7.2 feature gate).
 
+### Extend: Edge Pixel after Crop and Crop Alpha
+
+- **Edge Pixel now repeats the pixel at the edge of the cropped image.** After Crop or Crop Alpha the faces added by Extend sampled the crop line itself, which lies between the last pixel kept and the first one cropped away: the border came out dotted with the cropped pixels (after Crop Alpha, transparent dots), or half transparent with Linear interpolation, and the corners were nearly empty. They now sample the centre of the last pixel inside the crop, on every side and in the corners. A crop that ends inside a pixel repeats that pixel.
+- Files saved with an earlier version are rebuilt when opened (only cropped layers with Extend in Edge Pixel; transforms are kept).
+- New edge_pixel_crop_regression.py (in the 7.2 feature gate).
+
 ### Release
 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.

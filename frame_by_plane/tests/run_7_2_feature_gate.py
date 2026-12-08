@@ -43,6 +43,7 @@ TESTS = (
     "plane_group_list_regression.py",
     "nested_group_rig_regression.py",
     "duplicate_own_animation_regression.py",
+    "edge_pixel_crop_regression.py",
 )
 
 
