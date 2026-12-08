@@ -269,7 +269,7 @@ EXACT_TOOLTIPS = {
     "fbp.add_grease_pencil_canvas": "Create a Grease Pencil drawing, linked to a layer or free.",
     "fbp.bake_grease_pencil_mask": "Pack the Grease Pencil mask image into the .blend file.",
     "fbp.use_grease_pencil_as_mask": "Use the linked Grease Pencil drawing as a mask.",
-    "fbp.add_grease_pencil_mask": "Create a Grease Pencil layer and use it as a mask.",
+    "fbp.add_grease_pencil_mask": "One Grease Pencil mask for the selected layers, drawn once. Invert starts on.",
     "fbp.split_gp_single_layer": "Move this Grease Pencil layer into its own object.",
     "fbp.collapse_gp_canvases_to_one": "Join the selected Grease Pencil drawings into one object.",
     "fbp.delete_grease_pencil_canvas": "Delete the selected Grease Pencil drawing. The layer stays.",

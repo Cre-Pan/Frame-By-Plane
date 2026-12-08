@@ -53,6 +53,20 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
 - **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
 
+### Nested plane groups
+
+- **Transform box on the plane after Origin to 3D Cursor:** a layer whose origin was moved off its plane (onto the camera, say) showed its Digital transform box at the origin's depth, next to the camera, instead of on the plane. It now sits on the plane, in groups, nested groups and outside them; dragging it moves the plane at its own depth. The plane outlines of the Top/Front/Side views follow it too.
+- **Nested group boxes:** a group with groups inside it draws its box a little larger, so each inner box sits inside the outer one instead of on its lines.
+- **Group names in the viewport:** a selected or entered group shows its name above its box, in the group's color; the GROUP badge shows the entered group's path (outer › inner) with its cube in the group's color.
+- **Group color:** the group rig takes the color of the group's Layer List icon (the color picked for the group, otherwise the color its layers share). Layer Settings and the Layer Transform panel show the group's color icon instead of a white one; a click on it opens the colors.
+- New nested_group_rig_regression.py (in the 7.2 feature gate).
+
+### Extend: Edge Pixel after Crop and Crop Alpha
+
+- **Edge Pixel now repeats the pixel at the edge of the cropped image.** After Crop or Crop Alpha the faces added by Extend sampled the crop line itself, which lies between the last pixel kept and the first one cropped away: the border came out dotted with the cropped pixels (after Crop Alpha, transparent dots), or half transparent with Linear interpolation, and the corners were nearly empty. They now sample the centre of the last pixel inside the crop, on every side and in the corners. A crop that ends inside a pixel repeats that pixel.
+- Files saved with an earlier version are rebuilt when opened (only cropped layers with Extend in Edge Pixel; transforms are kept).
+- New edge_pixel_crop_regression.py (in the 7.2 feature gate).
+
 ### Release
 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
@@ -102,8 +116,19 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Project Doctor: Rebuild Scene.** One button regenerates every layer in place (rig, plane mesh with Crop / Extend, materials, image playback, effects, masks, viewport controls and layer relations) to fix visual errors. Positions, keyframes, constraints and layer settings are kept and checked afterwards. A copy of the file (`<name>_before_rebuild_<date>.blend`) is saved next to it first, and Ctrl+Z undoes the whole rebuild. Custom rig shapes are left as they are.
 - Blender 5.3 no longer reports "Optional Blender 5.2 capability unavailable: Geometry Nodes modifier panels": no Frame By Plane feature uses it.
 
+### Duplicated layers and the Graph Editor
+
+- **A duplicated plane moves on its own:** Duplicate (Layer List, Shift+D, Duplicate Group) and Split to New Layer gave the copy the original's animation (the same Action), so moving or keying one moved the other too. The copy now gets its own animation.
+- **Graph Editor pin:** the copy of a pinned layer was pinned as well, sharing the original's curves: unpinning or deselecting the original left the same curves in the Graph Editor. The copy is no longer pinned.
+- **Files saved with shared animation are repaired on load:** the original layer keeps its animation and pin, every copy gets its own animation and loses the inherited pin.
+- New duplicate_own_animation_regression.py (in the 7.2 feature gate).
+
 ### Masks
 
+- **One Grease Pencil Mask for several layers:** Grease Pencil Mask with several layers selected makes one mask, drawn once. Every layer is masked where the strokes are in the scene, whatever the size and position of its plane: a layer that borrows the mask gets the strokes projected onto its own plane, and follows when it moves. Before, each selected layer got its own empty mask.
+- **Invert is on for a new Grease Pencil Mask:** what you draw is hidden. Adding the mask again to a layer that has one no longer resets its settings.
+- **Grease Pencil Mask keys in the Timeline:** with the layer selected, the keys of its Grease Pencil Mask are shown on the summary row of the Timeline and Dope Sheet (light blue). They disappeared as soon as the mask editing ended, because the mask is a separate, hidden object.
+- **Imported Layer Mask lists the masks of the other layers:** "Masks in this File" shows every Grease Pencil Mask and imported mask of the scene, with how many layers use it. A click uses it on the layer, shows a preview and the mask's own settings (Edit, Opacity, Invert, Blur, Expand). A Grease Pencil Mask stays shared: editing it changes every layer that uses it.
 - **Grease Pencil masks rebuild faster:** large Fill shapes are filled row by row instead of testing every edge against every pixel (a 2000-point fill at 1024 px: about 0.7 s to 0.02 s), and single-point strokes (dots) are drawn only around each dot (300 dots: about 0.7 s to 0.03 s). The resulting mask is identical, pixel for pixel.
 - **Dense Grease Pencil lines rasterize several times faster:** points closer than a fifth of a mask pixel to the line through their neighbours (in position and in radius) are skipped while computing the mask. The strokes themselves are not changed, and the mask does not visibly change (a test of 12,000 points: 0.15 s to 0.04 s, no pixel changed with hard edges).
 - **Mask Stack:** switching a mask between Add, Subtract and Intersect now edits its one node instead of rebuilding every mask of the layer (about 0.1 s to under 1 ms). Difference still rebuilds.

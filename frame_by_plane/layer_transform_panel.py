@@ -143,7 +143,16 @@ class FBP_PT_LayerTransformSidebar(Panel):
             from .group_controller import draw_group_controller
 
             box = self.layout.box()
-            box.label(text=f"Group: {group.name}", icon='OUTLINER_COLLECTION')
+            row = box.row(align=True)
+            try:
+                from .layers import fbp_collection_icon
+                icon = fbp_collection_icon(group, context)
+            except ImportError:
+                icon = 'OUTLINER_COLLECTION'
+            # The group's color icon, as in the Layer List: a click opens its colors.
+            op = row.operator("fbp.set_collection_color", text="", icon=icon, emboss=False)
+            op.collection_name = group.name
+            row.label(text=f"Group: {group.name}")
             draw_group_controller(box, group)
 
 

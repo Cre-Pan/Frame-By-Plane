@@ -81,3 +81,16 @@ This mode covers RNA registration, data operations, Grease Pencil backends,
 Generic Mesh validation, Compositor contracts, save/reopen and background
 rendering. It cannot replace the interactive suite for View3D redraw, detached
 Preferences windows, splash focus or GPU/UI behavior.
+
+## Shared Grease Pencil masks
+
+`gp_mask_shared_regression.py` (also in the 7.2 feature gate) adds one
+Grease Pencil Mask to two planes of different size and position and checks
+that each raster has the strokes where they are in the scene, also after the
+borrowing plane moves and after save and reopen; that Invert starts on; that
+Imported Layer Mask lists the mask and can use it on a third layer; and that
+the mask keys are listed for the Timeline:
+
+```bash
+blender --background --factory-startup --python tests/gp_mask_shared_regression.py
+```
