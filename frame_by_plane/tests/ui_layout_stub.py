@@ -41,7 +41,7 @@ class StubLayout:
                 if prop_name not in owner.bl_rna.properties:
                     raise TypeError(f"UILayout.prop(): {type(owner).__name__} has no {prop_name!r}")
             self.calls.append((name, args, kwargs))
-            if name in {"panel"}:
+            if name in {"panel", "panel_prop"}:
                 return StubLayout(self.calls), StubLayout(self.calls)
             if name in {"row", "column", "box", "split", "column_flow", "grid_flow"}:
                 return StubLayout(self.calls)

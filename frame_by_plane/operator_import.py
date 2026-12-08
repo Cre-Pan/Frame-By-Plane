@@ -3501,7 +3501,6 @@ class FBP_OT_GenerationReportPopup(Operator):
                     )
 
             actions = layout.row(align=True)
-            actions.scale_y = 1.06
             actions.operator_context = 'EXEC_DEFAULT'
             if issues:
                 cleanup_action = actions.row(align=True)

@@ -277,7 +277,6 @@ class GRAPH_PT_btl_stepped_apply(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         row = layout.row(align=True)
-        row.scale_y = 1.2
         op = row.operator(GRAPH_OT_btl_apply_stepped.bl_idname, text="Apply Stepped", icon="IPO_CONSTANT")
         op.only_active = True
         selected = [

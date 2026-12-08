@@ -2987,7 +2987,7 @@ def _layer_settings_categories(context: bpy.types.Context) -> tuple[str, ...]:
     if not bool(getattr(prefs, "show_panel_layer_settings", True)):
         return ()
     result = []
-    if bool(getattr(prefs, "show_control_panel_n_panel", False)):
+    if bool(getattr(prefs, "show_control_panel_n_panel", True)):
         result.append("Frame By Plane")
     if bool(getattr(prefs, "show_control_panel_properties", True)):
         result.append("Tool")

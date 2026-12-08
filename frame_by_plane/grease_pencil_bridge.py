@@ -8139,7 +8139,6 @@ def draw_gp_mask_settings_ui(layout, context, canvas=None, *, embedded=False, he
     # the closed Grease Pencil Settings section.
     editing = gp_mask_is_being_edited(context, canvas)
     edit_row = root.row(align=True)
-    edit_row.scale_y = 1.2
     edit = edit_row.operator(
         "fbp.edit_grease_pencil_mask",
         text="Done" if editing else "Edit Grease Pencil Mask",
@@ -8254,7 +8253,7 @@ class FBP_PT_GreasePencilCanvas(Panel):
         configure_layout(top)
         section_header(top, "Active Drawing", icon="GREASEPENCIL")
         row = top.row(align=False)
-        row.prop(canvas, "fbp_color_tag", text="", icon_only=False)
+        row.prop(canvas, "fbp_color_tag", text="", icon_only=True)
         row.prop(canvas, "fbp_layer_name", text="", **ui_icon_kwargs("menu.gp_layer", fallback="menu.gp_layer"))
         row.operator("fbp.delete_grease_pencil_canvas", text="", icon="TRASH")
 

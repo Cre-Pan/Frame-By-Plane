@@ -658,9 +658,10 @@ def current_drawing(rig, frame=None):
     native = _native()
     try:
         timing = native.fbp_native_playback_timing(mat)
-        if not timing or not timing.get("files"):
-            return ""
         _directory, files = native._decode_sequence_json(mat.get("fbp_native_source_sequence_json", ""))
+        if not timing or not timing.get("files"):
+            # A still image has no playback timing: it shows on every frame.
+            return os.path.basename(files[0]) if len(files) == 1 else ""
         position = native.fbp_native_playback_position(timing, int(frame))
         if not bool(timing["visible"][position]):
             return ""

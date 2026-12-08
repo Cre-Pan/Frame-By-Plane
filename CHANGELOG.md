@@ -16,6 +16,7 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Fixed in the move: the Scrub Bar **live preview** in Preferences logged an error on every redraw and did not draw the bar.
 - The Live Tutorial still checks "Hold < to scrub" when Better Timeline is enabled.
 - New `shared/` folder with the helpers every Better add-on carries (registration, timers, keymaps, preferences, icons, translations), copied into each add-on by `tools/sync_shared.py`; CI checks the copies and runs Better Timeline's background and Xvfb tests on Blender 5.2 and 5.3.
+- Better Timeline 1.1.0: **Insert / Remove Frames and Retime Range** (Key menu of the Dope Sheet and Graph Editor, View menu of the Timeline, right-click menu > Time): make room after the current frame or take frames out, moving keys, Grease Pencil frames, markers and the scene end; or stretch a frame range to a new length. Ideas from Frameshift, GP Toolbox and Scene Retimer (no code copied).
 
 ### Better Grease Pencil (new add-on)
 
@@ -45,11 +46,25 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - Quick Shape recognition and the shape outlines now live in `shared/` and are the same code in Better Grease Pencil and Better Image Editor.
 - CI runs Better Image Editor's Xvfb tests on Blender 5.2 and 5.3.
 - Opening another file frees the GPU textures that Lock Alpha keeps for the layers; before, they stayed in video memory for the rest of the session. A filter dialog opened right after closing another no longer starts a second preview timer.
+- Better Image Editor 1.1.0: **OpenRaster (.ora)** export and import in the Image menu: layers, groups, visibility, opacity and blend modes to and from Krita, GIMP, MyPaint and Pinta.
+- **Layer Styles:** Outline and Drop Shadow for a layer, kept as a layer below it and drawn again when the layer is painted or the style changes.
 
 ### Release
 
 - Version 10.0.0 (major: Scrub Bar, Link Timelines, the playback buttons, Quick Shape, the shape tools, Round Corners and the Stroke/Fill colors left Frame By Plane) in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. It includes everything from 9.0.1.
 - Translations: the strings of the tools that moved to the Better add-ons are removed from Frame By Plane's catalogs (they live in each add-on).
+
+### Interface pass
+
+- **What's New is a native Blender dialog** with the 10.0 highlights and buttons for All Changes, Tutorial and Report a Bug. The custom splash window, its images and the scripts that built them are gone.
+- **The Frame By Plane tab in the 3D View sidebar works again:** it showed only Retouch Layers, because three panels reused the classes of the Tool tab panels. It is now on by default, and the Tool tab copy hides in the 3D View sidebar while the tab is on (Properties > Tool keeps it).
+- **Camera settings live in Blender's own panels:** Aspect Ratio, Swap, the presets and Size are at the top of Output > Format, and Advanced Render is a sub-panel of Output. The separate Camera and Output panels are removed, so nothing is shown twice. Generate Camera still shows the same settings in its dialog.
+- **Each layer setting is shown once in Properties:** Object Data has an **Image Plane** panel with the name, rig shape, Fit, Transform and Effects, and a button to the Material tab; color, opacity, timing and frames are only in Material > Plane Material. With the rig selected (no Material tab) the Image Plane panel shows them too.
+- **Readable layer names:** the list counts only the columns that are switched on, and the default icon set is Essential. Layer Settings uses icon buttons for the color tag, Fit, Transform and Effects when the sidebar is narrow; the list header reads "Drawings" and the Grease Pencil tools are one row.
+- **Preferences use Blender's collapsible sub-panels**, with less vertical spacing. Hints wrap to the panel width on Blender 5.3.
+- Retouch Layers: the original drawing row reads "Original", and a still image shows its file name as the current drawing.
+- Better Grease Pencil: the shape settings (Width, Height, Corners, Roundness) are a popover in the tool header named after the shape, so the header no longer runs off screen; in the sidebar they are labelled rows.
+- Better Image Editor: the empty layer list says how to start, Transform Layer is in the layer menu and the Image menu, and the sidebar keeps only the Filters and Adjustments menus.
 
 ### Asset libraries for effects
 
