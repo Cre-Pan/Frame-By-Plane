@@ -12,14 +12,18 @@ the strokes of the current frame around the other pins, which stay put.
 
 The deformation is a rigid Moving Least Squares map (Schaefer, McPhail and
 Warren 2006) on the drawing plane: every point follows the pins near it with
-a rotation and a move only, so lines bend without stretching. Point radius,
-opacity and colors stay the same; Bezier handles follow their points.
+a rotation and a move only, so lines bend without stretching. With Along
+Lines, "near" is measured along the strokes (joined where they touch or
+cross), so an arm resting next to the body bends without dragging the body.
+Point radius, opacity and colors stay the same; Bezier handles follow their
+points.
 
 Every drag starts from the strokes as they were when it began, so errors never
 add up, and it is one Undo step. Pins are kept in the Grease Pencil data, per
-layer, in object space, so they are still there on the next frame. With New
-Keyframe (or Blender's Auto Keying) a frame with no keyframe gets one, copied
-from the drawing shown, before it is changed.
+layer and per keyframe, in object space: a pose keeps its pins where they were
+posed, and a keyframe with no pins yet starts with those of the keyframe
+before it. With New Keyframe (or Blender's Auto Keying) a frame with no
+keyframe gets one, copied from the drawing shown, before it is changed.
 """
 
 from __future__ import annotations
@@ -75,6 +79,11 @@ class BGP_GPPuppetSettings(PropertyGroup):
         description="How fast the pull of a pin fades with distance. Low values bend the drawing softly over a long stretch, high values keep the bend close to the pins and the parts between them rigid",
         default=1.0, min=0.5, max=3.0, step=10,
     )
+    along_lines: BoolProperty(
+        name="Along Lines",
+        description="A pin pulls only the lines joined to it, measured along the drawing: an arm resting next to the body bends without dragging the body. Off: every pin pulls whatever is near it on screen",
+        default=True,
+    )
     layers: EnumProperty(
         name="Layers",
         description="Strokes the pins move",
@@ -112,29 +121,103 @@ def _layer_key(layer):
     return str(layer.name)
 
 
-def read_pins(gp, layer):
-    """Pins of a layer, in object space."""
+def shown_key(layer, scene=None):
+    """Frame number of the keyframe ``layer`` shows now (the scene frame
+    when it shows none)."""
+    frame = layer.current_frame() if layer is not None else None
+    if frame is not None:
+        return int(frame.frame_number)
+    scene = scene or bpy.context.scene
+    return int(scene.frame_current) if scene is not None else 0
+
+
+def _layer_store(gp, layer):
     store = gp.get(PINS_PROPERTY) if gp is not None else None
     if store is None or layer is None:
-        return []
-    flat = store.get(_layer_key(layer))
-    if flat is None:
-        return []
+        return None
+    return store.get(_layer_key(layer))
+
+
+def _unflatten(flat):
     values = list(flat)
     return [Vector(values[i:i + 3]) for i in range(0, len(values) - 2, 3)]
 
 
-def write_pins(gp, layer, pins):
+def read_pins(gp, layer, key=None):
+    """Pins of a layer on keyframe ``key`` (the keyframe shown when None), in
+    object space. Each keyframe has its own pins, so a pose keeps the pins
+    where they were posed; a keyframe that has none yet starts with the pins
+    of the nearest keyframe before it (after it, if none is before)."""
+    entry = _layer_store(gp, layer)
+    if entry is None:
+        return []
+    if not hasattr(entry, "keys"):
+        return _unflatten(entry)  # pins saved before keyframes had their own
+    if key is None:
+        key = shown_key(layer)
+    stored = sorted(int(name) for name in entry.keys())
+    if not stored:
+        return []
+    if key in stored:
+        chosen = key
+    else:
+        earlier = [number for number in stored if number < key]
+        chosen = earlier[-1] if earlier else stored[0]
+    return _unflatten(entry[str(chosen)])
+
+
+def has_own_pins(gp, layer, key):
+    entry = _layer_store(gp, layer)
+    return entry is not None and hasattr(entry, "keys") and str(int(key)) in entry.keys()
+
+
+def write_pins(gp, layer, pins, key=None):
+    """Set the pins of a layer on keyframe ``key`` (the keyframe shown when
+    None). An empty list clears that keyframe's pins."""
+    if key is None:
+        key = shown_key(layer)
     store = gp.get(PINS_PROPERTY)
     data = store.to_dict() if store is not None else {}
-    key = _layer_key(layer)
+    name = _layer_key(layer)
+    entry = data.get(name)
+    if entry is not None and not isinstance(entry, dict):
+        entry = None  # pins saved before keyframes had their own
+    entry = dict(entry or {})
     if pins:
-        data[key] = [float(c) for pin in pins for c in pin]
+        entry[str(int(key))] = [float(c) for pin in pins for c in pin]
     else:
-        data.pop(key, None)
+        entry.pop(str(int(key)), None)
+        if any(len(values) for values in entry.values()):
+            # Other keyframes have pins: keep an empty list here, or this
+            # keyframe would show theirs again.
+            entry[str(int(key))] = []
+        else:
+            entry = {}
+    if entry:
+        data[name] = entry
+    else:
+        data.pop(name, None)
     if data:
         gp[PINS_PROPERTY] = data
     elif store is not None:
+        del gp[PINS_PROPERTY]
+
+
+def forget_pins(gp, layer, key):
+    """Drop the pins of keyframe ``key`` itself, so it shows the pins of
+    the keyframe before it again."""
+    store = gp.get(PINS_PROPERTY)
+    entry = _layer_store(gp, layer)
+    if entry is None or not hasattr(entry, "keys") or str(int(key)) not in entry.keys():
+        return
+    data = store.to_dict()
+    name = _layer_key(layer)
+    data[name].pop(str(int(key)), None)
+    if not any(len(values) for values in data[name].values()):
+        data.pop(name)
+    if data:
+        gp[PINS_PROPERTY] = data
+    else:
         del gp[PINS_PROPERTY]
 
 
@@ -154,10 +237,11 @@ def set_selected_pins(gp, layer, indices):
 # -- deformation -----------------------------------------------------------------
 
 
-def _mls_parts(points, rest, moved, falloff):
+def _mls_parts(points, rest, moved, falloff, distance2=None):
     import numpy  # lazy: loading the add-on must not import numpy
 
-    distance2 = numpy.abs(points[:, None] - rest[None, :]) ** 2
+    if distance2 is None:
+        distance2 = numpy.abs(points[:, None] - rest[None, :]) ** 2
     weights = 1.0 / numpy.maximum(distance2, 1.0e-12) ** falloff
     total = weights.sum(axis=1)
     rest_center = (weights * rest[None, :]).sum(axis=1) / total
@@ -175,14 +259,16 @@ def _unit(m):
     return numpy.where(size > 1.0e-30, m / numpy.where(size > 1.0e-30, size, 1.0), 1.0 + 0.0j)
 
 
-def rigid_mls(points, rest, moved, turns=None, falloff=1.0, stiffness=0.0):
+def rigid_mls(points, rest, moved, turns=None, falloff=1.0, stiffness=0.0, distance2=None):
     """Rigid Moving Least Squares map of 2D points.
 
     ``points``, ``rest`` and ``moved`` are complex numpy arrays (x + iy):
     the points to map, the pins where they were and where they are now.
     ``turns`` (unit complex numbers, one per pin) and ``stiffness`` (a length,
     one per pin or one for all) let a pin hold a rotation of its own: it then
-    acts as a little cross that wide, turned by its turn.
+    acts as a little cross that wide, turned by its turn. ``distance2``
+    (points x pins) replaces the straight squared distances, for example
+    with distances along the lines of the drawing.
     """
     import numpy  # lazy: loading the add-on must not import numpy
 
@@ -191,7 +277,7 @@ def rigid_mls(points, rest, moved, turns=None, falloff=1.0, stiffness=0.0):
     moved = numpy.asarray(moved, dtype=numpy.complex128)
     if points.size == 0 or rest.size == 0:
         return points.copy()
-    distance2, weights, rest_center, moved_center, m = _mls_parts(points, rest, moved, falloff)
+    distance2, weights, rest_center, moved_center, m = _mls_parts(points, rest, moved, falloff, distance2)
     stiffness = numpy.broadcast_to(numpy.asarray(stiffness, dtype=numpy.float64), rest.shape)
     if turns is not None and stiffness.any():
         turns = numpy.asarray(turns, dtype=numpy.complex128)
@@ -205,9 +291,10 @@ def rigid_mls(points, rest, moved, turns=None, falloff=1.0, stiffness=0.0):
     return result
 
 
-def natural_turns(rest, moved, falloff=1.0):
+def natural_turns(rest, moved, falloff=1.0, pin_distances=None):
     """How much the drawing around each pin turns because of the other pins:
-    a unit complex number per pin (1 when fewer than three pins)."""
+    a unit complex number per pin (1 when fewer than three pins).
+    ``pin_distances`` (pins x pins) replaces the straight distances."""
     import numpy  # lazy: loading the add-on must not import numpy
 
     rest = numpy.asarray(rest, dtype=numpy.complex128)
@@ -217,7 +304,12 @@ def natural_turns(rest, moved, falloff=1.0):
         return result
     for index in range(rest.size):
         others = numpy.arange(rest.size) != index
-        m = _mls_parts(rest[index:index + 1], rest[others], moved[others], falloff)[4]
+        distance2 = None
+        if pin_distances is not None:
+            distance2 = numpy.asarray(pin_distances, dtype=numpy.float64)[index:index + 1, others] ** 2
+            if not numpy.isfinite(distance2).any():
+                continue
+        m = _mls_parts(rest[index:index + 1], rest[others], moved[others], falloff, distance2)[4]
         result[index] = _unit(m)[0]
     return result
 
@@ -231,6 +323,416 @@ def turn_reach(rest, index, size):
     if others.size == 0:
         return 0.25 * size
     return 0.5 * float(numpy.abs(others - rest[index]).min())
+
+
+# -- the lines of the drawing --------------------------------------------------------
+
+_MAX_NODES = 600
+_MAX_FREE_NODES = 1500
+_FINE_SAMPLES = 12000
+_JOIN_NEIGHBOURS = 8
+
+
+def _segments(stroke_ids, kept_index, cyclic):
+    """Runs of consecutive points of one stroke: [(first, last, closed)] in
+    the kept points. ``stroke_ids`` and ``kept_index`` are per kept point (the
+    stroke and the point index in the drawing); ``cyclic`` per stroke."""
+    import numpy  # lazy: loading the add-on must not import numpy
+
+    count = len(stroke_ids)
+    if count == 0:
+        return []
+    breaks = numpy.ones(count, dtype=bool)
+    breaks[1:] = (stroke_ids[1:] != stroke_ids[:-1]) | (kept_index[1:] != kept_index[:-1] + 1)
+    starts = numpy.flatnonzero(breaks)
+    ends = numpy.append(starts[1:], count) - 1
+    result = []
+    for first, last in zip(starts.tolist(), ends.tolist()):
+        stroke = int(stroke_ids[first])
+        whole = int(numpy.count_nonzero(stroke_ids == stroke)) == last - first + 1
+        result.append((first, last, bool(whole and cyclic is not None and stroke < len(cyclic) and cyclic[stroke])))
+    return result
+
+
+def _complex_bincount(index, values, size):
+    import numpy  # lazy: loading the add-on must not import numpy
+
+    return (numpy.bincount(index, values.real, size) + 1j * numpy.bincount(index, values.imag, size))
+
+
+class LineGraph:
+    """The strokes as a graph: nodes about ``step`` apart along each stroke,
+    linked along the strokes and where strokes touch or cross.
+
+    ``points`` are complex plane points, ``segments`` the runs of points that
+    make one line (see ``_segments``), ``radii`` the line half-widths."""
+
+    def __init__(self, points, segments, radii):
+        import numpy  # lazy: loading the add-on must not import numpy
+        from mathutils import kdtree
+
+        self.points = points = numpy.asarray(points, dtype=numpy.complex128)
+        self.segments = segments
+        count = len(points)
+        radii = numpy.broadcast_to(numpy.asarray(radii, dtype=numpy.float64), (count,))
+        arc = numpy.zeros(count)
+        if count > 1:
+            gaps = numpy.abs(numpy.diff(points))
+        total = 0.0
+        for first, last, closed in segments:
+            if last > first:
+                arc[first + 1:last + 1] = numpy.cumsum(gaps[first:last])
+            total += arc[last]
+            if closed:
+                total += abs(points[last] - points[first])
+        self.arc = arc
+        if count:
+            size = float(numpy.hypot(numpy.ptp(points.real), numpy.ptp(points.imag)))
+        else:
+            size = 0.0
+        self.size = max(size, 1.0e-6)
+        self.step = step = max(total / _MAX_NODES, self.size / 400.0, 1.0e-9)
+        self.fine = fine = max(total / _FINE_SAMPLES, self.size / 1000.0, 1.0e-9)
+
+        # Nodes: the ends of every stroke and about one every ``step``; a
+        # stroke shorter than half a step is one node in its middle.
+        is_node = numpy.zeros(count, dtype=bool)
+        for first, last, _closed in segments:
+            if arc[last] < 0.5 * step:
+                middle = first + int(numpy.searchsorted(arc[first:last + 1], 0.5 * arc[last]))
+                is_node[min(middle, last)] = True
+                continue
+            buckets = numpy.floor(arc[first:last + 1] / step).astype(numpy.int64)
+            mark = numpy.ones(last - first + 1, dtype=bool)
+            mark[1:] = buckets[1:] != buckets[:-1]
+            mark[-1] = True
+            is_node[first:last + 1] = mark
+        self.nodes = nodes = numpy.flatnonzero(is_node)
+        self.node_points = points[nodes]
+        node_count = len(nodes)
+        node_of = numpy.full(count, -1, dtype=numpy.int64)
+        node_of[nodes] = numpy.arange(node_count)
+
+        # Every point between the node before it and the one after it.
+        self.before = numpy.zeros(count, dtype=numpy.int64)
+        self.after = numpy.zeros(count, dtype=numpy.int64)
+        self.t = numpy.zeros(count)
+        starts, ends, lengths = [], [], []
+        for first, last, closed in segments:
+            run = numpy.flatnonzero(is_node[first:last + 1]) + first
+            index = numpy.arange(first, last + 1)
+            after = numpy.minimum(numpy.searchsorted(run, index, side="left"), len(run) - 1)
+            before = numpy.maximum(numpy.searchsorted(run, index, side="right") - 1, 0)
+            low, high = run[before], run[after]
+            span = arc[high] - arc[low]
+            self.before[first:last + 1] = node_of[low]
+            self.after[first:last + 1] = node_of[high]
+            self.t[first:last + 1] = numpy.where(span > 0.0, (arc[index] - arc[low]) / numpy.where(span > 0.0, span, 1.0), 0.0)
+            run_nodes = node_of[run]
+            starts.extend(run_nodes[:-1].tolist())
+            ends.extend(run_nodes[1:].tolist())
+            lengths.extend(numpy.diff(arc[run]).tolist())
+            if closed and len(run) > 1:
+                starts.append(int(run_nodes[-1]))
+                ends.append(int(run_nodes[0]))
+                lengths.append(float(abs(points[last] - points[first])))
+
+        # Lines that touch or cross are joined: found on fine samples, so a
+        # crossing is not missed between two nodes, then linked node to node.
+        # Samples every ``fine`` along the lines (between the points too, as
+        # the points of a long straight line can be far apart).
+        sample_points, sample_node, sample_run, sample_arc, sample_radii = [], [], [], [], []
+        for run, (first, last, _closed) in enumerate(segments):
+            run_arc = arc[first:last + 1]
+            where = numpy.append(numpy.arange(0.0, run_arc[-1], fine), run_arc[-1]) if run_arc[-1] > 0.0 else run_arc[:1]
+            sample_points.append(numpy.interp(where, run_arc, points[first:last + 1].real)
+                                 + 1j * numpy.interp(where, run_arc, points[first:last + 1].imag))
+            sample_radii.append(numpy.interp(where, run_arc, radii[first:last + 1]))
+            run_nodes = numpy.flatnonzero(is_node[first:last + 1]) + first
+            node_arc = arc[run_nodes]
+            right = numpy.minimum(numpy.searchsorted(node_arc, where), len(run_nodes) - 1)
+            left = numpy.maximum(right - 1, 0)
+            nearer = numpy.where(numpy.abs(node_arc[left] - where) <= numpy.abs(node_arc[right] - where), left, right)
+            sample_node.append(node_of[run_nodes[nearer]])
+            sample_run.append(numpy.full(len(where), run, dtype=numpy.int64))
+            sample_arc.append(where)
+        if sample_points:
+            sample_points = numpy.concatenate(sample_points)
+            self.sample_node = numpy.concatenate(sample_node)
+            sample_run = numpy.concatenate(sample_run)
+            sample_arc = numpy.concatenate(sample_arc)
+            sample_radii = numpy.concatenate(sample_radii)
+        else:
+            sample_points = numpy.zeros(0, dtype=numpy.complex128)
+            self.sample_node = sample_run = numpy.zeros(0, dtype=numpy.int64)
+            sample_arc = sample_radii = numpy.zeros(0)
+        self.sample_points = sample_points
+        tree = kdtree.KDTree(len(sample_points))
+        for index, point in enumerate(sample_points.tolist()):
+            tree.insert((point.real, point.imag, 0.0), index)
+        tree.balance()
+        self.tree = tree
+        joins = set()
+        for index, point in enumerate(sample_points.tolist()):
+            for _co, other, distance in tree.find_n((point.real, point.imag, 0.0), _JOIN_NEIGHBOURS):
+                if other <= index or distance > sample_radii[index] + sample_radii[other] + fine:
+                    continue
+                if sample_run[index] == sample_run[other] and abs(sample_arc[index] - sample_arc[other]) <= 3.0 * distance + 2.0 * fine:
+                    continue  # the same stroke, right next to itself
+                a, b = int(self.sample_node[index]), int(self.sample_node[other])
+                if a != b:
+                    joins.add((min(a, b), max(a, b)))
+        self.along_count = len(starts)
+        for a, b in sorted(joins):
+            starts.append(a)
+            ends.append(b)
+            lengths.append(float(abs(self.node_points[a] - self.node_points[b])))
+        self.edge_i = numpy.asarray(starts, dtype=numpy.int64)
+        self.edge_j = numpy.asarray(ends, dtype=numpy.int64)
+        self.edge_length = numpy.asarray(lengths, dtype=numpy.float64)
+        self.neighbours = [[] for _ in range(node_count)]
+        for a, b, length in zip(self.edge_i.tolist(), self.edge_j.tolist(), self.edge_length.tolist()):
+            self.neighbours[a].append((b, length))
+            self.neighbours[b].append((a, length))
+
+        # Pieces of the drawing that are joined.
+        self.component = numpy.full(node_count, -1, dtype=numpy.int64)
+        label = 0
+        for seed in range(node_count):
+            if self.component[seed] >= 0:
+                continue
+            stack = [seed]
+            self.component[seed] = label
+            while stack:
+                node = stack.pop()
+                for other, _length in self.neighbours[node]:
+                    if self.component[other] < 0:
+                        self.component[other] = label
+                        stack.append(other)
+            label += 1
+        self.sample_radii = sample_radii
+
+    def attach(self, pin):
+        """The nodes a pin holds, with how far each is from it: the lines
+        under the pin or, off the lines, the nearest one."""
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        if not len(self.sample_points):
+            return []
+        found = self.tree.find_range((pin.real, pin.imag, 0.0), float(self.sample_radii.max()) + 2.0 * self.fine)
+        near = [(index, distance) for _co, index, distance in found if distance <= self.sample_radii[index] + 2.0 * self.fine]
+        if not near:
+            _co, index, distance = self.tree.find((pin.real, pin.imag, 0.0))
+            near = [(index, distance)]
+        held = {}
+        for index, distance in near:
+            node = int(self.sample_node[index])
+            gap = distance + abs(self.sample_points[index] - self.node_points[node])
+            held[node] = min(held.get(node, numpy.inf), gap)
+        return sorted(held.items())
+
+    def distances(self, pins):
+        """How far every point is from every pin along the lines.
+
+        A point gets infinite distance from pins it is not joined to; points
+        joined to no pin at all get the straight distance, so a loose detail
+        (an eye) still follows the pins nearest to it. Returns (points x
+        pins, pins x pins)."""
+        import heapq
+
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        pins = numpy.asarray(pins, dtype=numpy.complex128)
+        points = self.points
+        straight = numpy.abs(points[:, None] - pins[None, :])
+        pin_straight = numpy.abs(pins[:, None] - pins[None, :])
+        if not len(points) or not len(pins):
+            return straight, pin_straight
+        node_count = len(self.nodes)
+        node_distances = numpy.full((node_count, len(pins)), numpy.inf)
+        holds = [self.attach(pin) for pin in pins.tolist()]
+        for column, held in enumerate(holds):
+            best = node_distances[:, column]
+            heap = []
+            for node, gap in held:
+                best[node] = min(best[node], gap)
+                heap.append((gap, node))
+            heapq.heapify(heap)
+            while heap:
+                length, node = heapq.heappop(heap)
+                if length > best[node]:
+                    continue
+                for other, edge in self.neighbours[node]:
+                    candidate = length + edge
+                    if candidate < best[other]:
+                        best[other] = candidate
+                        heapq.heappush(heap, (candidate, other))
+        arc = self.arc
+        low = self.nodes[self.before]
+        high = self.nodes[self.after]
+        via_before = node_distances[self.before] + numpy.abs(arc - arc[low])[:, None]
+        via_after = node_distances[self.after] + numpy.abs(arc[high] - arc)[:, None]
+        result = numpy.minimum(via_before, via_after)
+        loose = ~numpy.isfinite(result).any(axis=1)
+        result[loose] = straight[loose]
+        # A point right on a pin stays exactly on it.
+        result = numpy.where(straight <= 1.0e-12, 0.0, numpy.maximum(result, straight))
+        pin_distances = numpy.full((len(pins), len(pins)), numpy.inf)
+        for row, held in enumerate(holds):
+            for node, gap in held:
+                pin_distances[row] = numpy.minimum(pin_distances[row], node_distances[node] + gap)
+        pin_distances = numpy.minimum(pin_distances, pin_distances.T)
+        numpy.fill_diagonal(pin_distances, 0.0)
+        self.holds = holds
+        self.node_distances = node_distances
+        return result, pin_distances
+
+
+def line_distances(points, segments, radii, pins):
+    """Distances from every point to every pin along the lines of the
+    drawing (see ``LineGraph.distances``)."""
+    return LineGraph(points, segments, radii).distances(pins)
+
+
+class RigidLines:
+    """As-rigid-as-possible bending of the line graph (Sorkine and Alexa
+    2007, as in Igarashi, Moscovich and Hughes 2005 for puppets): the pins
+    hold their nodes, and every node turns with its neighbours so the lines
+    bend smoothly and keep their length. Pieces of the drawing joined to no
+    pin follow ``loose_targets`` instead."""
+
+    def __init__(self, graph, rest):
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        self.graph = graph
+        self.rest = numpy.asarray(rest, dtype=numpy.complex128)
+        if not hasattr(graph, "holds"):
+            graph.distances(self.rest)
+        node_count = len(graph.nodes)
+        self.held_by = numpy.full(node_count, -1, dtype=numpy.int64)
+        for pin, held in enumerate(graph.holds):
+            for node, _gap in held:
+                if self.held_by[node] < 0:
+                    self.held_by[node] = pin
+        pinned_pieces = set(graph.component[self.held_by >= 0].tolist())
+        self.loose = ~numpy.isin(graph.component, list(pinned_pieces)) if pinned_pieces else numpy.ones(node_count, dtype=bool)
+        fixed = (self.held_by >= 0) | self.loose
+        self.free = numpy.flatnonzero(~fixed)
+        self.fixed = numpy.flatnonzero(fixed)
+        self.usable = len(self.free) <= _MAX_FREE_NODES
+        self.positions = None
+        self.turn = numpy.ones(node_count, dtype=numpy.complex128)
+        self.fixed_turn = {}
+        if not self.usable:
+            return
+        position = numpy.full(node_count, -1, dtype=numpy.int64)
+        position[self.free] = numpy.arange(len(self.free))
+        self.position = position
+        i, j = graph.edge_i, graph.edge_j
+        matrix = numpy.zeros((len(self.free), len(self.free)))
+        for a, b in ((i, j), (j, i)):
+            rows = position[a]
+            keep = rows >= 0
+            numpy.add.at(matrix, (rows[keep], rows[keep]), 1.0)
+            cols = position[b]
+            both = keep & (cols >= 0)
+            numpy.add.at(matrix, (rows[both], cols[both]), -1.0)
+        matrix[numpy.diag_indices_from(matrix)] += 1.0e-9
+        self.solver = numpy.linalg.inv(matrix) if len(self.free) else matrix
+        self.edge_rest = graph.node_points[i] - graph.node_points[j]
+
+    def turn_pins(self, pins, angle):
+        """Hold the nodes near ``pins`` turned by ``angle`` on top of how they
+        are turned now."""
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        graph = self.graph
+        for pin in pins:
+            if pin in self.fixed_turn:
+                continue
+            others = numpy.delete(self.rest, pin)
+            reach = 0.5 * float(numpy.abs(others - self.rest[pin]).min()) if len(others) else 0.25 * graph.size
+            near = numpy.flatnonzero(graph.node_distances[:, pin] <= 0.5 * reach)
+            if not len(near):
+                near = numpy.array([node for node, _gap in graph.holds[pin]])
+            self.fixed_turn[pin] = (near, self.turn[near].copy())
+        spin = complex(math.cos(angle), math.sin(angle))
+        self.spin = spin
+
+    def solve(self, moved, loose_targets, budget=0.03, iterations=400):
+        """Bend for pins at ``moved``: steps from where the last solve ended,
+        until the nodes stop moving, ``iterations`` steps or ``budget``
+        seconds, whichever comes first."""
+        import time
+
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        graph = self.graph
+        rest_nodes = graph.node_points
+        moved = numpy.asarray(moved, dtype=numpy.complex128)
+        if self.positions is None:
+            self.positions = numpy.where(self.loose, loose_targets, rest_nodes).astype(numpy.complex128)
+            if len(self.free):
+                self.positions[self.free] = loose_targets[self.free]
+        if not self.fixed_turn and numpy.abs(moved - self.rest).max() <= 1.0e-12 * graph.size:
+            # Pins back where they started: the drawing as it was (the
+            # steps from a bent pose would only get close to it).
+            self.positions = rest_nodes.astype(numpy.complex128)
+            self.turn = numpy.ones(len(rest_nodes), dtype=numpy.complex128)
+            return self.positions, self.turn
+        p = self.positions
+        i, j = graph.edge_i, graph.edge_j
+        node_count = len(rest_nodes)
+        held = self.held_by >= 0
+        settled = 1.0e-7 * graph.size
+        deadline = time.perf_counter() + budget
+        for _step in range(iterations):
+            before = p.copy()
+            # Local: the turn of every node that fits its edges best.
+            # Only the edges along the strokes: where strokes are joined the
+            # positions are tied, but each stroke keeps its own turn, so
+            # raising an arm does not twist the other arm at the shoulder.
+            along = graph.along_count
+            fit = numpy.conj(self.edge_rest[:along]) * (p[i[:along]] - p[j[:along]])
+            m = _complex_bincount(i[:along], fit, node_count) + _complex_bincount(j[:along], fit, node_count)
+            # A node on a stroke of its own (a dot) turns with what it is joined to.
+            lonely = numpy.abs(m) <= 1.0e-30
+            if lonely.any():
+                fit = numpy.conj(self.edge_rest[along:]) * (p[i[along:]] - p[j[along:]])
+                m = m + lonely * (_complex_bincount(i[along:], fit, node_count) + _complex_bincount(j[along:], fit, node_count))
+            size = numpy.abs(m)
+            turn = numpy.where(size > 1.0e-30, m / numpy.where(size > 1.0e-30, size, 1.0), 1.0 + 0.0j)
+            for pin, (near, base) in self.fixed_turn.items():
+                turn[near] = base * self.spin
+            self.turn = turn
+            # The pins and loose pieces are where they must be.
+            pins_of = self.held_by[held]
+            p[held] = moved[pins_of] + turn[held] * (rest_nodes[held] - self.rest[pins_of])
+            p[self.loose] = loose_targets[self.loose]
+            if not len(self.free):
+                continue
+            # Global: positions whose edges best match the turned rest edges.
+            target_edges = 0.5 * (turn[i] + turn[j]) * self.edge_rest
+            b = _complex_bincount(i, target_edges, node_count) - _complex_bincount(j, target_edges, node_count)
+            fixed_i = self.position[i] < 0
+            fixed_j = self.position[j] < 0
+            b += _complex_bincount(i[~fixed_i & fixed_j], p[j[~fixed_i & fixed_j]], node_count)
+            b += _complex_bincount(j[~fixed_j & fixed_i], p[i[~fixed_j & fixed_i]], node_count)
+            p[self.free] = self.solver @ b[self.free]
+            if numpy.abs(p - before).max() <= settled or time.perf_counter() > deadline:
+                break
+        self.positions = p
+        return p, self.turn
+
+    def evaluate(self, flat, rows):
+        """Where ``flat`` (complex plane points, one per graph point in
+        ``rows``) go: each follows the nodes before and after it."""
+        graph = self.graph
+        before, after, t = graph.before[rows], graph.after[rows], graph.t[rows]
+        p, turn, rest_nodes = self.positions, self.turn, graph.node_points
+        from_before = p[before] + turn[before] * (flat - rest_nodes[before])
+        from_after = p[after] + turn[after] * (flat - rest_nodes[after])
+        return (1.0 - t) * from_before + t * from_after
 
 
 # -- targets ---------------------------------------------------------------------
@@ -289,6 +791,20 @@ class Part:
         self.mask = numpy.ones(count, dtype=bool)
         if only_selected:
             self.mask = _point_selection(drawing, count)
+        # The lines: which stroke each point is on, closed strokes, widths.
+        offsets = numpy.zeros(len(drawing.strokes) + 1, dtype=numpy.int64)
+        drawing.curve_offsets.foreach_get("value", offsets)
+        self.stroke_ids = numpy.repeat(numpy.arange(len(drawing.strokes)), numpy.diff(offsets))[:count]
+        self.cyclic = numpy.zeros(len(drawing.strokes), dtype=bool)
+        cyclic = attributes.get("cyclic")
+        if cyclic is not None and cyclic.domain == "CURVE" and len(cyclic.data) == len(self.cyclic):
+            cyclic.data.foreach_get("value", self.cyclic)
+        self.radii = numpy.full(count, 0.01, dtype=numpy.float64)
+        radius = attributes.get("radius")
+        if radius is not None and radius.domain == "POINT" and len(radius.data) == count:
+            values = numpy.empty(count, dtype=numpy.float32)
+            radius.data.foreach_get("value", values)
+            self.radii = values.astype(numpy.float64)
 
     @property
     def count(self):
@@ -341,7 +857,7 @@ class Deformer:
     """Bends the target strokes for pins moved from ``rest`` (complex plane
     points), always starting from the strokes as they were at the start."""
 
-    def __init__(self, parts, plane, rest, falloff):
+    def __init__(self, parts, plane, rest, falloff, along_lines=True):
         import numpy  # lazy: loading the add-on must not import numpy
 
         self.parts = parts
@@ -375,6 +891,38 @@ class Deformer:
             spread = numpy.abs(self.rest[:, None] - self.rest[None, :]).max()
             size = max(size, float(spread))
         self.size = max(size, 1.0e-6)
+        self.distance2 = [None] * len(parts)
+        self.pin_distances = None
+        self.rigid = None
+        if along_lines and len(self.rest):
+            self._measure_along_lines()
+
+    def _measure_along_lines(self):
+        """Distances from the pins along the lines of every part together,
+        so strokes of different layers that touch are joined too."""
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        points, radii, segments, spans = [], [], [], []
+        start = 0
+        for part, per_name in zip(self.parts, self.inputs):
+            flat = per_name.get("position", (numpy.empty(0, dtype=numpy.complex128), None))[0]
+            kept = numpy.flatnonzero(part.mask)
+            scale = float(numpy.mean([numpy.linalg.norm(column) for column in numpy.array(part.to_world)[:3, :3].T]))
+            for first, last, closed in _segments(part.stroke_ids[kept], kept, part.cyclic):
+                segments.append((first + start, last + start, closed))
+            points.append(flat)
+            radii.append(part.radii[kept] * scale)
+            spans.append((start, start + len(flat)))
+            start += len(flat)
+        if not start:
+            return
+        graph = LineGraph(numpy.concatenate(points), segments, numpy.concatenate(radii))
+        distances, self.pin_distances = graph.distances(self.rest)
+        self.distance2 = [distances[low:high] ** 2 for low, high in spans]
+        self.spans = spans
+        self.node_distance2 = distances[graph.nodes] ** 2
+        rigid = RigidLines(graph, self.rest)
+        self.rigid = rigid if rigid.usable else None
 
     def apply(self, moved, turned=(), angle=0.0):
         """Bend for pins at ``moved``; the pins in ``turned`` also turn the
@@ -382,20 +930,52 @@ class Deformer:
         import numpy  # lazy: loading the add-on must not import numpy
 
         moved = numpy.asarray(moved, dtype=numpy.complex128)
+        if self.rigid is not None:
+            self._apply_rigid(moved, turned, angle)
+            return
         turns = stiffness = None
         if turned:
-            turns = natural_turns(self.rest, moved, self.falloff)
+            turns = natural_turns(self.rest, moved, self.falloff, self.pin_distances)
             stiffness = numpy.zeros(len(self.rest))
             for index in turned:
                 turns[index] *= complex(math.cos(angle), math.sin(angle))
                 stiffness[index] = turn_reach(self.rest, index, self.size)
         origin, x_axis, y_axis, normal = self.plane.arrays()
-        for part, per_name in zip(self.parts, self.inputs):
+        for part, per_name, distance2 in zip(self.parts, self.inputs, self.distance2):
             matrix_inverse = numpy.array(part.to_layer, dtype=numpy.float64)
             for name, (flat, height) in per_name.items():
                 if not len(flat):
                     continue
-                mapped = rigid_mls(flat, self.rest, moved, turns, self.falloff, 0.0 if stiffness is None else stiffness)
+                mapped = rigid_mls(flat, self.rest, moved, turns, self.falloff,
+                                   0.0 if stiffness is None else stiffness, distance2)
+                world = (origin + numpy.outer(mapped.real, x_axis) + numpy.outer(mapped.imag, y_axis)
+                         + numpy.outer(height, normal))
+                local = world @ matrix_inverse[:3, :3].T + matrix_inverse[:3, 3]
+                values = part.data[name].copy()
+                values[part.mask] = local
+                part.write(name, values)
+            part.drawing.tag_positions_changed()
+
+    def _apply_rigid(self, moved, turned, angle):
+        import numpy  # lazy: loading the add-on must not import numpy
+
+        rigid = self.rigid
+        graph = rigid.graph
+        first = rigid.positions is None
+        # Pieces joined to no pin, and the first guess, follow the pins
+        # nearest along the lines.
+        loose_targets = rigid_mls(graph.node_points, self.rest, moved, None, self.falloff, 0.0, self.node_distance2)
+        if turned:
+            rigid.turn_pins(turned, angle)
+        rigid.solve(moved, loose_targets, 0.1 if first else 0.03)
+        origin, x_axis, y_axis, normal = self.plane.arrays()
+        for part, per_name, (low, high) in zip(self.parts, self.inputs, self.spans):
+            matrix_inverse = numpy.array(part.to_layer, dtype=numpy.float64)
+            rows = numpy.arange(low, high)
+            for name, (flat, height) in per_name.items():
+                if not len(flat):
+                    continue
+                mapped = rigid.evaluate(flat, rows)
                 world = (origin + numpy.outer(mapped.real, x_axis) + numpy.outer(mapped.imag, y_axis)
                          + numpy.outer(height, normal))
                 local = world @ matrix_inverse[:3, :3].T + matrix_inverse[:3, 3]
@@ -488,7 +1068,9 @@ class BGP_OT_GPPuppet(Operator):
             return {"CANCELLED"}
         obj, gp, layer = _gp_context(context)
         mouse = Vector((event.mouse_region_x, event.mouse_region_y))
-        pins = read_pins(gp, layer)
+        key = shown_key(layer, context.scene)
+        had_own = has_own_pins(gp, layer, key)
+        pins = read_pins(gp, layer, key)
         hit = pin_under_mouse(obj, pins, region, rv3d, mouse)
         selection = selected_pins(gp, layer, len(pins))
         if self.delete:
@@ -506,7 +1088,7 @@ class BGP_OT_GPPuppet(Operator):
             if press is None:
                 return {"CANCELLED"}
             pins.append(obj.matrix_world.inverted_safe() @ plane.to3d(press))
-            write_pins(gp, layer, pins)
+            write_pins(gp, layer, pins, key)
             hit = len(pins) - 1
             added = True
             selection = (selection | {hit}) if self.extend else {hit}
@@ -521,6 +1103,8 @@ class BGP_OT_GPPuppet(Operator):
         self.obj, self.gp, self.layer = obj, gp, layer
         self.region, self.rv3d, self.plane = region, rv3d, plane
         self.pins0 = [Vector(pin) for pin in pins]
+        self.key0 = self.key = key
+        self.had_own = had_own
         self.moving = sorted(selection | {hit})
         self.hit = hit
         self.added = added
@@ -555,8 +1139,12 @@ class BGP_OT_GPPuppet(Operator):
         world = self.obj.matrix_world
         rest = [self.plane.to2d(world @ pin) for pin in self.pins0]
         falloff = prefs.falloff if prefs is not None else 1.0
-        self.deformer = Deformer(parts, self.plane, rest, falloff)
+        along_lines = bool(prefs.along_lines) if prefs is not None else True
+        self.deformer = Deformer(parts, self.plane, rest, falloff, along_lines)
         self.rest = rest
+        # A new keyframe gets its own pins; the keyframe it was copied from
+        # keeps the pins where they were.
+        self.key = shown_key(self.layer, context.scene)
 
     def _update(self, context, mouse):
         point = _mouse_on_plane(self.plane, self.region, self.rv3d, mouse)
@@ -569,7 +1157,7 @@ class BGP_OT_GPPuppet(Operator):
         for index in self.moving:
             height = (world @ self.pins0[index] - self.plane.origin).dot(self.plane.n)
             pins[index] = to_object @ self.plane.to3d(self.rest[index] + delta, height)
-        write_pins(self.gp, self.layer, pins)
+        write_pins(self.gp, self.layer, pins, self.key)
         if self.deformer is None or not self.deformer.parts:
             return
         moved = list(self.rest)
@@ -615,7 +1203,12 @@ class BGP_OT_GPPuppet(Operator):
             if self.added:
                 pins = pins[:-1]
                 set_selected_pins(self.gp, self.layer, set())
-            write_pins(self.gp, self.layer, pins)
+            if self.key != self.key0:
+                forget_pins(self.gp, self.layer, self.key)
+            if self.had_own:
+                write_pins(self.gp, self.layer, pins, self.key0)
+            else:
+                forget_pins(self.gp, self.layer, self.key0)
             _tag_redraw(context)
             return {"CANCELLED"}
         _tag_redraw(context)
@@ -623,7 +1216,7 @@ class BGP_OT_GPPuppet(Operator):
 
 
 class BGP_OT_GPPuppetClear(Operator):
-    """Delete the pins of the active layer (only the selected ones when some are selected)"""
+    """Delete the pins of the active layer on this keyframe (only the selected ones when some are selected)"""
 
     bl_idname = "bgp.gp_puppet_clear"
     bl_label = "Clear Pins"
@@ -745,6 +1338,7 @@ def _draw_settings(context, layout, _tool):
     if prefs is None:
         return
     layout.prop(prefs, "falloff")
+    layout.prop(prefs, "along_lines")
     layout.prop(prefs, "layers", text="")
     if context.mode == "EDIT_GREASE_PENCIL":
         layout.prop(prefs, "only_selected")

@@ -97,6 +97,79 @@ try:
     check("mls: natural turns are unit rotations", numpy.allclose(numpy.abs(natural), 1.0), natural)
     check("mls: a pin whose neighbours stay put has no turn of its own", abs(cmath.phase(natural[2])) < 1.0e-9, natural)
 
+    # -- along the lines --------------------------------------------------------
+    # A body (a vertical line) and an arm hanging close to it, joined at the
+    # shoulder: raising the hand must not drag the body along.
+    body = numpy.array([1j * y for y in numpy.linspace(0.0, 2.0, 21)])
+    arm_line = numpy.array([complex(0.15 * t, 2.0 - 1.4 * t) for t in numpy.linspace(0.0, 1.0, 15)])
+    figure = numpy.concatenate([body, arm_line])
+    figure_pins = numpy.array([2j, 0j, 0.15 + 0.6j])  # shoulder, hip, hand
+    raised = figure_pins.copy()
+    raised[2] = 1.3 + 1.6j
+    distances, pin_distances = puppet.line_distances(figure, [(0, 20, False), (21, 35, False)], 0.01, figure_pins)
+    straight = puppet.rigid_mls(figure, figure_pins, raised)
+    along = puppet.rigid_mls(figure, figure_pins, raised, distance2=distances ** 2)
+    body_straight = numpy.abs(straight[:21] - body).max()
+    body_along = numpy.abs(along[:21] - body).max()
+    print("FBPTEST INFO body moved: straight %.3f, along the lines %.3f" % (body_straight, body_along), flush=True)
+    check("lines: an arm next to the body bends without dragging the body", body_along < 0.25 < body_straight,
+          (body_straight, body_along))
+    arm_length = numpy.abs(numpy.diff(arm_line)).sum()
+    check("lines: the arm keeps its length", abs(numpy.abs(numpy.diff(along[21:])).sum() - arm_length) < 0.05 * arm_length)
+    check("lines: the hand goes where its pin goes", abs(along[-1] - raised[2]) < 1.0e-6, along[-1])
+    # Near the shoulder arm and body overlap, so the way is a bit shorter
+    # than arm + body, but far longer than straight across (0.62).
+    check("lines: hand to hip is measured through the shoulder", 2.8 < pin_distances[2, 1] <= arm_length + 2.0 + 1.0e-6,
+          pin_distances)
+    # Two strokes that cross are joined; a loose stroke follows the nearest pins.
+    cross = numpy.concatenate([numpy.linspace(-1, 1, 11) + 0j, 1j * numpy.linspace(-1, 1, 11), 3 + 1j * numpy.linspace(0, 1, 5)])
+    distances, _ = puppet.line_distances(cross, [(0, 10, False), (11, 21, False), (22, 26, False)], 0.01, numpy.array([-1 + 0j]))
+    check("lines: crossing strokes are joined", abs(distances[21, 0] - 2.0) < 0.05, distances[21, 0])
+    check("lines: a loose stroke falls back to the straight distance", abs(distances[22, 0] - 4.0) < 1.0e-6, distances[22, 0])
+    square = numpy.array([0, 1, 2, 2 + 1j, 2 + 2j, 1 + 2j, 2j, 1j], dtype=numpy.complex128)
+    distances, _ = puppet.line_distances(square, [(0, 7, True)], 0.01, numpy.array([0j]))
+    check("lines: a closed stroke is measured both ways", abs(distances[7, 0] - 1.0) < 1.0e-6, distances[7, 0])
+    distances, _ = puppet.line_distances(square, [(0, 7, False)], 0.01, numpy.array([0j]))
+    check("lines: an open stroke is measured one way", abs(distances[7, 0] - 7.0) < 1.0e-6, distances[7, 0])
+
+    # -- as rigid as possible along the lines ------------------------------------------
+    # A stick figure: head, body, two arms hanging next to the body, legs.
+    # Raising the right hand must leave the left arm, the legs and the head
+    # where they are, and keep the right arm's length.
+    ring = numpy.exp(1j * numpy.linspace(0.0, 2.0 * numpy.pi, 40, endpoint=False))
+    parts = [2.35j + 0.3 * ring, numpy.linspace(2.05j, 0.9j, 20), numpy.linspace(1.9j, 0.18 + 0.75j, 20),
+             numpy.linspace(1.9j, -0.18 + 0.75j, 20), numpy.linspace(0.9j, 0.25 + 0j, 20), numpy.linspace(0.9j, -0.25 + 0j, 20)]
+    figure = numpy.concatenate(parts)
+    runs, first = [], 0
+    for index, line in enumerate(parts):
+        runs.append((first, first + len(line) - 1, index == 0))
+        first += len(line)
+    figure_pins = numpy.array([2.0j, 0.9j, 0.18 + 0.75j, -0.18 + 0.75j, 0.25 + 0j, -0.25 + 0j])
+    raised = figure_pins.copy()
+    raised[2] = 1.1 + 1.9j
+    graph = puppet.LineGraph(figure, runs, 0.01)
+    distances, _ = graph.distances(figure_pins)
+    rigid = puppet.RigidLines(graph, figure_pins)
+    check("rigid: the figure is small enough to solve", rigid.usable)
+    for step in range(1, 11):
+        pose = figure_pins + (raised - figure_pins) * step / 10.0
+        guess = puppet.rigid_mls(graph.node_points, figure_pins, pose, distance2=distances[graph.nodes] ** 2)
+        rigid.solve(pose, guess, 0.2)
+    posed = rigid.evaluate(figure, numpy.arange(len(figure)))
+    moved_by = [float(numpy.abs(posed[a:b + 1] - figure[a:b + 1]).max()) for a, b, _closed in runs]
+    print("FBPTEST INFO rigid: largest move of head, body, right arm, left arm, legs:",
+          " ".join("%.3f" % value for value in moved_by), flush=True)
+    check("rigid: the hand goes where its pin goes", abs(posed[runs[2][1]] - raised[2]) < 1.0e-3, posed[runs[2][1]])
+    check("rigid: the left arm stays", moved_by[3] < 0.1, moved_by)
+    check("rigid: the legs stay", max(moved_by[4:]) < 1.0e-3, moved_by)
+    check("rigid: the head and body barely move", moved_by[0] < 0.1 and moved_by[1] < 0.1, moved_by)
+    arm_rest = numpy.abs(numpy.diff(parts[2])).sum()
+    arm_posed = numpy.abs(numpy.diff(posed[runs[2][0]:runs[2][1] + 1])).sum()
+    check("rigid: the raised arm keeps its length", abs(arm_posed - arm_rest) < 0.05 * arm_rest, (arm_rest, arm_posed))
+    rigid.solve(figure_pins, puppet.rigid_mls(graph.node_points, figure_pins, figure_pins), 1.0, 5000)
+    back = rigid.evaluate(figure, numpy.arange(len(figure)))
+    check("rigid: pins put back put the drawing back", numpy.abs(back - figure).max() < 1.0e-3, numpy.abs(back - figure).max())
+
     # -- a Grease Pencil object --------------------------------------------------
     scene = bpy.context.scene
     scene.frame_set(1)
@@ -171,6 +244,26 @@ try:
     check("keyframe: an existing keyframe is used as it is", puppet.ensure_keyframe(layer, 5).as_pointer() == key_drawing.as_pointer())
     scene.frame_set(1)
 
+    # -- pins per keyframe ---------------------------------------------------------
+    puppet.write_pins(gp, layer, [Vector((0.0, 0.0, 0.0))], 1)
+    puppet.write_pins(gp, layer, [Vector((1.0, 0.0, 1.0))], 5)
+    check("keys: each keyframe keeps its own pins",
+          [tuple(p) for p in puppet.read_pins(gp, layer, 1)] == [(0.0, 0.0, 0.0)]
+          and [tuple(p) for p in puppet.read_pins(gp, layer, 5)] == [(1.0, 0.0, 1.0)])
+    check("keys: a keyframe without pins starts with those before it",
+          [tuple(p) for p in puppet.read_pins(gp, layer, 8)] == [(1.0, 0.0, 1.0)])
+    scene.frame_set(5)
+    check("keys: the keyframe shown is the default", puppet.shown_key(layer) == 5
+          and [tuple(p) for p in puppet.read_pins(gp, layer)] == [(1.0, 0.0, 1.0)])
+    scene.frame_set(1)
+    puppet.write_pins(gp, layer, [], 5)
+    check("keys: clearing a keyframe does not bring back the pins before it", puppet.read_pins(gp, layer, 5) == [])
+    puppet.forget_pins(gp, layer, 5)
+    check("keys: forgetting a keyframe's pins shows those before it again", len(puppet.read_pins(gp, layer, 5)) == 1)
+    gp[puppet.PINS_PROPERTY] = {layer.name: [0.0, 0.0, 0.0, 2.0, 0.0, 0.0]}
+    check("keys: pins saved by the first version still read", len(puppet.read_pins(gp, layer, 3)) == 2)
+    puppet.write_pins(gp, layer, pins)
+
     # -- operators ------------------------------------------------------------------
     puppet.set_selected_pins(gp, layer, {1})
     with bpy.context.temp_override(active_object=obj, object=obj):
@@ -195,6 +288,16 @@ try:
     elapsed = time.perf_counter() - start
     print("FBPTEST INFO 100000 points, 10 pins: %.1f ms" % (elapsed * 1000.0), flush=True)
     check("speed: 100000 points and 10 pins in under half a second", elapsed < 0.5, elapsed)
+    # Along Lines measures once when a drag starts: 1000 wavy strokes.
+    rows = numpy.repeat(numpy.arange(1000), 100)
+    steps = numpy.tile(numpy.arange(100), 1000)
+    lines = steps * 0.01 + 0.05 * numpy.sin(steps * 0.3 + rows) + 1j * (rows * 0.002 + 0.01 * numpy.cos(steps * 0.2))
+    runs = [(i * 100, i * 100 + 99, False) for i in range(1000)]
+    start = time.perf_counter()
+    puppet.line_distances(lines, runs, 0.002, pins)
+    elapsed = time.perf_counter() - start
+    print("FBPTEST INFO Along Lines, 100000 points in 1000 strokes, 10 pins: %.0f ms" % (elapsed * 1000.0), flush=True)
+    check("speed: Along Lines starts a drag in under a second", elapsed < 1.0, elapsed)
 except Exception:
     traceback.print_exc()
     FAILS.append("error")

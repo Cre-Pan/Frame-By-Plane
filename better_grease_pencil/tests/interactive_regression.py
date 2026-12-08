@@ -7,7 +7,8 @@ Ctrl+Z and Redo give back exactly what the user expects:
 - shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
 - line_bend: a line bent with the gizmo leaves the next line straight.
 - quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
-- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, New Keyframe, Edit Mode.
+- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, New Keyframe
+  (with pins per keyframe), Edit Mode.
 
 The input goes through the X server (XTest), so the test needs Linux, X11 and
 a window; use Xvfb when there is no display. Vulkan needs a GPU: use OpenGL.
@@ -633,15 +634,24 @@ def case_puppet():
     # On a frame without a keyframe, a drag adds one and leaves frame 1 alone.
     bpy.context.scene.frame_set(10)
     yield 0.3
+    pins_before = [tuple(pin) for pin in _puppet_pins()]
     end = _region_point(Vector((positions()[-1][0], 0.0, positions()[-1][2])))
     yield from drag(end[0], end[1], end[0], end[1] - 100)
     layer = bpy.data.objects["GP"].data.layers.active
     numbers = sorted(int(frame.frame_number) for frame in layer.frames)
     check("puppet: New Keyframe adds a keyframe on the current frame", numbers == [1, 10], numbers)
     moved = positions()
+    pins_posed = [tuple(pin) for pin in _puppet_pins()]
     bpy.context.scene.frame_set(1)
     yield 0.3
     check("puppet: the earlier keyframe keeps its drawing", positions() == bent and moved != bent, positions()[-1])
+    check("puppet: the earlier keyframe keeps its pins where they were",
+          [tuple(pin) for pin in _puppet_pins()] == pins_before != pins_posed, (pins_before, pins_posed))
+    bpy.context.scene.frame_set(10)
+    yield 0.3
+    check("puppet: the new keyframe has the posed pins", [tuple(pin) for pin in _puppet_pins()] == pins_posed)
+    bpy.context.scene.frame_set(1)
+    yield 0.3
     # Edit Mode has the same tool.
     with override():
         bpy.ops.object.mode_set(mode="EDIT")

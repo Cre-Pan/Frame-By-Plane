@@ -8,12 +8,17 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   Arrow and Smooth, with the **Shape Gizmo** to edit the last shape (move, extrude, insert and
   delete points, handle types).
 * **Puppet** (Draw and Edit mode toolbar): pins hold the drawing like a puppet. Click to add a
-  pin, drag a pin to bend the strokes of the current frame around the other pins (a rigid
-  Moving Least Squares deformation, so lines bend without stretching); the mouse wheel turns the
-  dragged pin, Shift+click selects more pins, Alt+click or `X` deletes them, Esc cancels a drag.
-  Pins are kept per layer and stay for the next frame; **New Keyframe** (or Auto Keying) adds a
-  keyframe with a copy of the drawing before changing a frame that has none. Each drag is one
-  Undo step. Header: Falloff, Active/All Layers, Only Selected (Edit Mode), Show Pins, Clear Pins.
+  pin, drag a pin to bend the strokes of the current frame around the other pins. With
+  **Along Lines** (on by default) the drawing bends as rigidly as possible along its strokes,
+  joined where they touch or cross: raising an arm that hangs next to the body leaves the body
+  and the other arm where they are, and the arm keeps its length. Off, the pins pull whatever is
+  near them on screen (a rigid Moving Least Squares map). The mouse wheel turns the dragged pin,
+  Shift+click selects more pins, Alt+click or `X` deletes them, Esc cancels a drag.
+  Pins are kept per layer and per keyframe: a pose keeps its pins where they were posed, and a
+  keyframe without pins starts with those of the keyframe before it. **New Keyframe** (or Auto
+  Keying) adds a keyframe with a copy of the drawing before changing a frame that has none. Each
+  drag is one Undo step. Header: Falloff, Along Lines, Active/All Layers, Only Selected (Edit
+  Mode), New Keyframe, Show Pins, Clear Pins.
 * **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.
 * **Stroke and Fill colors**: separate Stroke and Fill colors for Draw and Vertex Paint (N panel >
   Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke. The
