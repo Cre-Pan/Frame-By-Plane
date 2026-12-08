@@ -18,6 +18,7 @@ _MODULE_NAMES = (
     "selection",
     "shape_tools",
     "image_filters",
+    "normal_maps",
     "openraster",
     "layer_styles",
 )

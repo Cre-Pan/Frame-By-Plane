@@ -1,7 +1,8 @@
 """Filters and color adjustments for the Image Editor, and Transform Layer.
 
-Filters: Blur, Sharpen, Add Noise, Pixelate, Make Seamless and Normal Map
-(a normal map from the image used as a height map). Adjustments:
+Filters: Blur, Sharpen, Add Noise, Pixelate, Make Seamless, and Normal Map
+(a normal map from the image used as a height map, in the Normal Map panel of
+``normal_maps``). Adjustments:
 Brightness/Contrast, Hue/Saturation/Value, Levels, Color Curves (Blender's
 curve editor) and Invert. They change the
 image the editor paints (with layers: the active layer, or its mask), only
@@ -415,15 +416,6 @@ def normal_map(height, strength=2.0, sobel=True, wrap=False, directx=False):
     return (np.stack((nx, ny, nz), axis=-1) / length[..., None] * 0.5 + 0.5).astype(np.float32)
 
 
-def _unique_image_name(name):
-    if name not in bpy.data.images:
-        return name
-    index = 1
-    while f"{name}.{index:03d}" in bpy.data.images:
-        index += 1
-    return f"{name}.{index:03d}"
-
-
 class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
     """Generate a normal map from the image used as a height map (white high, black low)"""
 
@@ -463,6 +455,10 @@ class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
         name="New Image", description="Write the normal map into a new Non-Color image and keep this one",
         default=True,
     )
+    live: BoolProperty(
+        name="Live", description="The new normal map follows this image when you paint it (Normal Map panel)",
+        default=True,
+    )
 
     def draw(self, _context):
         layout = self.layout
@@ -476,6 +472,9 @@ class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
         layout.prop(self, "convention", expand=True)
         layout.prop(self, "tileable")
         layout.prop(self, "new_image")
+        row = layout.row()
+        row.enabled = self.new_image
+        row.prop(self, "live")
 
     def normals(self, image, raw):
         """The normal map of ``raw`` as values to store, (height, width, 3)."""
@@ -512,23 +511,12 @@ class BIE_OT_ImageFilterNormalMap(_PixelOperator, Operator):
             end_preview(True)
         else:
             end_preview(False)
-        width, height = image.size
-        base = getattr(context.space_data, "image", None) or image
-        stem, dot, extension = base.name.rpartition(".")
-        if not dot or extension.lower() not in IMAGE_EXTENSIONS:
-            stem = base.name
-        name = _unique_image_name(stem + "_normal")
-        normals = self.normals(image, editing.read_pixels(image))
-        output = bpy.data.images.new(name, int(width), int(height), alpha=False, float_buffer=False)
-        output.colorspace_settings.is_data = True
-        pixels = np.ones((int(height), int(width), 4), dtype=np.float32)
-        pixels[..., :3] = normals
-        editing.write_pixels(output, pixels)
-        output.update()
-        try:
-            output.pack()  # kept in the .blend without a file on disk
-        except RuntimeError as exc:
-            warn_once("image_filters.normal_pack", "Could not pack the normal map", exc)
+        from . import normal_maps
+
+        output = normal_maps.create_map(
+            image, "NORMAL", self.live, height_from=self.source, strength=self.strength, smooth=self.detail,
+            invert=self.invert, method=self.method, convention=self.convention, tileable=self.tileable,
+        )
         context.space_data.image = output
         self.report({"INFO"}, f"Normal map: {output.name}")
         return {"FINISHED"}
@@ -807,8 +795,6 @@ class BIE_MT_image_filters(Menu):
         layout.operator(BIE_OT_ImageFilterNoise.bl_idname, icon="RNDCURVE")
         layout.operator(BIE_OT_ImageFilterPixelate.bl_idname, icon="MESH_GRID")
         layout.operator(BIE_OT_ImageFilterSeamless.bl_idname, icon="TEXTURE")
-        layout.separator()
-        layout.operator(BIE_OT_ImageFilterNormalMap.bl_idname, icon="NORMALS_FACE")
 
 
 class BIE_MT_image_adjustments(Menu):
