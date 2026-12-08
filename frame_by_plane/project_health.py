@@ -38,6 +38,7 @@ from .feature_scope import (
 )
 from .project_schema import (
     FBP_PROJECT_SCHEMA_VERSION,
+    adopt_current_layer_data,
     project_schema_status,
 )
 from .ui_list_state import mark_ui_list_draw
@@ -501,6 +502,15 @@ def scan_project_health(scene, *, repair=False):
             seen,
         )
 
+    if repair:
+        # Layers appended into a Scene that never created one arrive without
+        # the source Scene's contract; their ownership tags prove they are current.
+        try:
+            from .layers import iter_scene_fbp_rigs as _iter_scene_rigs
+            if adopt_current_layer_data(scene, tuple(_iter_scene_rigs(scene, fallback=True))):
+                repaired += 1
+        except (ImportError,) + FBP_DATA_ERRORS:
+            pass
     schema = project_schema_status(scene)
     stats["project_schema"] = int(schema.get("source_schema", 0) or 0)
     stats["project_schema_target"] = FBP_PROJECT_SCHEMA_VERSION

@@ -1145,7 +1145,9 @@ def fbp_sync_clipping_masks(context=None, *, collections=None):
                 unique_collections.append(collection)
             collection_scope = tuple(unique_collections)
         if collection_scope is None:
-            rigs = tuple(iter_scene_fbp_rigs(scene))
+            # Full refreshes follow structural changes such as Append, which
+            # adds layers before the Layer list mirror knows about them.
+            rigs = tuple(iter_scene_fbp_rigs(scene, fallback=True))
         else:
             scoped_rigs = []
             seen_rigs = set()

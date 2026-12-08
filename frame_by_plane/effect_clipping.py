@@ -225,6 +225,48 @@ def unregister_clipping_matrix_driver_namespace():
         return False
 
 
+def fbp_clipping_drivers_follow_other_camera(scene):
+    """Return whether a Clipping Mask driver reads a camera other than the active one.
+
+    Append copies the source file's camera along with a clipped layer, and the
+    layer's drivers keep reading that copy. This read-only scan lets load code
+    request a rebind only when one is needed.
+    """
+    if scene is None:
+        return False
+    camera = getattr(scene, "camera", None)
+    owners = {}
+    try:
+        for obj in tuple(scene.objects):
+            for slot in tuple(getattr(obj, "material_slots", ()) or ()):
+                tree = getattr(getattr(slot, "material", None), "node_tree", None)
+                if tree is not None:
+                    owners[tree.as_pointer()] = tree
+    except FBP_DATA_ERRORS:
+        return False
+    owners = tuple(owners.values())
+    for owner in owners:
+        try:
+            curves = tuple(
+                getattr(getattr(owner, "animation_data", None), "drivers", ()) or ()
+            )
+        except FBP_DATA_ERRORS:
+            continue
+        for curve in curves:
+            if not _fbp_clipping_driver_owned(curve):
+                continue
+            try:
+                for variable in tuple(curve.driver.variables):
+                    if not str(variable.name or "").startswith(_FBP_CLIPPING_DRIVER_MARKER):
+                        continue
+                    target = variable.targets[0].id if variable.targets else None
+                    if target is not camera:
+                        return True
+            except FBP_DATA_ERRORS:
+                continue
+    return False
+
+
 def _fbp_clipping_driver_curve(node_tree, data_path):
     try:
         return next(

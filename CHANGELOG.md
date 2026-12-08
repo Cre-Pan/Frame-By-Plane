@@ -123,6 +123,13 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Files saved with shared animation are repaired on load:** the original layer keeps its animation and pin, every copy gets its own animation and loses the inherited pin.
 - New duplicate_own_animation_regression.py (in the 7.2 feature gate).
 
+### Layers appended from another file
+
+- **Clipping Mask follows the right camera after Append:** appending a clipped layer also appends the source file's camera (as Camera.001), and the Clipping Mask kept following that copy instead of the scene's camera, also after saving and reopening. It now follows the active camera right after Append, and files saved in that state are repaired when opened. The appended Camera.001 can be deleted.
+- **The same layer appended twice gets its own ID:** the copy kept the original's internal layer ID until Project Doctor > Repair. It now gets its own ID right away (and when an older file is opened), and its plane, helpers and Grease Pencil canvases follow it. Project Doctor > Repair also moves those canvases now.
+- **No false Project Doctor error:** a project that never created a layer showed "no 7.1 project contract" after receiving appended layers, and Repair did not clear it. Such a project now gets the contract; data older than 7.1 still gets the warning.
+- New append_reconcile_regression.py (in the 7.2 feature gate).
+
 ### Masks
 
 - **One Grease Pencil Mask for several layers:** Grease Pencil Mask with several layers selected makes one mask, drawn once. Every layer is masked where the strokes are in the scene, whatever the size and position of its plane: a layer that borrows the mask gets the strokes projected onto its own plane, and follows when it moves. Before, each selected layer got its own empty mask.
