@@ -135,14 +135,14 @@ def _wants_right(self, context):
 
 def _tool_settings(self, context, *args, **kwargs):
     if not _wants_right(self, context):
-        row = self.layout.row(align=True)
+        row = self.layout.row(align=False)
         _draw_items(row, context)
     return _original("draw_tool_settings")(self, context, *args, **kwargs)
 
 
 def _mode_settings(self, context, *args, **kwargs):
     if _wants_right(self, context):
-        row = self.layout.row(align=True)
+        row = self.layout.row(align=False)
         _draw_items(row, context)
     return _original("draw_mode_settings")(self, context, *args, **kwargs)
 
