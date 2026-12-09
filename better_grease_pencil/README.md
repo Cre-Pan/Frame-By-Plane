@@ -17,8 +17,16 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   Pins are kept per layer and per keyframe: a pose keeps its pins where they were posed, and a
   keyframe without pins starts with those of the keyframe before it. **New Keyframe** (or Auto
   Keying) adds a keyframe with a copy of the drawing before changing a frame that has none. Each
-  drag is one Undo step. Header: Falloff, Along Lines, Active/All Layers, Only Selected (Edit
-  Mode), New Keyframe, Show Pins, Clear Pins.
+  drag is one Undo step. **Ctrl+click** adds a locked pin (or locks the pin under the mouse):
+  what is inside its circle stays rigid while the rest bends, loose strokes inside it (an eye in
+  a head) included; the mouse wheel while dragging a locked pin sizes its circle.
+  **In-betweens** fills the frames between the two poses around the current frame: every part of
+  the drawing turns towards the next pose a little more at each frame, so a swinging arm moves on
+  an arc and keeps its length (a straight blend of the points shortens it). Step (1 on ones, 2 on
+  twos) and Easing in the redo panel; the in-betweens are breakdown keyframes, replaced when made
+  again, and the two poses must have the same strokes (one posed from a copy of the other).
+  Header: Falloff, Along Lines, Active/All Layers, Only Selected (Edit Mode), New Keyframe, Show
+  Pins, Clear Pins, In-betweens.
 * **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.
 * **Stroke and Fill colors**: separate Stroke and Fill colors for Draw and Vertex Paint (N panel >
   Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke. The

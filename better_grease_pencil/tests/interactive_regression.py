@@ -7,8 +7,8 @@ Ctrl+Z and Redo give back exactly what the user expects:
 - shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
 - line_bend: a line bent with the gizmo leaves the next line straight.
 - quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
-- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, New Keyframe
-  (with pins per keyframe), Edit Mode.
+- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, Ctrl+click (locked
+  pins), New Keyframe (with pins per keyframe), In-betweens, Edit Mode.
 
 The input goes through the X server (XTest), so the test needs Linux, X11 and
 a window; use Xvfb when there is no display. Vulkan needs a GPU: use OpenGL.
@@ -631,6 +631,25 @@ def case_puppet():
     x_key("Alt_L", False)
     yield 0.2
     check("puppet: Alt+click deletes a pin", len(_puppet_pins()) == 2, _puppet_pins())
+    # Ctrl+click adds a locked pin; Ctrl+click on it unlocks it.
+    puppet = module("puppet_tool")
+    layer = bpy.data.objects["GP"].data.layers.active
+    x_key("Control_L", True)
+    yield from click(*middle)
+    x_key("Control_L", False)
+    yield 0.2
+    locks = puppet.read_locks(bpy.data.objects["GP"].data, layer)
+    check("puppet: Ctrl+click adds a locked pin", len(locks) == 3 and locks[-1] > 0.0 and positions() == bent, locks)
+    x_key("Control_L", True)
+    yield from click(*middle)
+    x_key("Control_L", False)
+    yield 0.2
+    locks = puppet.read_locks(bpy.data.objects["GP"].data, layer)
+    check("puppet: Ctrl+click on a locked pin unlocks it", len(locks) == 3 and locks[-1] == 0.0, locks)
+    x_key("Alt_L", True)
+    yield from click(*middle)
+    x_key("Alt_L", False)
+    yield 0.2
     # On a frame without a keyframe, a drag adds one and leaves frame 1 alone.
     bpy.context.scene.frame_set(10)
     yield 0.3
@@ -645,6 +664,18 @@ def case_puppet():
     bpy.context.scene.frame_set(1)
     yield 0.3
     check("puppet: the earlier keyframe keeps its drawing", positions() == bent and moved != bent, positions()[-1])
+    # In-betweens between frame 1 and 10, on twos.
+    with override():
+        result = bpy.ops.bgp.gp_puppet_inbetween(step=2, easing="LINEAR")
+    numbers = sorted(int(frame.frame_number) for frame in layer.frames)
+    check("puppet: In-betweens fill frames 3 to 9 on twos", result == {"FINISHED"} and numbers == [1, 3, 5, 7, 9, 10],
+          (result, numbers))
+    # Called from a script it is not an Undo step of its own: take the
+    # in-betweens away by hand for the checks that follow.
+    for number in (3, 5, 7, 9):
+        layer.frames.remove(number)
+        module("puppet_tool").forget_pins(bpy.data.objects["GP"].data, layer, number)
+    yield 0.2
     check("puppet: the earlier keyframe keeps its pins where they were",
           [tuple(pin) for pin in _puppet_pins()] == pins_before != pins_posed, (pins_before, pins_posed))
     bpy.context.scene.frame_set(10)

@@ -170,6 +170,48 @@ try:
     back = rigid.evaluate(figure, numpy.arange(len(figure)))
     check("rigid: pins put back put the drawing back", numpy.abs(back - figure).max() < 1.0e-3, numpy.abs(back - figure).max())
 
+    # -- locked pins -------------------------------------------------------------
+    # A line held at both ends, its middle locked: pulling an end bends the
+    # line, but not inside the locked circle.
+    line = numpy.linspace(0.0, 4.0, 81) + 0j
+    ends = numpy.array([0j, 4 + 0j])
+    pulled = numpy.array([0j, 2.5 + 2.5j])
+
+    def middle_bend(locks):
+        graph = puppet.LineGraph(line, [(0, 80, False)], 0.01)
+        distances, _ = graph.distances(ends)
+        rigid = puppet.RigidLines(graph, ends, locks)
+        for step in range(1, 11):
+            pose = ends + (pulled - ends) * step / 10.0
+            rigid.solve(pose, puppet.rigid_mls(graph.node_points, ends, pose, distance2=distances[graph.nodes] ** 2), 0.2)
+        bent = rigid.evaluate(line, numpy.arange(81))[28:53]
+        along = (bent[-1] - bent[0]) / abs(bent[-1] - bent[0])
+        return float(numpy.abs(((bent - bent[0]) * numpy.conj(along)).imag).max()), rigid
+
+    free_bend, _ = middle_bend([])
+    locked_bend, rigid = middle_bend([(2 + 0j, 0.6)])
+    print("FBPTEST INFO lock: middle bends %.4f free, %.4f locked" % (free_bend, locked_bend), flush=True)
+    check("lock: the locked circle does not bend", locked_bend < 0.02 < free_bend, (free_bend, locked_bend))
+    check("lock: its pin moves with it", abs(rigid.lock_positions()[0] - 2.0) > 0.5, rigid.lock_positions())
+    # A head locked with a loose eye inside: the eye moves with the head.
+    head = 2.35j + 0.3 * numpy.exp(1j * numpy.linspace(0.0, 2.0 * numpy.pi, 40, endpoint=False))
+    neck = numpy.linspace(2.05j, 0j, 30)
+    eye = numpy.array([0.1 + 2.4j, 0.12 + 2.4j])
+    drawing_points = numpy.concatenate([head, neck, eye])
+    graph = puppet.LineGraph(drawing_points, [(0, 39, True), (40, 69, False), (70, 71, False)], 0.01)
+    holds = numpy.array([0j, 2.05j])
+    distances, _ = graph.distances(holds)
+    rigid = puppet.RigidLines(graph, holds, [(2.35j, 0.4)])
+    tilted = numpy.array([0j, 1.0 + 1.8j])
+    for step in range(1, 11):
+        pose = holds + (tilted - holds) * step / 10.0
+        rigid.solve(pose, puppet.rigid_mls(graph.node_points, holds, pose, distance2=distances[graph.nodes] ** 2), 0.2)
+    posed = rigid.evaluate(drawing_points, numpy.arange(len(drawing_points)))
+    gaps_before = numpy.abs(head[:, None] - eye[None, :])
+    gaps_after = numpy.abs(posed[:40, None] - posed[None, 70:72])
+    check("lock: a loose eye inside a locked head moves with it", numpy.abs(gaps_before - gaps_after).max() < 1.0e-3
+          and numpy.abs(posed[:40] - head).max() > 0.5, numpy.abs(gaps_before - gaps_after).max())
+
     # -- a Grease Pencil object --------------------------------------------------
     scene = bpy.context.scene
     scene.frame_set(1)
@@ -263,6 +305,68 @@ try:
     gp[puppet.PINS_PROPERTY] = {layer.name: [0.0, 0.0, 0.0, 2.0, 0.0, 0.0]}
     check("keys: pins saved by the first version still read", len(puppet.read_pins(gp, layer, 3)) == 2)
     puppet.write_pins(gp, layer, pins)
+
+    # -- locks are stored with the pins ---------------------------------------------
+    puppet.write_pins(gp, layer, [Vector((0.0, 0.0, 0.0)), Vector((1.0, 0.0, 0.0))], 7, [0.0, 0.3])
+    check("lock: lock radii read back with their pins", puppet.read_locks(gp, layer, 7) == [0.0, 0.3]
+          and len(puppet.read_pins(gp, layer, 7)) == 2, puppet.read_locks(gp, layer, 7))
+    puppet.write_pins(gp, layer, [Vector((0.0, 0.0, 1.0)), Vector((1.0, 0.0, 1.0))], 7)
+    check("lock: moving the pins keeps their locks", puppet.read_locks(gp, layer, 7) == [0.0, 0.3])
+    check("lock: pins without locks read as holding", puppet.read_locks(gp, layer, 1) == [0.0] * len(puppet.read_pins(gp, layer, 1)))
+    puppet.forget_pins(gp, layer, 7)
+    puppet.write_pins(gp, layer, pins)
+
+    # -- in-betweens along arcs -------------------------------------------------------
+    figure_layer = gp.layers.new("Figure", set_active=True)
+    figure_drawing = figure_layer.frames.new(1).drawing
+    for index, line in enumerate(parts):
+        make_stroke(figure_drawing, [(z.real, z.imag) for z in line])
+        figure_drawing.strokes[index].cyclic = index == 0
+    for stroke in figure_drawing.strokes:
+        for point in stroke.points:
+            point.radius = 0.01  # thin lines: they touch only where they meet
+    figure_layer.frames.copy(1, 9)
+    pose_drawing = puppet._frame_at(figure_layer, 9).drawing
+    part = puppet.Part(figure_layer, pose_drawing, puppet._layer_to_world(obj, figure_layer), only_selected=False)
+    deformer = puppet.Deformer([part], plane, list(figure_pins), 1.0, True)
+    for step in range(1, 11):
+        deformer.apply(list(figure_pins + (raised - figure_pins) * step / 10.0))
+    puppet.write_pins(gp, figure_layer, [Vector((z.real, 0.0, z.imag)) for z in figure_pins], 1)
+    puppet.write_pins(gp, figure_layer, [Vector((z.real, 0.0, z.imag)) for z in raised], 9)
+    made, problem = puppet.make_inbetweens(obj, figure_layer, 1, step=2, easing="LINEAR")
+    frames = sorted((int(frame.frame_number), frame.keyframe_type) for frame in figure_layer.frames)
+    check("in-betweens: on twos, marked as breakdowns", made == 3 and problem is None and frames == [
+        (1, "KEYFRAME"), (3, "BREAKDOWN"), (5, "BREAKDOWN"), (7, "BREAKDOWN"), (9, "KEYFRAME")], (made, problem, frames))
+
+    def arm_of(number):
+        values = points_xz(puppet._frame_at(figure_layer, number).drawing)[runs[2][0]:runs[2][1] + 1]
+        return numpy.array([complex(x, z) for x, z in values])
+
+    start_arm, end_arm = arm_of(1), arm_of(9)
+    length = lambda arm: float(numpy.abs(numpy.diff(arm)).sum())  # noqa: E731
+    middle = arm_of(5)
+    straight_middle = 0.5 * (start_arm + end_arm)
+    print("FBPTEST INFO in-between arm length: arc %.3f, straight blend %.3f, pose %.3f"
+          % (length(middle), length(straight_middle), length(start_arm)), flush=True)
+    check("in-betweens: a swinging arm keeps its length", abs(length(middle) - length(start_arm)) < 0.03 * length(start_arm)
+          < length(start_arm) - length(straight_middle), (length(middle), length(straight_middle)))
+    shoulder = start_arm[0]
+    radius = abs(start_arm[-1] - shoulder)
+    check("in-betweens: the hand moves on an arc around the shoulder",
+          all(abs(abs(arm_of(number)[-1] - shoulder) - radius) < 0.08 * radius for number in (3, 5, 7)),
+          [abs(arm_of(number)[-1] - shoulder) for number in (3, 5, 7)])
+    check("in-betweens: the poses stay as they were", numpy.allclose(arm_of(1), start_arm) and numpy.allclose(arm_of(9), end_arm))
+    check("in-betweens: they get pins too", len(puppet.read_pins(gp, figure_layer, 5)) == len(figure_pins))
+    made, _problem = puppet.make_inbetweens(obj, figure_layer, 4, step=1, easing="EASE_IN_OUT")
+    frames = sorted(int(frame.frame_number) for frame in figure_layer.frames)
+    check("in-betweens: made again, they replace the old ones", made == 7 and frames == list(range(1, 10)), frames)
+    figure_drawing.remove_strokes(indices=[5])
+    made, problem = puppet.make_inbetweens(obj, figure_layer, 4)
+    check("in-betweens: poses with different strokes are refused", made == 0 and "strokes" in (problem or ""), problem)
+    for number in range(1, 10):
+        puppet.forget_pins(gp, figure_layer, number)
+    gp.layers.remove(figure_layer)
+    gp.layers.active = layer
 
     # -- operators ------------------------------------------------------------------
     puppet.set_selected_pins(gp, layer, {1})
