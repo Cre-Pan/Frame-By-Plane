@@ -172,10 +172,14 @@ def _chosen_value(gp, layer, key):
     if not stored:
         return None
     if key in stored:
-        chosen = key
-    else:
-        earlier = [number for number in stored if number < key]
-        chosen = earlier[-1] if earlier else stored[0]
+        return entry[str(key)]
+    earlier = [number for number in stored if number < key]
+    chosen = earlier[-1] if earlier else stored[0]
+    # Pins only carry over to a copy of that keyframe's drawing (as New
+    # Keyframe makes): on a drawing of its own they would hold nothing.
+    here, there = _frame_at(layer, key), _frame_at(layer, chosen)
+    if here is not None and there is not None and not _same_strokes(here.drawing, there.drawing):
+        return None
     return entry[str(chosen)]
 
 
@@ -1208,6 +1212,16 @@ class BGP_OT_GPPuppet(Operator):
 
     extend: BoolProperty(name="Extend", default=False, options={"SKIP_SAVE"})
     delete: BoolProperty(name="Delete", default=False, options={"SKIP_SAVE"})
+    transform: EnumProperty(
+        name="Transform",
+        items=(
+            ("NONE", "None", "Click and drag"),
+            ("MOVE", "Move", "Move the selected pins with the mouse (G)"),
+            ("ROTATE", "Rotate", "Turn the selected pins around their center (R); one pin turns the drawing around it"),
+            ("SCALE", "Scale", "Spread the selected pins from their center, or bring them closer (S)"),
+        ),
+        default="NONE", options={"SKIP_SAVE"},
+    )
     lock: BoolProperty(
         name="Lock",
         description="Add a locked pin, or lock or unlock the pin under the mouse: what is inside a locked pin's circle does not bend",
@@ -1233,8 +1247,12 @@ class BGP_OT_GPPuppet(Operator):
         had_own = has_own_pins(gp, layer, key)
         pins = read_pins(gp, layer, key)
         locks = read_locks(gp, layer, key)
-        hit = pin_under_mouse(obj, pins, region, rv3d, mouse)
         selection = selected_pins(gp, layer, len(pins))
+        if self.transform != "NONE":
+            if not selection:
+                return {"PASS_THROUGH"}  # no pins picked: Blender's own G, R, S
+            return self._start_transform(context, obj, gp, layer, key, had_own, pins, locks, selection, mouse)
+        hit = pin_under_mouse(obj, pins, region, rv3d, mouse)
         if self.delete:
             if hit < 0:
                 return {"CANCELLED"}
@@ -1266,7 +1284,8 @@ class BGP_OT_GPPuppet(Operator):
             selection = selection ^ {hit}
             set_selected_pins(gp, layer, selection)
             _tag_redraw(context)
-            return {"FINISHED"}
+            # Selecting pins changes no data: no Undo step for it.
+            return {"CANCELLED"}
         elif hit not in selection:
             selection = {hit}
         set_selected_pins(gp, layer, selection)
@@ -1292,6 +1311,38 @@ class BGP_OT_GPPuppet(Operator):
         self.dragged = False
         _ACTIVE.clear()
         _ACTIVE.update(key=_selection_key(gp, layer), moving=set(self.moving), angle=0.0, pin=hit,
+                       lock=self.moving_locks)
+        context.window_manager.modal_handler_add(self)
+        _tag_redraw(context)
+        return {"RUNNING_MODAL"}
+
+    def _start_transform(self, context, obj, gp, layer, key, had_own, pins, locks, selection, mouse):
+        region, rv3d = context.region, context.region_data
+        plane = view_plane(context, region, rv3d, obj)
+        holding = sorted(index for index in selection if not locks[index])
+        self.obj, self.gp, self.layer = obj, gp, layer
+        self.region, self.rv3d, self.plane = region, rv3d, plane
+        self.pins0 = [Vector(pin) for pin in pins]
+        self.locks0 = list(locks)
+        self.locks = list(locks)
+        self.key0 = self.key = key
+        self.had_own = had_own
+        self.moving_locks = not holding
+        self.moving = holding or sorted(selection)
+        self.hit = self.moving[0]
+        self.added = False
+        self.press_mouse = mouse
+        self.press = _mouse_on_plane(plane, region, rv3d, mouse)
+        world = obj.matrix_world
+        flats = [plane.to2d(world @ pins[index]) for index in self.moving]
+        self.center = sum(flats, 0j) / len(flats)
+        self.angle = 0.0
+        self.wheel = 0
+        self.turned = False
+        self.deformer = None
+        self.dragged = False
+        _ACTIVE.clear()
+        _ACTIVE.update(key=_selection_key(gp, layer), moving=set(self.moving), angle=0.0, pin=self.hit,
                        lock=self.moving_locks)
         context.window_manager.modal_handler_add(self)
         _tag_redraw(context)
@@ -1341,14 +1392,30 @@ class BGP_OT_GPPuppet(Operator):
             height = (world @ self.pins0[index] - self.plane.origin).dot(self.plane.n)
             return to_object @ self.plane.to3d(flat, height)
 
+        target = {index: self.rest_all[index] + delta for index in self.moving}
+        size = 1.0
+        if self.transform in {"ROTATE", "SCALE"}:
+            target = {index: self.rest_all[index] for index in self.moving}
+            start = self.press - self.center
+            now = point - self.center
+            if abs(start) > 1.0e-9 and abs(now) > 1.0e-9:
+                change = now / start
+                if self.transform == "ROTATE":
+                    change /= abs(change)
+                    self.angle = math.atan2(change.imag, change.real)
+                    # Pins that hold the drawing turn it with them.
+                    self.turned = not self.moving_locks
+                else:
+                    change = size = abs(change)
+                target = {index: self.center + change * (self.rest_all[index] - self.center) for index in self.moving}
         pins = [Vector(pin) for pin in self.pins0]
         locks = list(self.locks0)
         for index in self.moving:
-            pins[index] = placed(index, self.rest_all[index] + delta)
+            pins[index] = placed(index, target[index])
             if self.moving_locks:
-                locks[index] = self.locks0[index] * (1.1 ** self.wheel)
+                locks[index] = self.locks0[index] * (1.1 ** self.wheel) * size
         if self.deformer is not None and self.deformer.parts:
-            moved = [self.rest_all[index] + (delta if index in self.moving else 0.0) for index in self.holding]
+            moved = [target.get(index, self.rest_all[index]) for index in self.holding]
             turned = [self.holding.index(index) for index in self.moving] if self.turned else ()
             self.deformer.apply(moved, turned, self.angle)
             for index, where in zip(self.locked, self.deformer.lock_positions()):
@@ -1369,7 +1436,8 @@ class BGP_OT_GPPuppet(Operator):
                 self.angle -= _ROTATE_STEP
                 self.wheel -= 1
                 self.turned = not self.moving_locks
-            if not self.dragged and (mouse - self.press_mouse).length < _DRAG_PX and not self.wheel:
+            if (not self.dragged and self.transform == "NONE"
+                    and (mouse - self.press_mouse).length < _DRAG_PX and not self.wheel):
                 return {"RUNNING_MODAL"}
             try:
                 if not self.dragged:
@@ -1381,7 +1449,7 @@ class BGP_OT_GPPuppet(Operator):
             _ACTIVE["angle"] = 0.0 if self.moving_locks else self.angle
             _tag_redraw(context)
             return {"RUNNING_MODAL"}
-        if event.type == "LEFTMOUSE" and event.value == "RELEASE":
+        if event.type == "LEFTMOUSE" and event.value == ("PRESS" if self.transform != "NONE" else "RELEASE"):
             return self._end(context, cancel=False)
         if event.type in {"RIGHTMOUSE", "ESC"} and event.value == "PRESS":
             return self._end(context, cancel=True)
@@ -1408,6 +1476,9 @@ class BGP_OT_GPPuppet(Operator):
             _tag_redraw(context)
             return {"CANCELLED"}
         _tag_redraw(context)
+        if not self.dragged and not self.added:
+            # A click that only picked a pin changes no data: no Undo step.
+            return {"CANCELLED"}
         return {"FINISHED"}
 
 
@@ -1747,6 +1818,29 @@ class BGP_OT_GPPuppetClear(Operator):
         return {"FINISHED"}
 
 
+class BGP_OT_GPPuppetSelectAll(Operator):
+    """Select or deselect all the pins of the active layer (in Edit Mode the points too, as usual)"""
+
+    bl_idname = "bgp.gp_puppet_select_all"
+    bl_label = "Select All Pins"
+    bl_options = {"INTERNAL"}
+
+    action: EnumProperty(
+        name="Action",
+        items=(("SELECT", "Select", "Select all the pins"), ("DESELECT", "Deselect", "Deselect all the pins")),
+        default="SELECT",
+    )
+
+    def invoke(self, context, event):
+        _obj, gp, layer = _gp_context(context)
+        if layer is not None:
+            count = len(read_pins(gp, layer))
+            set_selected_pins(gp, layer, set(range(count)) if self.action == "SELECT" else set())
+            _tag_redraw(context)
+        # Let Blender's own Select All run too (the points in Edit Mode).
+        return {"PASS_THROUGH"}
+
+
 def _tag_redraw(context):
     area = getattr(context, "area", None)
     if area is not None:
@@ -1871,6 +1965,11 @@ def _keymap():
         (op, {"type": "LEFTMOUSE", "value": "PRESS", "shift": True}, {"properties": [("extend", True)]}),
         (op, {"type": "LEFTMOUSE", "value": "PRESS", "alt": True}, {"properties": [("delete", True)]}),
         (op, {"type": "LEFTMOUSE", "value": "PRESS", "ctrl": True}, {"properties": [("lock", True)]}),
+        ("bgp.gp_puppet_select_all", {"type": "A", "value": "PRESS"}, {"properties": [("action", "SELECT")]}),
+        ("bgp.gp_puppet_select_all", {"type": "A", "value": "PRESS", "alt": True}, {"properties": [("action", "DESELECT")]}),
+        (op, {"type": "G", "value": "PRESS"}, {"properties": [("transform", "MOVE")]}),
+        (op, {"type": "R", "value": "PRESS"}, {"properties": [("transform", "ROTATE")]}),
+        (op, {"type": "S", "value": "PRESS"}, {"properties": [("transform", "SCALE")]}),
         (BGP_OT_GPPuppetClear.bl_idname, {"type": "X", "value": "PRESS"}, {"properties": [("only_selected", True)]}),
         (BGP_OT_GPPuppetClear.bl_idname, {"type": "DEL", "value": "PRESS"}, {"properties": [("only_selected", True)]}),
         (BGP_OT_GPPuppetHover.bl_idname, {"type": "MOUSEMOVE", "value": "ANY", "any": True}, None),
@@ -1881,7 +1980,8 @@ _DESCRIPTION = (
     "Bend the drawing with pins: click adds a pin, drag a pin to move it and bend the strokes around the other pins. "
     "Ctrl+click adds a locked pin (what is inside its circle stays rigid) or locks a pin. "
     "Shift+click selects more pins, Alt+click deletes a pin, X deletes the selected pins, "
-    "the mouse wheel turns the pins while dragging, or sizes a locked pin's circle"
+    "the mouse wheel turns the pins while dragging, or sizes a locked pin's circle. "
+    "G, R and S move, turn and scale the selected pins"
 )
 
 
@@ -1935,7 +2035,8 @@ def _unregister_tools():
             pass
 
 
-classes = (BGP_GPPuppetSettings, BGP_OT_GPPuppet, BGP_OT_GPPuppetClear, BGP_OT_GPPuppetInbetween, BGP_OT_GPPuppetHover)
+classes = (BGP_GPPuppetSettings, BGP_OT_GPPuppet, BGP_OT_GPPuppetClear, BGP_OT_GPPuppetSelectAll, BGP_OT_GPPuppetInbetween,
+           BGP_OT_GPPuppetHover)
 
 
 def register():

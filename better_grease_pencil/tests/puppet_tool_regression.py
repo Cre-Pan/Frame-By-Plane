@@ -294,6 +294,15 @@ try:
           and [tuple(p) for p in puppet.read_pins(gp, layer, 5)] == [(1.0, 0.0, 1.0)])
     check("keys: a keyframe without pins starts with those before it",
           [tuple(p) for p in puppet.read_pins(gp, layer, 8)] == [(1.0, 0.0, 1.0)])
+    # A keyframe drawn anew (not a copy) does not show the pins before it.
+    fresh = layer.frames.new(8).drawing
+    make_stroke(fresh, [(0.0, 0.0), (1.0, 1.0)])
+    check("keys: a drawing of its own does not get the pins before it", puppet.read_pins(gp, layer, 8) == [],
+          puppet.read_pins(gp, layer, 8))
+    layer.frames.remove(8)
+    layer.frames.copy(5, 8)
+    check("keys: a copy of the keyframe before gets its pins", len(puppet.read_pins(gp, layer, 8)) == 1)
+    layer.frames.remove(8)
     scene.frame_set(5)
     check("keys: the keyframe shown is the default", puppet.shown_key(layer) == 5
           and [tuple(p) for p in puppet.read_pins(gp, layer)] == [(1.0, 0.0, 1.0)])

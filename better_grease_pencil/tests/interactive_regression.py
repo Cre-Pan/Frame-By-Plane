@@ -7,8 +7,9 @@ Ctrl+Z and Redo give back exactly what the user expects:
 - shape_gizmo: shape tool, Shape Gizmo drags, a cancelled drag, header fields.
 - line_bend: a line bent with the gizmo leaves the next line straight.
 - quick_shape: two steps (the stroke, then the shape); Automerge survives Undo.
-- puppet: pins, a drag is one Undo step, Esc, the wheel, Alt+click, Ctrl+click (locked
-  pins), New Keyframe (with pins per keyframe), In-betweens, Edit Mode.
+- puppet: pins, a drag is one Undo step, picking a pin is none, Esc, the wheel, Alt+click,
+  Ctrl+click (locked pins), G and R, A and Alt+A, New Keyframe (with pins per keyframe),
+  In-betweens, Edit Mode.
 
 The input goes through the X server (XTest), so the test needs Linux, X11 and
 a window; use Xvfb when there is no display. Vulkan needs a GPU: use OpenGL.
@@ -649,6 +650,56 @@ def case_puppet():
     x_key("Alt_L", True)
     yield from click(*middle)
     x_key("Alt_L", False)
+    yield 0.2
+    # Picking a pin is no Undo step: Ctrl+Z after it undoes the step before.
+    count = len(_puppet_pins())
+    yield from click(*middle)
+    yield 0.2
+    end_pin = _region_point(_puppet_pins()[1])
+    yield from click(*end_pin)
+    yield 0.2
+    undo()
+    yield 0.4
+    check("puppet: picking a pin is no Undo step", len(_puppet_pins()) == count and positions() == bent,
+          (count, _puppet_pins()))
+    # G, R and S move, turn and scale the selected pins, bending the drawing.
+    for key, name in (("g", "G"), ("r", "R")):
+        end_pin = _region_point(_puppet_pins()[1])
+        yield from click(*end_pin)
+        yield 0.2
+        before_pin = tuple(_puppet_pins()[1])
+        move(end_pin[0] + 20, end_pin[1] + 20)
+        yield 0.15
+        tap(key)
+        yield 0.2
+        for i in range(1, 6):
+            move(end_pin[0] + 20 - 8 * i, end_pin[1] + 20 + 12 * i)
+            yield 0.05
+        x_button(1, True)
+        yield 0.15
+        x_button(1, False)
+        yield 0.4
+        changed = positions() != bent
+        if name == "G":
+            changed = changed and tuple(_puppet_pins()[1]) != before_pin
+        check("puppet: " + name + " moves the selected pins and bends the drawing", changed, positions()[-1])
+        undo()
+        yield 0.4
+        check("puppet: one Undo puts " + name + " back", positions() == bent, positions()[-1])
+    # Alt+A deselects the pins: G then is Blender's own (nothing in Draw Mode).
+    move(*middle)
+    yield 0.1
+    tap("a", ("Alt_L",))
+    yield 0.2
+    puppet = module("puppet_tool")
+    gp_data = bpy.data.objects["GP"].data
+    check("puppet: Alt+A deselects the pins",
+          not puppet.selected_pins(gp_data, gp_data.layers.active, len(_puppet_pins())))
+    tap("a")
+    yield 0.2
+    check("puppet: A selects all the pins",
+          len(puppet.selected_pins(gp_data, gp_data.layers.active, len(_puppet_pins()))) == len(_puppet_pins()))
+    tap("a", ("Alt_L",))
     yield 0.2
     # On a frame without a keyframe, a drag adds one and leaves frame 1 alone.
     bpy.context.scene.frame_set(10)

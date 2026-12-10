@@ -14,8 +14,12 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   and the other arm where they are, and the arm keeps its length. Off, the pins pull whatever is
   near them on screen (a rigid Moving Least Squares map). The mouse wheel turns the dragged pin,
   Shift+click selects more pins, Alt+click or `X` deletes them, Esc cancels a drag.
-  Pins are kept per layer and per keyframe: a pose keeps its pins where they were posed, and a
-  keyframe without pins starts with those of the keyframe before it. **New Keyframe** (or Auto
+  **G**, **R** and **S** move, turn (one pin alone turns the drawing around it) and scale the
+  selected pins, bending the drawing; **A** and **Alt+A** select and deselect all the pins.
+  Picking a pin is no Undo step. Pins are kept per layer and per keyframe: a pose keeps its pins
+  where they were posed, and a keyframe without pins starts with those of the keyframe before
+  it when its drawing is a copy of that one (a frame drawn anew starts without pins). A pin
+  holds every stroke under it, strokes drawn over it later included. **New Keyframe** (or Auto
   Keying) adds a keyframe with a copy of the drawing before changing a frame that has none. Each
   drag is one Undo step. **Ctrl+click** adds a locked pin (or locks the pin under the mouse):
   what is inside its circle stays rigid while the rest bends, loose strokes inside it (an eye in
