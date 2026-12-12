@@ -89,16 +89,19 @@ def build_scene(work):
         assert result == {'FINISHED'}, result
     import_ms = (time.perf_counter() - started) * 1000.0
     geo = module("geometry_nodes")
-    started = time.perf_counter()
-    added = 0
-    for index, rig in enumerate(rigs()):
-        if index % 3 == 0:
-            for effect_id in GEOMETRY_EFFECTS:
-                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
-        if index % 2 == 0:
-            for effect_id in SHADER_EFFECTS:
-                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
-    effects_ms = (time.perf_counter() - started) * 1000.0
+    counter = {"added": 0}
+
+    def add_effects():
+        for index, rig in enumerate(rigs()):
+            if index % 3 == 0:
+                for effect_id in GEOMETRY_EFFECTS:
+                    counter["added"] += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+            if index % 2 == 0:
+                for effect_id in SHADER_EFFECTS:
+                    counter["added"] += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+
+    effects_ms = profiled("add effects", add_effects, top=25)
+    added = counter["added"]
     scene = bpy.context.scene
     scene.frame_start = 1
     scene.frame_end = max(FRAMES, SEQUENCE_LENGTH)
@@ -170,6 +173,47 @@ def list_refreshes(scene):
     return run
 
 
+def _fbp_handler_entries():
+    entries = []
+    for list_name in ("frame_change_pre", "frame_change_post", "depsgraph_update_pre", "depsgraph_update_post"):
+        handlers = getattr(bpy.app.handlers, list_name)
+        for function in list(handlers):
+            if str(getattr(function, "__module__", "") or "").startswith(PACKAGE):
+                entries.append((handlers, function))
+    return entries
+
+
+def frame_cost_breakdown(scene):
+    """Split a frame between add-on handlers, geometry effects and the rest."""
+    results = {"all_on": timed_frames(scene)}
+    entries = _fbp_handler_entries()
+    for handlers, function in entries:
+        handlers.remove(function)
+    try:
+        results["fbp_handlers_off"] = timed_frames(scene)
+        modifiers = [
+            modifier
+            for rig in rigs()
+            for obj in (rig, *getattr(rig, "children_recursive", ()))
+            for modifier in getattr(obj, "modifiers", ())
+            if modifier.type == 'NODES' and modifier.show_viewport
+        ]
+        for modifier in modifiers:
+            modifier.show_viewport = False
+        try:
+            results["handlers_and_geometry_nodes_off"] = timed_frames(scene)
+        finally:
+            for modifier in modifiers:
+                modifier.show_viewport = True
+        results["geometry_nodes_modifiers"] = len(modifiers)
+    finally:
+        for handlers, function in entries:
+            handlers.append(function)
+    results["fbp_handlers"] = [getattr(function, "__name__", "?") for _handlers, function in entries]
+    print(f"FBP_PROFILE frame breakdown: {results}")
+    return results
+
+
 def main():
     addon = importlib.import_module(PACKAGE)
     addon.register()
@@ -181,6 +225,7 @@ def main():
                 scene.frame_set(1 + offset)
             before = timed_frames(scene)
             print(f"FBP_PROFILE frame timing: {before}")
+            frame_cost_breakdown(scene)
             profiled("playback frame_set", frame_sweep(scene))
             profiled("depsgraph edits", depsgraph_edits(scene))
             try:
