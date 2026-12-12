@@ -58,9 +58,9 @@ Both scripts normalize ZIP metadata after Blender's build so identical source pr
 1. Commit source and documentation to a release branch.
 2. Open a pull request and let repository validation complete.
 3. Create the semantic tag `vX.Y.Z` (for example `v10.0.1`) on the tested release commit.
-4. Set the release title to `Frame By Plane X.Y.Z`.
-5. Paste `release-notes/X.Y.Z.md` into the GitHub Release.
-6. Attach all platform-specific ZIP files and `SHA256SUMS.txt`.
+4. The tag runs the Blender 5.3 native release gate. When every platform passes, its `draft-release` job creates a **draft** GitHub Release titled `Frame By Plane X.Y.Z`, with `release-notes/X.Y.Z.md` as notes and the five platform ZIPs, the three Better add-on ZIPs and `SHA256SUMS.txt` attached.
+5. Download the ZIPs from the draft and test them.
+6. If a fix is needed, delete the draft and the tag, fix, and tag again.
 7. Verify the latest-release link, README asset names, repository description, topics and Wiki navigation.
 8. Publish the release.
 
