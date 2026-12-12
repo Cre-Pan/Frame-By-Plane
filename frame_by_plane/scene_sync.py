@@ -2517,6 +2517,76 @@ def _fbp_dispatch_shared_depsgraph_observers(scene, depsgraph, updates, update_m
             )
 
 @bpy.app.handlers.persistent
+def fbp_reconcile_scene_layers(scene):
+    """Adopt layers that arrived from another file (Append, Link to Scene).
+
+    Copied layers keep the source layer's stable ID, so a file that receives
+    the same layer twice, or a copy of a layer it already has, ends up with
+    two layers sharing one ID. The copy gets a new ID and its helpers are
+    re-tagged. A Scene that received current layers without having created
+    any gets the project contract the source Scene had.
+    """
+    if scene is None:
+        return False
+    try:
+        rigs = tuple(iter_scene_fbp_rigs(scene, fallback=True))
+    except FBP_DATA_ERRORS:
+        return False
+    if not rigs:
+        return False
+    changed = False
+    try:
+        from .identifiers import repair_scene_identities, stable_id
+        from .ownership import audit_scene_ownership
+        from .project_schema import adopt_current_layer_data
+    except ImportError:
+        return False
+    layer_ids = [stable_id(rig, "LAYER") for rig in rigs]
+    layer_ids = [layer_id for layer_id in layer_ids if layer_id]
+    if len(set(layer_ids)) != len(layer_ids):
+        try:
+            result = repair_scene_identities(
+                scene, repair_duplicates=True, create_missing=False
+            )
+            repaired = int(
+                (result.get("stats", {}) or {}).get("duplicate_layer_ids_repaired", 0) or 0
+            )
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn("Could not give copied layers their own ID", exc)
+            repaired = 0
+        if repaired:
+            changed = True
+            try:
+                audit_scene_ownership(scene, repair=True)
+            except FBP_DATA_ERRORS as exc:
+                fbp_warn("Could not re-tag the helpers of copied layers", exc)
+    try:
+        changed = bool(adopt_current_layer_data(scene, rigs)) or changed
+    except FBP_DATA_ERRORS:
+        pass
+    return changed
+
+
+def fbp_schedule_scene_layer_reconcile(scene):
+    """Run fbp_reconcile_scene_layers() from the safe idle dispatcher."""
+    try:
+        scene_name = str(getattr(scene, "name", "") or "")
+    except FBP_DATA_ERRORS:
+        return False
+    if not scene_name:
+        return False
+
+    def _reconcile():
+        target = bpy.data.scenes.get(scene_name)
+        if target is not None:
+            fbp_reconcile_scene_layers(target)
+        return None
+
+    return fbp_safe_tasks.schedule_once(
+        f"fbp.reconcile_scene_layers:{scene_name}", _reconcile, first_interval=0.05
+    )
+
+
 def fbp_depsgraph_native_ops_handler(scene, depsgraph):
     """Observe native X/Delete and Shift+D, then defer every mutation.
 
@@ -2620,6 +2690,8 @@ def fbp_depsgraph_native_ops_handler(scene, depsgraph):
             )
         topology_changed = _fbp_scene_object_count_changed(scene, update=True)
         if topology_changed:
+            # Appended or linked layers bring the source file's IDs.
+            fbp_schedule_scene_layer_reconcile(scene)
             if fbp_schedule_clipping_mask_sync is not None:
                 fbp_schedule_clipping_mask_sync(scene)
             if fbp_schedule_object_mask_binding_sync is not None:

@@ -104,6 +104,33 @@ def ensure_package_asset_identity(asset, *, preferred=""):
     return ensure_stable_id(asset, "PACKAGE_ASSET", preferred=preferred)
 
 
+def _rekey_gp_canvases_owned_by(rig, layer_id):
+    """Move Grease Pencil canvases that point at *rig* to its new layer ID.
+
+    A copied layer (Append, Shift+D) also copies its canvases, whose owner
+    pointer already targets the copy. Their saved owner ID still names the
+    original layer, and it must follow the copy's repaired ID.
+    """
+    try:
+        import bpy
+        objects = tuple(bpy.data.objects)
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        return 0
+    changed = 0
+    for obj in objects:
+        try:
+            if not bool(obj.get("fbp_is_gp_canvas", False)):
+                continue
+            if getattr(obj, "fbp_gp_canvas_owner", None) is not rig:
+                continue
+            if str(obj.get("fbp_gp_owner_id", "") or "") != layer_id:
+                obj["fbp_gp_owner_id"] = layer_id
+                changed += 1
+        except FBP_DATA_ERRORS:
+            continue
+    return changed
+
+
 def repair_scene_identities(scene, *, repair_duplicates=True, create_missing=True):
     """Add missing identities and optionally repair duplicated current layer IDs."""
     stats = {
@@ -160,6 +187,7 @@ def repair_scene_identities(scene, *, repair_duplicates=True, create_missing=Tru
                     plane = None
                 if plane is not None:
                     assign_stable_id(plane, "LAYER", replacement)
+                _rekey_gp_canvases_owned_by(rig, replacement)
                 layer_id = replacement
                 stats["duplicate_layer_ids_repaired"] += 1
             else:

@@ -1347,6 +1347,26 @@ def fbp_deferred_load_post_rebuild():
             exc,
         )
 
+    # A file saved after an Append without the add-on can hold copied layer IDs
+    # and Clipping drivers bound to the source file's camera.
+    for scene in tuple(getattr(bpy.data, "scenes", ()) or ()):
+        try:
+            _scene_sync.fbp_reconcile_scene_layers(scene)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn_once(
+                "reconcile_scene_layers_load",
+                "Could not reconcile copied layers after loading the file",
+                exc,
+            )
+    try:
+        from .effect_clipping import fbp_clipping_drivers_follow_other_camera
+        from .geometry_nodes import fbp_schedule_clipping_mask_sync
+        active_scene = getattr(bpy.context, "scene", None)
+        if fbp_clipping_drivers_follow_other_camera(active_scene):
+            fbp_schedule_clipping_mask_sync(active_scene)
+    except (ImportError,) + FBP_DATA_ERRORS:
+        pass
+
     fbp_subscribe_scene_msgbus()
     fbp_reload_custom_ui_icons_after_main_replacement()
     fbp_register_timer_once(fbp_deferred_scene_sync, 0.12)

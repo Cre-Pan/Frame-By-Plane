@@ -62,6 +62,31 @@ def mark_scene_current(scene):
         return False
 
 
+def adopt_current_layer_data(scene, rigs):
+    """Stamp a Scene that received current layers from another file.
+
+    Append and Link to Scene bring layer objects without the source Scene's
+    contract keys, so a project that never created a layer would report a
+    missing baseline. Every layer created since the 7.1 baseline carries the
+    LAYER_RIG ownership record, which proves the data is current. A Scene
+    with any untagged layer keeps its warning: that data predates 7.1.
+    """
+    if scene is None or _scene_schema(scene) != 0:
+        return False
+    rigs = tuple(rigs or ())
+    if not rigs:
+        return False
+    try:
+        for rig in rigs:
+            if not bool(rig.get("fbp_managed", False)):
+                return False
+            if str(rig.get("fbp_owner_role", "") or "").upper() != "LAYER_RIG":
+                return False
+    except FBP_DATA_ERRORS:
+        return False
+    return mark_scene_current(scene)
+
+
 def project_schema_status(scene):
     """Return a read-only status for Project Doctor and diagnostics."""
     source = _scene_schema(scene)
