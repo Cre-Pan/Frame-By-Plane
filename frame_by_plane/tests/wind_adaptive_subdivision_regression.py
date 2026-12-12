@@ -68,7 +68,9 @@ def evaluated_faces(obj, group, level):
         item for item in group.interface.items_tree
         if getattr(item, "in_out", "") == 'INPUT' and item.name == "Subdivision"
     )
-    modifier[socket.identifier] = level
+    assert module("effect_modifier_inputs")._fbp_modifier_input_set(
+        modifier, socket.identifier, level
+    ) or level == socket.default_value, level
     depsgraph = bpy.context.evaluated_depsgraph_get()
     depsgraph.update()
     evaluated = obj.evaluated_get(depsgraph)
