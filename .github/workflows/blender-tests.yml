@@ -160,6 +160,15 @@ jobs:
           "$blender" --command extension build --source-dir better_timeline --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_timeline-*.zip
 
+      - name: Upload the better_timeline package
+        if: matrix.series == '5.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: better_timeline-package
+          path: work/dist/better_timeline-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Background tests
         shell: bash
         run: |
@@ -242,6 +251,15 @@ jobs:
           "$blender" --command extension build --source-dir better_grease_pencil --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_grease_pencil-*.zip
 
+      - name: Upload the better_grease_pencil package
+        if: matrix.series == '5.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: better_grease_pencil-package
+          path: work/dist/better_grease_pencil-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Background tests
         shell: bash
         run: |
@@ -321,6 +339,15 @@ jobs:
           mkdir -p work/dist
           "$blender" --command extension build --source-dir better_image_editor --output-dir work/dist
           "$blender" --command extension install-file -r user_default -e work/dist/better_image_editor-*.zip
+
+      - name: Upload the better_image_editor package
+        if: matrix.series == '5.3'
+        uses: actions/upload-artifact@v4
+        with:
+          name: better_image_editor-package
+          path: work/dist/better_image_editor-*.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Background tests
         shell: bash
