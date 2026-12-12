@@ -4099,12 +4099,14 @@ def _test_generic_mesh_apply_enabled(_module):
     input_id = geo._fbp_interface_socket_for_name(geo._fbp_interface_inputs(current.node_group), 'Mirror X')
     assert input_id
     geo._fbp_modifier_input_set(current, input_id, True)
-    original_validator = geo.fbp_validate_generic_mesh_object
-    geo.fbp_validate_generic_mesh_object = lambda *_args, **_kwargs: (False, "forced runner rollback")
+    # The validator is patched where the mesh effect code looks it up.
+    generic_mesh = importlib.import_module(f"{PACKAGE}.effect_generic_mesh")
+    original_validator = generic_mesh.fbp_validate_generic_mesh_object
+    generic_mesh.fbp_validate_generic_mesh_object = lambda *_args, **_kwargs: (False, "forced runner rollback")
     try:
         assert not geo.fbp_apply_geometry_effect_to_mesh_object(obj, effect_id, scene=bpy.context.scene)
     finally:
-        geo.fbp_validate_generic_mesh_object = original_validator
+        generic_mesh.fbp_validate_generic_mesh_object = original_validator
     assert current.name == "FBP Mesh Effect — Rollback Sentinel"
     assert geo.fbp_modifier_input_get(current, input_id) is True
 
@@ -4141,18 +4143,18 @@ def _test_generic_mesh_apply_enabled(_module):
     failing_artist = failing_obj.modifiers.new(name="Artist Modifier — Atomic", type="NODES")
     failing_artist.node_group = node_group
 
-    original_validator = geo.fbp_validate_generic_mesh_object
+    original_validator = generic_mesh.fbp_validate_generic_mesh_object
     def atomic_validator(target, *_args, **_kwargs):
         if target == failing_obj:
             return False, "forced atomic batch failure"
         return original_validator(target, *_args, **_kwargs)
-    geo.fbp_validate_generic_mesh_object = atomic_validator
+    generic_mesh.fbp_validate_generic_mesh_object = atomic_validator
     try:
         changed, failure = geo.fbp_apply_geometry_effect_to_mesh_objects(
             (obj, failing_obj), effect_id, scene=bpy.context.scene
         )
     finally:
-        geo.fbp_validate_generic_mesh_object = original_validator
+        generic_mesh.fbp_validate_generic_mesh_object = original_validator
     assert changed == 0 and "rolled back" in failure, (changed, failure)
     restored_owned = [m for m in obj.modifiers if metadata(m).get("fbp_generic_mesh_effect", False)]
     assert len(restored_owned) == 1
