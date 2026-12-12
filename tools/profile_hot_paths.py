@@ -211,7 +211,7 @@ def frame_cost_breakdown(scene):
         for modifier in modifiers:
             effect_id = geo._fbp_geometry_effect_id_for_modifier(modifier) or "BASE"
             name = getattr(getattr(modifier, "node_group", None), "name", "?")
-            key = effect_id if effect_id != "BASE" else f"BASE:{name.split('.')[0]}"
+            key = effect_id if effect_id != "BASE" else f"BASE:{name.split(' • ')[0].split('.')[0]}"
             groups.setdefault(key, []).append(modifier)
         per_group = {}
         for key, members in sorted(groups.items()):
@@ -234,6 +234,67 @@ def frame_cost_breakdown(scene):
     return results
 
 
+def handler_spikes(scene):
+    """Time every add-on handler call and profile only the slow ones."""
+    timings = {}
+    slow_profiles = {}
+    wrapped = []
+    for handlers, function in _fbp_handler_entries():
+        name = getattr(function, "__name__", "?")
+
+        def make(function=function, name=name):
+            def timed(*args):
+                profiler = cProfile.Profile()
+                started = time.perf_counter()
+                profiler.enable()
+                try:
+                    return function(*args)
+                finally:
+                    profiler.disable()
+                    elapsed = (time.perf_counter() - started) * 1000.0
+                    timings.setdefault(name, []).append(elapsed)
+                    if elapsed > 10.0:
+                        slow_profiles.setdefault(name, []).append(profiler)
+            return timed
+
+        wrapper = make()
+        index = list(handlers).index(function)
+        handlers.remove(function)
+        handlers.insert(index, wrapper)
+        wrapped.append((handlers, function, wrapper, index))
+    try:
+        for offset in range(FRAMES * 2):
+            scene.frame_set(1 + offset % (scene.frame_end - scene.frame_start + 1))
+    finally:
+        for handlers, function, wrapper, index in wrapped:
+            if wrapper in handlers:
+                handlers.remove(wrapper)
+            handlers.insert(index, function)
+    summary = {}
+    for name, samples in timings.items():
+        ordered = sorted(samples)
+        summary[name] = {
+            "calls": len(ordered),
+            "median_ms": round(ordered[len(ordered) // 2], 3),
+            "max_ms": round(ordered[-1], 3),
+            "over_10ms": sum(1 for value in ordered if value > 10.0),
+            "total_ms": round(sum(ordered), 1),
+        }
+    print(f"FBP_PROFILE handler spikes: {summary}")
+    for name, profilers in slow_profiles.items():
+        stats = None
+        for profiler in profilers:
+            if stats is None:
+                stream = io.StringIO()
+                stats = pstats.Stats(profiler, stream=stream)
+            else:
+                stats.add(profiler)
+        stats.sort_stats("cumulative").print_stats(PACKAGE, 25)
+        print(f"\n===== FBP_PROFILE slow calls of {name} ({len(profilers)} calls over 10 ms) =====")
+        print(stream.getvalue())
+    return summary
+
+
 def main():
     addon = importlib.import_module(PACKAGE)
     addon.register()
@@ -246,6 +307,7 @@ def main():
             before = timed_frames(scene)
             print(f"FBP_PROFILE frame timing: {before}")
             frame_cost_breakdown(scene)
+            handler_spikes(scene)
             profiled("playback frame_set", frame_sweep(scene))
             profiled("depsgraph edits", depsgraph_edits(scene))
             try:
