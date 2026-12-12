@@ -580,7 +580,7 @@ def _adopt_direct_object_mask_helper(owner, helper, shape, prop_name):
     # alter the original mask, then refresh any active shader binding.
     try:
         ensure_object_mask_image(helper, force=True)
-        from .geometry_nodes import fbp_refresh_object_mask_binding
+        from .effect_masks import fbp_refresh_object_mask_binding
         fbp_refresh_object_mask_binding(owner, object_mask_effect_id(shape))
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
@@ -1923,7 +1923,7 @@ def clone_object_mask_helpers(source_owner, destination_owner, *, context=None):
             ensure_object_mask_image(destination, force=True)
             ensure_object_mask_bounds_handles(destination, context=context)
             sync_object_mask_bounds_handles(destination)
-            from .geometry_nodes import fbp_refresh_object_mask_binding
+            from .effect_masks import fbp_refresh_object_mask_binding
             fbp_refresh_object_mask_binding(destination_owner, object_mask_effect_id(shape))
             copied += 1
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
@@ -2568,7 +2568,7 @@ def refresh_object_mask_geometry(helper, *, force=False):
     if owner is None:
         return plane_lock_changed or topology_changed or changed
     try:
-        from .geometry_nodes import fbp_refresh_object_mask_binding
+        from .effect_masks import fbp_refresh_object_mask_binding
         binding_changed = bool(
             fbp_refresh_object_mask_binding(owner, object_mask_effect_id(shape))
         )
@@ -3309,11 +3309,8 @@ def audit_object_masks(rigs, *, repair=False, context=None):
     recovering manually.
     """
     try:
-        from .geometry_nodes import (
-            fbp_effect_ids_for_rig,
-            fbp_object_mask_binding_issues,
-            fbp_refresh_object_mask_binding,
-        )
+        from .geometry_nodes import fbp_effect_ids_for_rig
+        from .effect_masks import fbp_object_mask_binding_issues, fbp_refresh_object_mask_binding
     except (ImportError, AttributeError):
         fbp_effect_ids_for_rig = None
         fbp_object_mask_binding_issues = None

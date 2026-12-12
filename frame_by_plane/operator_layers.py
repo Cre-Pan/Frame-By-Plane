@@ -357,10 +357,13 @@ def _fbp_apply_layer_blend_mode(context, rigs, mode):
     skipped = 0
     try:
         from .geometry_nodes import (
-            fbp_add_effect, fbp_effect_is_active, fbp_remove_effect,
-            fbp_schedule_clipping_mask_sync, fbp_sync_effect_items,
+            fbp_add_effect,
+            fbp_effect_is_active,
+            fbp_remove_effect,
+            fbp_sync_effect_items,
             fbp_update_shader_effect,
         )
+        from .effect_masks import fbp_schedule_clipping_mask_sync
     except (ImportError, AttributeError) as exc:
         fbp_warn("Could not load Layer Blend operators", exc)
         return changed, unchanged, max(1, len(tuple(rigs or ())))
@@ -673,7 +676,7 @@ class FBP_OT_RecreateObjectMaskHelper(Operator):
             helper = create_object_mask_helper(rig, self.shape, context=context, select=True)
             if helper is None:
                 return {'CANCELLED'}
-            from .geometry_nodes import fbp_refresh_object_mask_binding
+            from .effect_masks import fbp_refresh_object_mask_binding
             effect_id = {
                 'SQUARE': 'SQUARE_MASK',
                 'CIRCLE': 'CIRCLE_MASK',
@@ -831,10 +834,8 @@ class FBP_OT_RepairLayerRelation(Operator):
             else FBP_EFFECT_LAYER_BLEND
         )
         try:
-            from .geometry_nodes import (
-                fbp_effect_is_active,
-                fbp_schedule_clipping_mask_sync,
-            )
+            from .geometry_nodes import fbp_effect_is_active
+            from .effect_masks import fbp_schedule_clipping_mask_sync
             if not fbp_effect_is_active(rig, effect_id):
                 self.report({'WARNING'}, "This layer relation is not active")
                 return {'CANCELLED'}
@@ -871,7 +872,7 @@ class FBP_OT_RepairAllLayerRelations(Operator):
 
     def execute(self, context):
         try:
-            from .geometry_nodes import fbp_schedule_clipping_mask_sync
+            from .effect_masks import fbp_schedule_clipping_mask_sync
             fbp_schedule_clipping_mask_sync(getattr(context, "scene", None), collections=None)
             self.report({'INFO'}, "Layer relation repair queued for the current scene")
             return {'FINISHED'}
@@ -989,7 +990,7 @@ class FBP_OT_ToggleClippingMask(Operator):
             # effect group may have been removed/recreated in the same event;
             # traversing its ImageUser RNA immediately can dereference a stale
             # node wrapper in Blender 5.2.
-            from .geometry_nodes import fbp_schedule_clipping_mask_sync
+            from .effect_masks import fbp_schedule_clipping_mask_sync
             fbp_schedule_clipping_mask_sync(
                 getattr(context, "scene", None),
                 collections=(collection,) if collection else None,
@@ -3879,7 +3880,7 @@ def _fbp_commit_layer_reorder_preview(context):
         pass
     _fbp_refresh_layer_tree(context)
     try:
-        from .geometry_nodes import fbp_sync_clipping_masks
+        from .effect_masks import fbp_sync_clipping_masks
         collections = []
         seen_collection_keys = set()
         for collection in affected_collections:
@@ -4058,7 +4059,7 @@ class FBP_OT_MoveLayerStack(Operator):
             _fbp_refresh_layer_tree(context)
         if int(fbp_runtime_get("fbp_ui_modal_mutation_depth", 0) or 0) <= 0:
             try:
-                from .geometry_nodes import fbp_sync_clipping_masks
+                from .effect_masks import fbp_sync_clipping_masks
                 fbp_sync_clipping_masks(context, collections=tuple(affected_collections) or None)
             except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
                 fbp_warn('Could not refresh Clipping Masks after reordering', exc)
@@ -4133,7 +4134,7 @@ class FBP_OT_ReverseSelectedLayerOrder(Operator):
             pass
         _fbp_refresh_layer_tree(context)
         try:
-            from .geometry_nodes import fbp_sync_clipping_masks
+            from .effect_masks import fbp_sync_clipping_masks
             fbp_sync_clipping_masks(
                 context,
                 collections=tuple(affected_collections),

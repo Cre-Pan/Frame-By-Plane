@@ -1674,7 +1674,7 @@ class FBP_OT_QuickMaskLibraryPopup(Operator):
 
     def draw(self, context):
         layout = configure_layout(self.layout)
-        from .geometry_nodes import _fbp_draw_effect_add_columns
+        from .effect_ui import _fbp_draw_effect_add_columns
         _fbp_draw_effect_add_columns(
             layout,
             context,
@@ -1864,7 +1864,7 @@ class FBP_OT_QuickEffectLibraryPopup(Operator):
 
     def draw(self, context):
         layout = configure_layout(self.layout)
-        from .geometry_nodes import _fbp_draw_effect_add_columns
+        from .effect_ui import _fbp_draw_effect_add_columns
         _fbp_draw_effect_add_columns(
             layout,
             context,
@@ -2880,7 +2880,8 @@ class FBP_OT_ToggleLayerPoseMode(Operator):
 
     def _enter_pose(self, context, rig, active):
         from .effects_registry import FBP_EFFECT_LATTICE, fbp_effect_supported_for_rig
-        from .geometry_nodes import fbp_effect_ids_for_rig, fbp_focus_lattice_ui
+        from .geometry_nodes import fbp_effect_ids_for_rig
+        from .effect_lattice import fbp_focus_lattice_ui
         from .lattice_bones import bones_object
         from .lattice_pins import select_pins
         if not fbp_effect_supported_for_rig(rig, FBP_EFFECT_LATTICE):

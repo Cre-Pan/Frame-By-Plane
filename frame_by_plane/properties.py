@@ -919,7 +919,7 @@ def update_shortcut_preferences_cb(self, context):
 def update_node_view_annotations_cb(self, context):
     """Add or remove the note frames in every generated node view."""
     try:
-        from .geometry_nodes import fbp_tidy_all_node_views
+        from .effect_shader_routing import fbp_tidy_all_node_views
         fbp_tidy_all_node_views(force=True, annotate=bool(self.node_view_annotations))
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass

@@ -360,7 +360,7 @@ def fbp_deferred_post_history_visual_sync():
         if scene is None:
             return None
         try:
-            from .geometry_nodes import fbp_sync_clipping_masks
+            from .effect_masks import fbp_sync_clipping_masks
             fbp_sync_clipping_masks(context)
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
             pass
@@ -424,7 +424,7 @@ def fbp_deferred_scene_sync():
             try:
                 # The Frame Stack timing table is a generated image: its
                 # pixels are not saved, so rebuild them for the loaded file.
-                from .geometry_nodes import fbp_sync_frame_stack_scene
+                from .effect_materials import fbp_sync_frame_stack_scene
                 fbp_sync_frame_stack_scene(context.scene)
             except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
                 pass
@@ -1360,7 +1360,7 @@ def fbp_deferred_load_post_rebuild():
             )
     try:
         from .effect_clipping import fbp_clipping_drivers_follow_other_camera
-        from .geometry_nodes import fbp_schedule_clipping_mask_sync
+        from .effect_masks import fbp_schedule_clipping_mask_sync
         active_scene = getattr(bpy.context, "scene", None)
         if fbp_clipping_drivers_follow_other_camera(active_scene):
             fbp_schedule_clipping_mask_sync(active_scene)
@@ -1392,7 +1392,7 @@ def fbp_load_post_handler(_dummy):
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
     try:
-        from .geometry_nodes import register_clipping_matrix_driver_namespace
+        from .effect_clipping import register_clipping_matrix_driver_namespace
         register_clipping_matrix_driver_namespace()
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass

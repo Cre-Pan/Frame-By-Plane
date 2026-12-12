@@ -1391,7 +1391,7 @@ def _gradient_is_radial(rig):
 def _radial_axis_factors(rig):
     """Match the Gradient Mask shader's physical radial scale (shorter side = 1)."""
     try:
-        from .geometry_nodes import _fbp_rig_plane_aspect
+        from .effect_shader_routing import _fbp_rig_plane_aspect
         aspect = max(float(_fbp_rig_plane_aspect(rig) or 1.0), 1.0e-6)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         aspect = 1.0
@@ -2846,7 +2846,7 @@ def _display_color(color):
 def gradient_light_ramp(rig):
     """The Gradient Light Color Ramp whose stops the viewport shows."""
     try:
-        from .geometry_nodes import fbp_effect_color_ramp_node
+        from .effect_ui import fbp_effect_color_ramp_node
         node = fbp_effect_color_ramp_node(rig, "GRADIENT_LIGHT")
         return getattr(node, "color_ramp", None)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
@@ -3150,7 +3150,8 @@ def _sync_lattice_controller_visibility(context=None):
     context = context or getattr(bpy, "context", None)
     changed = False
     try:
-        from .geometry_nodes import FBP_EFFECT_LATTICE, _fbp_is_enabled, _fbp_stored_effect_visibility
+        from .geometry_nodes import _fbp_is_enabled, _fbp_stored_effect_visibility
+        from .effects_registry import FBP_EFFECT_LATTICE
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         FBP_EFFECT_LATTICE = "LATTICE"
         _fbp_is_enabled = None
@@ -3570,7 +3571,7 @@ def effect_controls_depsgraph_update(scene, depsgraph, *, updates=None):
                 # A Lattice controls armature: a posed corner handle rewrites
                 # the Corner Pin cage (the signature skips other pose changes).
                 try:
-                    from .geometry_nodes import schedule_lattice_corner_pin_update
+                    from .effect_lattice import schedule_lattice_corner_pin_update
                     from .lattice_bones import bones_owner
                     from .lattice_corner_pin import corner_handles
                     owner = bones_owner(datablock)
@@ -3611,7 +3612,7 @@ def effect_controls_depsgraph_update(scene, depsgraph, *, updates=None):
         elif isinstance(datablock, armature_rna):
             # Rest bones changed (Edit Mode left): rebuild their cage weights.
             try:
-                from .geometry_nodes import schedule_lattice_bones_rebind
+                from .effect_lattice import schedule_lattice_bones_rebind
                 from .lattice_bones import bones_owner, is_bones_object
                 for user in tuple(bpy.data.objects):
                     if getattr(user, "data", None) is datablock and is_bones_object(user):
@@ -3713,7 +3714,7 @@ def effect_controls_depsgraph_update(scene, depsgraph, *, updates=None):
                         current_owner = bpy.data.objects.get(owner_name)
                         if current_owner is None:
                             return None
-                        from .geometry_nodes import fbp_focus_lattice_ui
+                        from .effect_lattice import fbp_focus_lattice_ui
                         fbp_focus_lattice_ui(bpy.context, current_owner)
                         return None
 
@@ -3739,7 +3740,7 @@ def effect_controls_depsgraph_update(scene, depsgraph, *, updates=None):
             pass
     if needs_lattice_refresh and scene is not None:
         try:
-            from .geometry_nodes import schedule_live_lattice_updates
+            from .effect_lattice import schedule_live_lattice_updates
             schedule_live_lattice_updates(scene)
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
             pass
