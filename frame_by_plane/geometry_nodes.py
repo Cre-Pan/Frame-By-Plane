@@ -4986,6 +4986,23 @@ def _fbp_playback_frame_pass_active():
         return False
 
 
+def _fbp_private_source_window(group_key):
+    """Seconds a private-source validation stays trusted, between 2 and 3.
+
+    Every image effect used to revalidate after exactly 2 seconds. They are
+    all validated on the same first frame, so they all expired on the same
+    later frame too and that frame took several times longer than its
+    neighbours. A stable per-group offset spreads the full checks over a
+    second of frames.
+    """
+    if group_key is None:
+        return 2.0
+    try:
+        return 2.0 + (hash(group_key) % 1000) / 1000.0
+    except TypeError:
+        return 2.0
+
+
 def _fbp_sync_private_shader_source(material, node_group):
     """Synchronize private image samples with a bounded validation cache.
 
@@ -5008,6 +5025,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         image_key = None
     image_user = getattr(source_node, "image_user", None) if source_node else None
     now = time.monotonic()
+    window = _fbp_private_source_window(group_key)
     # Fast path for playback: with native sample timing nothing changes from
     # frame to frame, and resolving every private sample node by name (about
     # 25 lookups per blur) was most of this handler's cost. The quick
@@ -5015,7 +5033,7 @@ def _fbp_sync_private_shader_source(material, node_group):
     # node count; a full validation still runs at least every 2 seconds.
     cached = _FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE.get(group_key) if group_key is not None else None
     if (
-        cached and len(cached) > 2 and now - float(cached[1]) < 2.0
+        cached and len(cached) > 2 and now - float(cached[1]) < window
         and _fbp_playback_frame_pass_active()
     ):
         # While the timeline plays, nobody edits the timing between two
@@ -5023,7 +5041,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         # Reading and hashing every key of the timing curve, for every image
         # effect of every layer on every frame, was most of this handler.
         return bool(source_image), False
-    if cached and len(cached) > 2 and now - float(cached[1]) < 2.0:
+    if cached and len(cached) > 2 and now - float(cached[1]) < window:
         quick = _fbp_private_source_quick_signature(
             source_node, image_key, image_user, node_group
         )
@@ -5059,7 +5077,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         source_signature = (image_key, tuple(user_signature), len(image_nodes))
     if (
         not offset_changed
-        and cached and cached[0] == source_signature and now - float(cached[1]) < 2.0
+        and cached and cached[0] == source_signature and now - float(cached[1]) < window
     ):
         return bool(source_image), False
 
