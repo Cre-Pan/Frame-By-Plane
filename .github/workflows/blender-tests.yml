@@ -150,6 +150,8 @@ jobs:
         run: |
           "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
             --python tools/profile_hot_paths.py -- --layers 60 --frames 120
+          "$RUNNER_TEMP/blender/blender" -b --factory-startup --python-exit-code 1 \
+            --python tools/subdivision_audit.py
 
   better-timeline:
     name: Better Timeline (Blender ${{ matrix.blender }})
