@@ -2432,10 +2432,8 @@ def update_rig_visibility(rig, layer_item=None, context=None):
         if bool(getattr(plane, "hide_render", False)) != hidden:
             plane.hide_render = hidden
         try:
-            from .geometry_nodes import (
-                fbp_apply_matte_source_visibility,
-                fbp_schedule_clipping_mask_sync,
-            )
+            from .effect_clipping import fbp_apply_matte_source_visibility
+            from .effect_masks import fbp_schedule_clipping_mask_sync
             target_scene = getattr(context, "scene", None) if context else None
             fbp_apply_matte_source_visibility(
                 rig, scene=target_scene, restore_normal=False

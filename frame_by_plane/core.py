@@ -572,7 +572,7 @@ def fbp_apply_procedural_color_frame(rig, frame=None):
     if idx < 0:
         if frame_material_changed:
             try:
-                from .geometry_nodes import fbp_refresh_layer_blend_dependents
+                from .effect_masks import fbp_refresh_layer_blend_dependents
                 fbp_refresh_layer_blend_dependents(rig, _fbp_scene_for_rig(rig))
             except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
                 pass
@@ -595,7 +595,7 @@ def fbp_apply_procedural_color_frame(rig, frame=None):
             mesh.update()
         if frame_material_changed:
             try:
-                from .geometry_nodes import fbp_refresh_layer_blend_dependents
+                from .effect_masks import fbp_refresh_layer_blend_dependents
                 fbp_refresh_layer_blend_dependents(rig, _fbp_scene_for_rig(rig))
             except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
                 pass
@@ -1378,7 +1378,7 @@ def update_frame_preview_color_cb(self, context):
         fbp_sync_procedural_frame_name(rig, index, mat)
         fbp_apply_procedural_color_frame(rig, getattr(_fbp_scene_for_rig(rig), 'frame_current', None))
         try:
-            from .geometry_nodes import fbp_refresh_layer_blend_dependents
+            from .effect_masks import fbp_refresh_layer_blend_dependents
             fbp_refresh_layer_blend_dependents(rig, _fbp_scene_for_rig(rig))
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
             pass
@@ -1427,7 +1427,7 @@ def fbp_refresh_crop_extend(rig, context):
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
     try:
-        from .geometry_nodes import fbp_sync_mattes_for_source_bounds
+        from .effect_masks import fbp_sync_mattes_for_source_bounds
         fbp_sync_mattes_for_source_bounds(
             rig,
             scene=_fbp_scene_for_rig(
@@ -1483,7 +1483,7 @@ def update_extend_mode_cb(self, context):
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
             fbp_warn("Geometry texture extension update skipped", exc)
         try:
-            from .geometry_nodes import fbp_sync_mattes_for_source_bounds
+            from .effect_masks import fbp_sync_mattes_for_source_bounds
             fbp_sync_mattes_for_source_bounds(
                 rig,
                 scene=_fbp_scene_for_rig(
@@ -2198,7 +2198,7 @@ def fbp_ensure_plane_render_safe(rig, frame=None, material_owner_counts=None):
     except FBP_DATA_IO_ERRORS:
         pass
     try:
-        from .geometry_nodes import fbp_apply_matte_source_visibility
+        from .effect_clipping import fbp_apply_matte_source_visibility
         fbp_apply_matte_source_visibility(
             rig, scene=getattr(bpy.context, "scene", None), restore_normal=False
         )
@@ -2258,7 +2258,7 @@ def fbp_render_visibility_guard(scene, rigs=None):
                     plane.hide_render = target_hide
                     changed += 1
                 try:
-                    from .geometry_nodes import fbp_apply_matte_source_visibility
+                    from .effect_clipping import fbp_apply_matte_source_visibility
                     changed += int(bool(fbp_apply_matte_source_visibility(
                         obj, scene=scene, restore_normal=False
                     )))
@@ -2896,7 +2896,7 @@ def update_object_color_plane_cb(self, context):
                 fbp_refresh_active_procedural_preview(rig)
                 fbp_apply_procedural_color_frame(rig, getattr(_fbp_scene_for_rig(rig), 'frame_current', None))
                 try:
-                    from .geometry_nodes import fbp_refresh_layer_blend_dependents
+                    from .effect_masks import fbp_refresh_layer_blend_dependents
                     fbp_refresh_layer_blend_dependents(rig, _fbp_scene_for_rig(rig))
                 except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
                     pass

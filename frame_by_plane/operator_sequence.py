@@ -2277,12 +2277,12 @@ class FBP_OT_DuplicateSelectedLayers(Operator):
                 try:
                     from .geometry_nodes import (
                         fbp_assign_effect_layer_seed,
-                        fbp_assign_mesh_wiggle_layer_seed,
                         fbp_effect_ids_for_rig,
                         fbp_reapply_all_effects,
                         fbp_sync_effect_items,
                         fbp_update_mesh_wiggle_modifier,
                     )
+                    from .effect_assets import fbp_assign_mesh_wiggle_layer_seed
                     fbp_assign_mesh_wiggle_layer_seed(new_rig, force=True)
                     for effect_id in fbp_effect_ids_for_rig(new_rig):
                         fbp_assign_effect_layer_seed(new_rig, effect_id, force=True)

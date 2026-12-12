@@ -467,7 +467,7 @@ def do_update_opacity(rig, opacity=None):
 
     if is_procedural:
         try:
-            from .geometry_nodes import fbp_refresh_layer_blend_dependents
+            from .effect_masks import fbp_refresh_layer_blend_dependents
             fbp_refresh_layer_blend_dependents(
                 rig, getattr(bpy.context, "scene", None)
             )
@@ -475,10 +475,8 @@ def do_update_opacity(rig, opacity=None):
             fbp_warn("Could not refresh procedural Layer Blend opacity", exc)
     else:
         try:
-            from .geometry_nodes import (
-                fbp_schedule_clipping_mask_sync,
-                fbp_sync_layer_opacity_effect,
-            )
+            from .geometry_nodes import fbp_sync_layer_opacity_effect
+            from .effect_masks import fbp_schedule_clipping_mask_sync
             fbp_sync_layer_opacity_effect(rig, opacity, drive=not override)
             # Clipping Mask samples the visible alpha of its source layer.
             # Coalesce slider drags into one safe relation refresh.

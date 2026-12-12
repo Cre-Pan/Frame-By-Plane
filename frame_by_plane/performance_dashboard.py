@@ -533,10 +533,8 @@ def _modifier_execution_ms(modifier):
 
 def _effect_node_count(rig, effect_id, instance_id, definition):
     try:
-        from .geometry_nodes import (
-            _fbp_find_shader_effect_nodes_for_rig,
-            fbp_find_effect_modifier,
-        )
+        from .geometry_nodes import fbp_find_effect_modifier
+        from .effect_shader_routing import _fbp_find_shader_effect_nodes_for_rig
     except ImportError:
         return 0, 0.0
     kind = _safe_name(definition.get("kind", "")).upper()

@@ -88,7 +88,7 @@ def _fbp_native_ops_apis():
     global _FBP_NATIVE_OPS_APIS
     if _FBP_NATIVE_OPS_APIS is None:
         from .drawing_plane import fbp_depsgraph_schedule_drawing_updates
-        from .geometry_nodes import (
+        from .effect_masks import (
             fbp_schedule_clipping_mask_sync,
             fbp_schedule_object_mask_binding_sync,
         )
@@ -994,11 +994,8 @@ def sync_layer_collection(context):
     except FBP_DATA_ERRORS:
         pass
     try:
-        from .geometry_nodes import (
-            fbp_sync_clipping_masks,
-            fbp_sync_matte_source_visibility,
-            fbp_sync_object_mask_bindings,
-        )
+        from .effect_masks import fbp_sync_clipping_masks, fbp_sync_object_mask_bindings
+        from .effect_clipping import fbp_sync_matte_source_visibility
         fbp_sync_matte_source_visibility(sc)
         fbp_sync_clipping_masks(context)
         fbp_sync_object_mask_bindings(sc)
@@ -1908,13 +1905,13 @@ def fbp_repair_default_duplicate_rig(rig, context=None):
         try:
             from .geometry_nodes import (
                 fbp_assign_effect_layer_seed,
-                fbp_assign_mesh_wiggle_layer_seed,
                 fbp_effect_ids_for_rig,
                 fbp_reapply_all_effects,
                 fbp_refresh_effect_instance_ids,
                 fbp_sync_effect_items,
                 fbp_update_mesh_wiggle_modifier,
             )
+            from .effect_assets import fbp_assign_mesh_wiggle_layer_seed
             # Blender copies modifier/node ID properties during duplication.
             # Refresh the logical stack owner before any effect rebuild so the
             # duplicate never shares persistent instance IDs with its source.

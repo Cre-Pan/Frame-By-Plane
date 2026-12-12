@@ -822,11 +822,11 @@ def fbp_switch_off_image_effects(rig):
     from .geometry_nodes import (
         _fbp_refresh_geometry_source_materials,
         _fbp_store_effect_solo_ids,
-        fbp_effect_definition,
         fbp_effect_ids_for_rig,
         fbp_set_effect_render_visible,
         fbp_set_effect_visible,
     )
+    from .effects_registry import fbp_effect_definition
 
     effect_ids = [
         effect_id for effect_id in dict.fromkeys(fbp_effect_ids_for_rig(rig))

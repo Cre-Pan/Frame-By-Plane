@@ -722,9 +722,8 @@ def scan_project_health(scene, *, repair=False):
 
     try:
         from .effects_registry import fbp_effect_definition, fbp_effect_supported_for_rig
-        from .geometry_nodes import (
-            fbp_effect_ids_for_rig,
-            fbp_find_effect_modifier,
+        from .geometry_nodes import fbp_effect_ids_for_rig, fbp_find_effect_modifier
+        from .effect_modifier_inputs import (
             fbp_geometry_modifier_52_issues,
             fbp_geometry_modifier_52_warnings,
         )
@@ -1119,7 +1118,7 @@ def scan_project_health(scene, *, repair=False):
     # affected effect is added by a user.
     try:
         from .effects_registry import FBP_EFFECT_REGISTRY_ISSUES
-        from .geometry_nodes import FBP_EFFECT_SETTINGS_UI_ISSUES
+        from .effect_ui import FBP_EFFECT_SETTINGS_UI_ISSUES
         registry_issues = tuple(FBP_EFFECT_REGISTRY_ISSUES or ())
         ui_issues = tuple(FBP_EFFECT_SETTINGS_UI_ISSUES or ())
         stats["effect_registry_issues"] += len(registry_issues)
