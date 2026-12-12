@@ -302,6 +302,34 @@ def handler_spikes(scene):
     return summary
 
 
+def describe_geometry_stacks():
+    """Modifier order, node groups and evaluated face counts of one layer."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for rig in rigs():
+        for obj in (rig, *getattr(rig, "children_recursive", ())):
+            modifiers = [m for m in getattr(obj, "modifiers", ()) if m.type == 'NODES']
+            names = [getattr(m.node_group, "name", "?") for m in modifiers]
+            if not any("Wiggle" in name or "Motion" in name or "Wind" in name for name in names):
+                continue
+            evaluated = obj.evaluated_get(depsgraph)
+            faces = len(getattr(evaluated, "data", None).polygons) if getattr(evaluated, "type", "") == 'MESH' else -1
+            print(f"FBP_PROFILE stack of {obj.name}: {[(m.name, n, m.show_viewport) for m, n in zip(modifiers, names)]}, evaluated faces {faces}")
+            for modifier in modifiers:
+                group = modifier.node_group
+                if group is None:
+                    continue
+                subdivs = [
+                    (node.name, node.bl_idname, [
+                        (socket.name, socket.is_linked, getattr(socket, "default_value", None))
+                        for socket in node.inputs if socket.name in {"Level", "Mesh"}
+                    ])
+                    for node in group.nodes
+                    if node.bl_idname in {"GeometryNodeSubdivideMesh", "GeometryNodeSubdivisionSurface", "GeometryNodeMeshGrid"}
+                ]
+                print(f"FBP_PROFILE   group {group.name} asset={group.get('fbp_effect_asset_id', '')} subdivision nodes: {subdivs}")
+            return
+
+
 def main():
     addon = importlib.import_module(PACKAGE)
     addon.register()
@@ -313,6 +341,7 @@ def main():
                 scene.frame_set(1 + offset)
             before = timed_frames(scene)
             print(f"FBP_PROFILE frame timing: {before}")
+            describe_geometry_stacks()
             frame_cost_breakdown(scene)
             handler_spikes(scene)
             profiled("playback frame_set", frame_sweep(scene))
