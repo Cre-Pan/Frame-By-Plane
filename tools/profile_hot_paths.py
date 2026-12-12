@@ -89,16 +89,19 @@ def build_scene(work):
         assert result == {'FINISHED'}, result
     import_ms = (time.perf_counter() - started) * 1000.0
     geo = module("geometry_nodes")
-    started = time.perf_counter()
-    added = 0
-    for index, rig in enumerate(rigs()):
-        if index % 3 == 0:
-            for effect_id in GEOMETRY_EFFECTS:
-                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
-        if index % 2 == 0:
-            for effect_id in SHADER_EFFECTS:
-                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
-    effects_ms = (time.perf_counter() - started) * 1000.0
+    counter = {"added": 0}
+
+    def add_effects():
+        for index, rig in enumerate(rigs()):
+            if index % 3 == 0:
+                for effect_id in GEOMETRY_EFFECTS:
+                    counter["added"] += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+            if index % 2 == 0:
+                for effect_id in SHADER_EFFECTS:
+                    counter["added"] += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+
+    effects_ms = profiled("add effects", add_effects, top=25)
+    added = counter["added"]
     scene = bpy.context.scene
     scene.frame_start = 1
     scene.frame_end = max(FRAMES, SEQUENCE_LENGTH)
@@ -170,6 +173,163 @@ def list_refreshes(scene):
     return run
 
 
+def _fbp_handler_entries():
+    entries = []
+    for list_name in ("frame_change_pre", "frame_change_post", "depsgraph_update_pre", "depsgraph_update_post"):
+        handlers = getattr(bpy.app.handlers, list_name)
+        for function in list(handlers):
+            if str(getattr(function, "__module__", "") or "").startswith(PACKAGE):
+                entries.append((handlers, function))
+    return entries
+
+
+def frame_cost_breakdown(scene):
+    """Split a frame between add-on handlers, geometry effects and the rest."""
+    results = {"all_on": timed_frames(scene)}
+    entries = _fbp_handler_entries()
+    for handlers, function in entries:
+        handlers.remove(function)
+    try:
+        results["fbp_handlers_off"] = timed_frames(scene)
+        modifiers = [
+            modifier
+            for rig in rigs()
+            for obj in (rig, *getattr(rig, "children_recursive", ()))
+            for modifier in getattr(obj, "modifiers", ())
+            if modifier.type == 'NODES' and modifier.show_viewport
+        ]
+        for modifier in modifiers:
+            modifier.show_viewport = False
+        try:
+            results["handlers_and_geometry_nodes_off"] = timed_frames(scene)
+        finally:
+            for modifier in modifiers:
+                modifier.show_viewport = True
+        results["geometry_nodes_modifiers"] = len(modifiers)
+        geo = module("geometry_nodes")
+        groups = {}
+        for modifier in modifiers:
+            effect_id = geo._fbp_geometry_effect_id_for_modifier(modifier) or "BASE"
+            name = getattr(getattr(modifier, "node_group", None), "name", "?")
+            key = effect_id if effect_id != "BASE" else f"BASE:{name.split(' • ')[0].split('.')[0]}"
+            groups.setdefault(key, []).append(modifier)
+        per_group = {}
+        for key, members in sorted(groups.items()):
+            for modifier in members:
+                modifier.show_viewport = False
+            try:
+                per_group[key] = {
+                    "modifiers": len(members),
+                    "median_ms_without": timed_frames(scene, repeats=1)["median_ms"],
+                }
+            finally:
+                for modifier in members:
+                    modifier.show_viewport = True
+        results["handlers_off_without_each_group"] = per_group
+    finally:
+        for handlers, function in entries:
+            handlers.append(function)
+    results["fbp_handlers"] = [getattr(function, "__name__", "?") for _handlers, function in entries]
+    print(f"FBP_PROFILE frame breakdown: {results}")
+    return results
+
+
+def handler_spikes(scene):
+    """Time every add-on handler call and profile only the slow ones."""
+    timings = {}
+    slow_profiles = {}
+    wrapped = []
+    for handlers, function in _fbp_handler_entries():
+        name = getattr(function, "__name__", "?")
+
+        def make(function=function, name=name):
+            import inspect
+            try:
+                arity = len(inspect.signature(function).parameters)
+            except (TypeError, ValueError):
+                arity = 2
+
+            def timed(*args):
+                args = args[:arity]
+                profiler = cProfile.Profile()
+                started = time.perf_counter()
+                profiler.enable()
+                try:
+                    return function(*args)
+                finally:
+                    profiler.disable()
+                    elapsed = (time.perf_counter() - started) * 1000.0
+                    timings.setdefault(name, []).append(elapsed)
+                    if elapsed > 10.0:
+                        slow_profiles.setdefault(name, []).append(profiler)
+            return timed
+
+        wrapper = make()
+        index = list(handlers).index(function)
+        handlers.remove(function)
+        handlers.insert(index, wrapper)
+        wrapped.append((handlers, function, wrapper, index))
+    try:
+        for offset in range(FRAMES * 2):
+            scene.frame_set(1 + offset % (scene.frame_end - scene.frame_start + 1))
+    finally:
+        for handlers, function, wrapper, index in wrapped:
+            if wrapper in handlers:
+                handlers.remove(wrapper)
+            handlers.insert(index, function)
+    summary = {}
+    for name, samples in timings.items():
+        ordered = sorted(samples)
+        summary[name] = {
+            "calls": len(ordered),
+            "median_ms": round(ordered[len(ordered) // 2], 3),
+            "max_ms": round(ordered[-1], 3),
+            "over_10ms": sum(1 for value in ordered if value > 10.0),
+            "total_ms": round(sum(ordered), 1),
+        }
+    print(f"FBP_PROFILE handler spikes: {summary}")
+    for name, profilers in slow_profiles.items():
+        stats = None
+        for profiler in profilers:
+            if stats is None:
+                stream = io.StringIO()
+                stats = pstats.Stats(profiler, stream=stream)
+            else:
+                stats.add(profiler)
+        stats.sort_stats("cumulative").print_stats(25)
+        print(f"\n===== FBP_PROFILE slow calls of {name} ({len(profilers)} calls over 10 ms), all functions =====")
+        print(stream.getvalue())
+    return summary
+
+
+def describe_geometry_stacks():
+    """Modifier order, node groups and evaluated face counts of one layer."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    for rig in rigs():
+        for obj in (rig, *getattr(rig, "children_recursive", ())):
+            modifiers = [m for m in getattr(obj, "modifiers", ()) if m.type == 'NODES']
+            names = [getattr(m.node_group, "name", "?") for m in modifiers]
+            if not any("Wiggle" in name or "Motion" in name or "Wind" in name for name in names):
+                continue
+            evaluated = obj.evaluated_get(depsgraph)
+            faces = len(getattr(evaluated, "data", None).polygons) if getattr(evaluated, "type", "") == 'MESH' else -1
+            print(f"FBP_PROFILE stack of {obj.name}: {[(m.name, n, m.show_viewport) for m, n in zip(modifiers, names)]}, evaluated faces {faces}")
+            for modifier in modifiers:
+                group = modifier.node_group
+                if group is None:
+                    continue
+                subdivs = [
+                    (node.name, node.bl_idname, [
+                        (socket.name, socket.is_linked, getattr(socket, "default_value", None))
+                        for socket in node.inputs if socket.name in {"Level", "Mesh"}
+                    ])
+                    for node in group.nodes
+                    if node.bl_idname in {"GeometryNodeSubdivideMesh", "GeometryNodeSubdivisionSurface", "GeometryNodeMeshGrid"}
+                ]
+                print(f"FBP_PROFILE   group {group.name} asset={group.get('fbp_effect_asset_id', '')} subdivision nodes: {subdivs}")
+            return
+
+
 def main():
     addon = importlib.import_module(PACKAGE)
     addon.register()
@@ -181,6 +341,9 @@ def main():
                 scene.frame_set(1 + offset)
             before = timed_frames(scene)
             print(f"FBP_PROFILE frame timing: {before}")
+            describe_geometry_stacks()
+            frame_cost_breakdown(scene)
+            handler_spikes(scene)
             profiled("playback frame_set", frame_sweep(scene))
             profiled("depsgraph edits", depsgraph_edits(scene))
             try:

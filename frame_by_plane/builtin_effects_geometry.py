@@ -3139,6 +3139,8 @@ def _create_wind_bender(name):
     links.new(set_position.outputs["Geometry"], shade_smooth.inputs["Geometry"])
     links.new(inp.outputs["Shade Smooth"], shade_smooth.inputs["Shade Smooth"])
     links.new(shade_smooth.outputs["Geometry"], out.inputs["Geometry"])
+    from .adaptive_subdivision import patch_adaptive_subdivision
+    patch_adaptive_subdivision(group)
     return group
 
 

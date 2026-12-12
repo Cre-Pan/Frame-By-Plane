@@ -244,6 +244,7 @@ from .runtime import (
     fbp_depsgraph_quiet_for,
 )
 from .ui_list_state import mark_ui_list_draw, ui_list_mutation_delay
+from .adaptive_subdivision import ADAPTIVE_SUBDIVISION_EFFECTS, patch_adaptive_subdivision
 
 
 _BUILTIN_EFFECTS_MODULE = None
@@ -3768,6 +3769,10 @@ def _fbp_ensure_geometry_effect_group(rig, effect_id, modifier):
         if effect_id == FBP_EFFECT_INFINITE_ROTATION:
             # Groups saved before the rigid-scale patch upgrade in place.
             _fbp_patch_infinite_rotation_scale(current)
+        if effect_id in ADAPTIVE_SUBDIVISION_EFFECTS:
+            # Groups saved before 10.1 subdivide again what an earlier
+            # effect already subdivided; upgrade them in place.
+            patch_adaptive_subdivision(current)
         if not (definition.get("alpha_aware") or definition.get("private_group")):
             return current
         owned = _fbp_owned_geometry_group(rig, effect_id, current, current)
@@ -3781,6 +3786,8 @@ def _fbp_ensure_geometry_effect_group(rig, effect_id, modifier):
     )
     if not source:
         return None
+    if effect_id in ADAPTIVE_SUBDIVISION_EFFECTS:
+        patch_adaptive_subdivision(source)
     target = source
     if definition.get("alpha_aware") or definition.get("private_group"):
         target = _fbp_owned_geometry_group(rig, effect_id, source, current)
@@ -4291,6 +4298,8 @@ def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
     if definition.get("kind") != "GEOMETRY" or not plane:
         return False
     source_group = fbp_load_mesh_wiggle_group() if effect_id == FBP_EFFECT_MESH_WIGGLE else _fbp_load_effect_group(effect_id)
+    if source_group and effect_id in ADAPTIVE_SUBDIVISION_EFFECTS:
+        patch_adaptive_subdivision(source_group)
     if not source_group:
         return False
 

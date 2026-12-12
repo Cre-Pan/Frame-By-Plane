@@ -46,6 +46,7 @@ TESTS = (
     "duplicate_own_animation_regression.py",
     "edge_pixel_crop_regression.py",
     "append_reconcile_regression.py",
+    "wind_adaptive_subdivision_regression.py",
 )
 
 
