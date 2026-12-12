@@ -349,7 +349,11 @@ jobs:
     # A tag vX.Y.Z that passed the gate on every platform gets a draft GitHub
     # Release with all the ZIPs, SHA256SUMS.txt and release-notes/X.Y.Z.md.
     # Only maintainers see a draft; it is published by hand after testing.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    # Also from Actions > Run workflow on main: the version comes from the
+    # manifest and GitHub creates the tag vX.Y.Z when the draft is published.
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: native-platform
     runs-on: ubuntu-24.04
     permissions:
@@ -369,7 +373,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            version=$(python3 -c "import tomllib; print(tomllib.load(open('frame_by_plane/blender_manifest.toml', 'rb'))['version'])")
+            tag="v${version}"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "A release ${tag} already exists" >&2
+              exit 1
+            fi
+            target=(--target "$GITHUB_SHA")
+          else
+            version="${GITHUB_REF_NAME#v}"
+            tag="$GITHUB_REF_NAME"
+            target=(--verify-tag)
+          fi
           mkdir -p release
           find artifacts -type f \( -name "frame_by_plane-${version}-*.zip" -o -name "better_*.zip" \) \
             -exec cp {} release/ \;
@@ -383,7 +399,7 @@ jobs:
           ls -l release
           notes="release-notes/${version}.md"
           test -f "$notes"
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --draft --verify-tag \
+          gh release create "$tag" release/* \
+            --draft "${target[@]}" \
             --title "Frame By Plane ${version}" \
             --notes-file "$notes"

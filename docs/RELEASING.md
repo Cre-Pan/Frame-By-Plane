@@ -61,6 +61,7 @@ Both scripts normalize ZIP metadata after Blender's build so identical source pr
 4. The tag runs the Blender 5.3 native release gate. When every platform passes, its `draft-release` job creates a **draft** GitHub Release titled `Frame By Plane X.Y.Z`, with `release-notes/X.Y.Z.md` as notes and the five platform ZIPs, the three Better add-on ZIPs and `SHA256SUMS.txt` attached.
 5. Download the ZIPs from the draft and test them.
 6. If a fix is needed, delete the draft and the tag, fix, and tag again.
+   Without pushing a tag, *Actions > Blender 5.3 native release gate > Run workflow* on `main` does the same: the version comes from the manifest, and GitHub creates the tag `vX.Y.Z` on that commit when the draft is published.
 7. Verify the latest-release link, README asset names, repository description, topics and Wiki navigation.
 8. Publish the release.
 
