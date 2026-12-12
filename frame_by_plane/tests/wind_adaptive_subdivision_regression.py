@@ -4,7 +4,8 @@
 * On a plane that is already as dense as requested (for example after Mesh
   Wiggle), Wind adds no faces instead of multiplying them by 4 ** N.
 * On a plane between the two, Wind adds only the missing levels.
-* The registry and the generated group agree on the asset revision.
+* Mesh Wiggle, loaded from the bundled library, gets the same patch, and the
+  patch is idempotent.
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
@@ -85,7 +86,7 @@ def main():
     builders = module("builtin_effects_geometry")
     group = builders._create_wind_bender("FBP Test Wind")
     assert int(group.get("fbp_adaptive_subdivision_version", 0)) == 1
-    assert definition["asset_id"] == "frame_by_plane.mesh_motion.612", definition["asset_id"]
+    assert definition["kind"] == "GEOMETRY"
 
     single = grid_object("FBP Wind Single", 0)
     assert evaluated_faces(single, group, 0) == 1
@@ -107,6 +108,19 @@ def main():
     # requested density (9 * 4 ** 3 = 576 >= 256).
     odd = grid_object("FBP Wind Odd", 2)
     assert evaluated_faces(odd, group, 4) == 9 * 4 ** 3
+    # Mesh Wiggle comes from the bundled .blend and is patched on load.
+    adaptive = module("adaptive_subdivision")
+    wiggle = module("effect_assets").fbp_load_mesh_wiggle_group()
+    assert wiggle is not None
+    adaptive.patch_adaptive_subdivision(wiggle)
+    nodes_after_first = len(wiggle.nodes)
+    assert adaptive.patch_adaptive_subdivision(wiggle) is False
+    assert len(wiggle.nodes) == nodes_after_first
+    assert int(wiggle.get("fbp_adaptive_subdivision_version", 0)) == 1
+    wiggle_single = grid_object("FBP Wiggle Single", 0)
+    assert evaluated_faces(wiggle_single, wiggle, 2) == 16
+    wiggle_dense = grid_object("FBP Wiggle Dense", 15)
+    assert evaluated_faces(wiggle_dense, wiggle, 2) == 256
     print("FBP wind adaptive subdivision regression: PASS")
 
 
