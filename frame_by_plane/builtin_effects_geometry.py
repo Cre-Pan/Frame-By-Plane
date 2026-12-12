@@ -2946,7 +2946,22 @@ def _create_wind_bender(name):
     min_xyz = _node(group, "ShaderNodeSeparateXYZ", "Minimum Axes", -1020, 80)
     max_xyz = _node(group, "ShaderNodeSeparateXYZ", "Maximum Axes", -1020, 250)
     links.new(inp.outputs["Geometry"], subdivide.inputs["Mesh"])
-    links.new(inp.outputs["Subdivision"], subdivide.inputs["Level"])
+    # Subdivide only up to the requested density. A plane that an earlier
+    # effect (Mesh Wiggle, Crumple...) already subdivided would otherwise be
+    # subdivided again, multiplying its faces by 4 ** Subdivision: Wind on top
+    # of Mesh Wiggle made a frame about five times slower. A single-quad plane
+    # still gets exactly ``Subdivision`` levels.
+    face_count = _node(group, "GeometryNodeAttributeDomainSize", "Input Face Count", -1900, 470)
+    face_count.component = 'MESH'
+    links.new(inp.outputs["Geometry"], face_count.inputs["Geometry"])
+    faces = _math(group, "MAXIMUM", "Faces (at least one)", -1720, 470, face_count.outputs["Face Count"], 1.0)
+    existing_levels = _math(group, "LOGARITHM", "Existing Levels", -1560, 470, faces.outputs[0], 4.0)
+    missing_levels = _math(group, "SUBTRACT", "Missing Levels", -1560, 400, inp.outputs["Subdivision"], existing_levels.outputs[0])
+    # Rounding guard: log4(4 ** n) can come out a hair above n.
+    missing_rounded = _math(group, "CEIL", "Missing Levels Rounded", -1400, 470, _math(group, "SUBTRACT", "Rounding Guard", -1400, 540, missing_levels.outputs[0], 0.0001).outputs[0])
+    level = _math(group, "MAXIMUM", "Adaptive Level", -1400, 400, missing_rounded.outputs[0], 0.0)
+    links.new(level.outputs[0], subdivide.inputs["Level"])
+    group["fbp_adaptive_subdivision_version"] = 1
     links.new(subdivide.outputs["Mesh"], bounds.inputs["Geometry"])
     links.new(position.outputs["Position"], pos_xyz.inputs[0])
     links.new(bounds.outputs["Min"], min_xyz.inputs[0])

@@ -256,7 +256,7 @@ FBP_EFFECT_REGISTRY = {
     FBP_EFFECT_WIND_BENDER: {
         "label": "Wind", "icon": "FORCE_WIND", "kind": "GEOMETRY",
         "source_names": (), "canonical_name": "FBP_GN_Mesh_Motion_611",
-        "modifier_name": "FBP • Wind", "asset_id": "frame_by_plane.mesh_motion.611",
+        "modifier_name": "FBP • Wind", "asset_id": "frame_by_plane.mesh_motion.612",
         "enabled_key": "fbp_effect_wind_bender", "alpha_aware": False,
         "property_map": {
             "fbp_wind_subdivision": "Subdivision", "fbp_wind_bend_amount": "Bend Amount",
