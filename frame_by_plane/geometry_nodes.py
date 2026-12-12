@@ -5003,6 +5003,15 @@ def _fbp_private_source_window(group_key):
         return 2.0
 
 
+def _fbp_private_source_scene_stamp():
+    """The runtime scene stamp, or None when it cannot be read."""
+    try:
+        from .runtime import fbp_scene_stamp
+        return int(fbp_scene_stamp())
+    except (ImportError, TypeError, ValueError):
+        return None
+
+
 def _fbp_sync_private_shader_source(material, node_group):
     """Synchronize private image samples with a bounded validation cache.
 
@@ -5041,11 +5050,22 @@ def _fbp_sync_private_shader_source(material, node_group):
         # Reading and hashing every key of the timing curve, for every image
         # effect of every layer on every frame, was most of this handler.
         return bool(source_image), False
+    stamp = _fbp_private_source_scene_stamp()
     if cached and len(cached) > 2 and now - float(cached[1]) < window:
+        # Scrubbing or stepping frames does not fire depsgraph_update_post, so
+        # the scene stamp only moves when something was edited, undone or
+        # loaded. While it stays put the quick signature (which reads and
+        # hashes every key of the timing curve) cannot have changed either.
+        if stamp is not None and len(cached) > 3 and cached[3] == stamp:
+            return bool(source_image), False
         quick = _fbp_private_source_quick_signature(
             source_node, image_key, image_user, node_group
         )
         if quick is not None and quick == cached[2]:
+            if group_key is not None and stamp is not None:
+                _FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE[group_key] = (
+                    cached[0], cached[1], cached[2], stamp,
+                )
             return bool(source_image), False
     image_nodes = _fbp_matrix_source_image_nodes(node_group)
     if not image_nodes:
@@ -5123,6 +5143,7 @@ def _fbp_sync_private_shader_source(material, node_group):
             source_signature,
             now,
             _fbp_private_source_quick_signature(source_node, image_key, image_user, node_group),
+            stamp,
         )
     if changed:
         try:

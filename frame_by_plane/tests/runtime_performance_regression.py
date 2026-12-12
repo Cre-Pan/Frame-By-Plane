@@ -488,6 +488,49 @@ def check_timing_write_resets_effect_check():
     assert not geometry._FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE
 
 
+def check_quick_signature_skipped_without_edits():
+    """Frames with no edit in between skip the timing-curve signature."""
+    geometry = module("geometry_nodes")
+    runtime = module("runtime")
+    key = ("perf", 2)
+    calls = []
+    saved = {
+        name: getattr(geometry, name)
+        for name in (
+            "_fbp_shader_image_node",
+            "_fbp_node_group_cache_key",
+            "_fbp_playback_frame_pass_active",
+            "_fbp_private_source_quick_signature",
+        )
+    }
+    geometry._fbp_shader_image_node = lambda _material: None
+    geometry._fbp_node_group_cache_key = lambda _group: key
+    geometry._fbp_playback_frame_pass_active = lambda: False
+
+    def quick(*_args):
+        calls.append(1)
+        return "Q"
+
+    geometry._fbp_private_source_quick_signature = quick
+    try:
+        stamp = runtime.fbp_scene_stamp()
+        geometry._FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE[key] = (
+            "signature", time.monotonic(), "Q", stamp,
+        )
+        assert geometry._fbp_sync_private_shader_source(None, object()) == (False, False)
+        assert not calls
+        runtime.fbp_bump_scene_stamp()
+        assert geometry._fbp_sync_private_shader_source(None, object()) == (False, False)
+        assert len(calls) == 1
+        assert geometry._FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE[key][3] == runtime.fbp_scene_stamp()
+        assert geometry._fbp_sync_private_shader_source(None, object()) == (False, False)
+        assert len(calls) == 1
+    finally:
+        for name, value in saved.items():
+            setattr(geometry, name, value)
+        geometry._FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE.pop(key, None)
+
+
 def check_effects_on_sequence(work):
     """Image effects on a sequence keep the samples' timing and static offset."""
     geometry = module("geometry_nodes")
@@ -565,6 +608,7 @@ def main():
             ("marching squares", check_marching_squares),
             ("source index resolver", check_source_index_resolver),
             ("timing write resets effect check", check_timing_write_resets_effect_check),
+            ("quick signature skipped without edits", check_quick_signature_skipped_without_edits),
             ("effects on a sequence", lambda: check_effects_on_sequence(work)),
             ("long import", lambda: check_long_import(work)),
         )
