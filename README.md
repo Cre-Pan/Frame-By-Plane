@@ -12,15 +12,14 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 
 ---
 
-## 🆕 What's new in 10.0.0
+## 🆕 What's new in 10.0.1
 
-- 🧩 **Better add-ons:** the tools that work in any Blender project now live in three separate add-ons: [Better Timeline](#-better-add-ons), [Better Grease Pencil](#-better-add-ons) and the new [Better Image Editor](#-better-add-ons) with layers, groups, text and filters.
-- 📚 **Effects from an asset library:** heavy effects are added up to 30 times faster, and eight depth-aware compositor effects arrive for Blender 5.3.
-- 🖌️ **Retouch layers** to paint corrections on image sequences without touching the original files.
-- 👥 **Plane groups** in the Layer List: select, color and duplicate a group with a click.
-- 🎭 Faster masks, a rotation knob for Shape Masks, proper Ctrl+Z steps and clean blurs at large radii.
+- 👋 **Welcome splash** with a tab for Frame By Plane and each Better add-on.
+- ✏️ **Drawing Sequence** planes to paint frame by frame, **nested plane groups** and **one Grease Pencil Mask for several layers**.
+- 🪆 **Puppet tool** in Better Grease Pencil 1.1.0; Normal Map, Layer Styles and OpenRaster in Better Image Editor 1.1.0; Insert / Remove Frames in Better Timeline 1.1.0.
+- 🩺 Older, duplicated and appended layers are repaired, and Project Doctor can rebuild the scene.
 
-Full notes: [10.0.0 release notes](release-notes/10.0.0.md).
+Full notes: [10.0.1 release notes](release-notes/10.0.1.md) · [10.0.0 release notes](release-notes/10.0.0.md).
 
 ---
 
@@ -122,11 +121,11 @@ Requires **Blender 5.2.x LTS or 5.3.x** on Windows (x64, ARM64), macOS (Apple Si
 
 | Computer | Frame By Plane |
 |---|---|
-| Most Windows PCs | `frame_by_plane-10.0.0-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-10.0.0-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-10.0.0-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-10.0.0-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-10.0.0-linux_x64.zip` |
+| Most Windows PCs | `frame_by_plane-10.0.1-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-10.0.1-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-10.0.1-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-10.0.1-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-10.0.1-linux_x64.zip` |
 | Any (Better add-ons) | `better_timeline-1.1.0.zip` · `better_grease_pencil-1.1.0.zip` · `better_image_editor-1.1.0.zip` |
 
 > [!IMPORTANT]

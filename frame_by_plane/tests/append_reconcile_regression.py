@@ -90,13 +90,24 @@ def append_object(source, name):
 
 
 def new_target(path):
-    bpy.ops.wm.read_factory_settings(use_empty=False)
+    reset_to_factory_file()
     if not addon_enabled():
         addon.register()
     register_operators()
     bpy.data.objects.remove(bpy.data.objects["Cube"], do_unlink=True)
     bpy.data.objects["Camera"].location.x += 3.0
     bpy.ops.wm.save_as_mainfile(filepath=str(path))
+
+
+def reset_to_factory_file():
+    """Start from the factory startup file, keeping the add-on enabled.
+
+    read_factory_settings also resets the Preferences, which drops the
+    extension repository of an installed package (bl_ext.fbp_audit): the
+    add-on could then not be registered again. read_homefile with the
+    factory startup file gives the same scene and keeps the Preferences.
+    """
+    bpy.ops.wm.read_homefile(use_empty=False, use_factory_startup=True)
 
 
 def addon_enabled():
@@ -116,7 +127,7 @@ try:
     source = workdir / "source.blend"
 
     # Source file: a layer clipped to the layer below.
-    bpy.ops.wm.read_factory_settings(use_empty=False)
+    reset_to_factory_file()
     if not addon_enabled():
         addon.register()
     register_operators()
@@ -199,7 +210,7 @@ try:
     assert project_schema.project_schema_status(scene)["current"]
 
     # 4. Untagged layers (older than 7.1) do not get the contract.
-    bpy.ops.wm.read_factory_settings(use_empty=False)
+    reset_to_factory_file()
     if not addon_enabled():
         addon.register()
     scene = bpy.context.scene
