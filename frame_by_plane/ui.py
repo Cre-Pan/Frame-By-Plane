@@ -6407,8 +6407,8 @@ def fbp_blender_menu_draw(self, context):
     layout.separator()
     op = layout.operator(
         "fbp.whats_new_prompt",
-        text="Frame By Plane: What's New",
-        icon='PRESET',
+        text="Frame By Plane: Welcome",
+        icon='INFO',
     )
     op.force = True
     op.start_tutorial = False

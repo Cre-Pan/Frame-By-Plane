@@ -27,6 +27,7 @@ from .runtime import (
 from .safe_tasks import schedule_once, scheduled_task_pending
 from .ui_style import label_multiline
 from .common import rna_pointer as _feedback_pointer
+from . import better_splash
 
 
 # True while the native What's New dialog is on screen, so the automatic
@@ -692,6 +693,17 @@ class FBP_OT_WhatsNewPrompt(Operator):
         # re-invoked once from the middle of the window.
         native_preferences = str(getattr(getattr(context, 'area', None), 'type', '') or '') == 'PREFERENCES'
 
+        # Outside Preferences the release splash is the tabbed welcome card
+        # shared with the Better add-ons (better_splash.py). The native dialog
+        # below stays as the fallback when no editor can host it.
+        pending = _whats_new_is_pending(prefs)
+        if not native_preferences and not better_splash._automation_session() and better_splash.open_splash(
+            context, "frame_by_plane", auto=pending
+        ):
+            # Closing the splash marks a pending release as seen (_splash_seen).
+            _WHATS_NEW_DIALOG_OPEN = bool(pending)
+            return {'FINISHED'}
+
         if not native_preferences and not bool(self.centered_invoke):
             force = bool(self.force)
             if _defer_centered_feedback_invoke(
@@ -836,14 +848,38 @@ def quiesce_feedback_runtime():
     return was_open
 
 
+def _splash_pending():
+    return _whats_new_is_pending(_preferences())
+
+
+def _splash_seen():
+    """The welcome splash was closed: the release counts as viewed."""
+    global _WHATS_NEW_DIALOG_OPEN
+    _WHATS_NEW_DIALOG_OPEN = False
+    _mark_whats_new_seen(_preferences())
+
+
 def register():
     if bool(getattr(bpy.app, "background", False)):
         return
     quiesce_feedback_runtime()
     register_classes(classes)
+    try:
+        better_splash.register(
+            version=FBP_PUBLIC_RELEASE,
+            pending=_splash_pending,
+            mark_seen=_splash_seen,
+            auto=False,
+        )
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not register the Frame By Plane welcome splash", exc)
     fbp_schedule_whats_new_prompt(delay=0.80)
 
 
 def unregister():
     quiesce_feedback_runtime()
+    try:
+        better_splash.unregister()
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not unregister the Frame By Plane welcome splash", exc)
     unregister_classes(classes)

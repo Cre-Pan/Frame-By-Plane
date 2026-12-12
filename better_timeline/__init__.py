@@ -34,6 +34,25 @@ def _migrate_later():
     return None
 
 
+def _register_splash():
+    # Welcome splash shared with Frame By Plane and the other Better add-ons.
+    try:
+        from ._shared import splash
+
+        splash.register()
+    except Exception as exc:
+        print(f"[{__package__}] Could not register the welcome splash: {exc}")
+
+
+def _unregister_splash():
+    try:
+        from ._shared import splash
+
+        splash.unregister()
+    except Exception as exc:
+        print(f"[{__package__}] Could not unregister the welcome splash: {exc}")
+
+
 def register():
     from ._shared.tasks import schedule
 
@@ -53,6 +72,8 @@ def register():
                 pass
         i18n.unregister()
         raise
+    _register_splash()
+
     # Wait for every add-on of the session to be enabled before reading
     # Frame By Plane's preferences.
     schedule("preferences.migrate", _migrate_later, first_interval=0.5)
@@ -62,6 +83,7 @@ def unregister():
     from ._shared import ADDON_ID, events, i18n, icons, tasks
 
     tasks.cancel_all()
+    _unregister_splash()
     for module in reversed(_modules):
         try:
             module.unregister()
