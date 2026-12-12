@@ -243,7 +243,14 @@ def handler_spikes(scene):
         name = getattr(function, "__name__", "?")
 
         def make(function=function, name=name):
+            import inspect
+            try:
+                arity = len(inspect.signature(function).parameters)
+            except (TypeError, ValueError):
+                arity = 2
+
             def timed(*args):
+                args = args[:arity]
                 profiler = cProfile.Profile()
                 started = time.perf_counter()
                 profiler.enable()
@@ -289,8 +296,8 @@ def handler_spikes(scene):
                 stats = pstats.Stats(profiler, stream=stream)
             else:
                 stats.add(profiler)
-        stats.sort_stats("cumulative").print_stats(PACKAGE, 25)
-        print(f"\n===== FBP_PROFILE slow calls of {name} ({len(profilers)} calls over 10 ms) =====")
+        stats.sort_stats("cumulative").print_stats(25)
+        print(f"\n===== FBP_PROFILE slow calls of {name} ({len(profilers)} calls over 10 ms), all functions =====")
         print(stream.getvalue())
     return summary
 
