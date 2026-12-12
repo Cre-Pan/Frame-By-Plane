@@ -80,8 +80,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes xvfb libx11-6 libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1
 
-      - name: Download and verify Blender on Linux
+      - name: Cache Blender on Linux
         if: runner.os == 'Linux'
+        id: blender-cache-linux
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/blender
+          key: blender-${{ env.BLENDER_VERSION }}-linux-x64
+
+      - name: Download and verify Blender on Linux
+        if: runner.os == 'Linux' && steps.blender-cache-linux.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -93,7 +101,12 @@ jobs:
           python tools/verify_blender_download.py "$archive" "$checksums"
           mkdir -p "$RUNNER_TEMP/blender"
           tar -xf "$archive" -C "$RUNNER_TEMP/blender" --strip-components=1
-          echo "BLENDER_BIN=$RUNNER_TEMP/blender/blender" >> "$GITHUB_ENV"
+          rm "$archive"
+
+      - name: Use Blender on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: echo "BLENDER_BIN=$RUNNER_TEMP/blender/blender" >> "$GITHUB_ENV"
 
       - name: Download and verify Blender on macOS
         if: runner.os == 'macOS'
