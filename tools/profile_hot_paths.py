@@ -206,6 +206,26 @@ def frame_cost_breakdown(scene):
             for modifier in modifiers:
                 modifier.show_viewport = True
         results["geometry_nodes_modifiers"] = len(modifiers)
+        geo = module("geometry_nodes")
+        groups = {}
+        for modifier in modifiers:
+            effect_id = geo._fbp_geometry_effect_id_for_modifier(modifier) or "BASE"
+            name = getattr(getattr(modifier, "node_group", None), "name", "?")
+            key = effect_id if effect_id != "BASE" else f"BASE:{name.split('.')[0]}"
+            groups.setdefault(key, []).append(modifier)
+        per_group = {}
+        for key, members in sorted(groups.items()):
+            for modifier in members:
+                modifier.show_viewport = False
+            try:
+                per_group[key] = {
+                    "modifiers": len(members),
+                    "median_ms_without": timed_frames(scene, repeats=1)["median_ms"],
+                }
+            finally:
+                for modifier in members:
+                    modifier.show_viewport = True
+        results["handlers_off_without_each_group"] = per_group
     finally:
         for handlers, function in entries:
             handlers.append(function)
