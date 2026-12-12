@@ -1,6 +1,6 @@
 """Frame Stack runtime: the frame atlas and timing table of every layer.
 
-The Frame Stack group (``builtin_effects._create_frame_stack``) draws every
+The Frame Stack group (``builtin_effects_geometry._create_frame_stack``) draws every
 slice as an instance of the plane. For image sequences it only needs two
 small things from Python:
 
