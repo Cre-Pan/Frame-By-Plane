@@ -105,7 +105,7 @@ Tools that work in any Blender project, not only on Frame By Plane layers. Each 
 | Add-on | What it adds |
 |---|---|
 | ⏱️ **Better Timeline** 1.0.2 | Scrub Bar (hold `<` in the Viewport), Link Timelines, playback buttons, Apply Stepped in the Graph Editor |
-| ✏️ **Better Grease Pencil** 1.0.0 | Quick Shape, shape tools and Shape Gizmo, Pen, Round Corners (`Ctrl+B`), separate Stroke/Fill colors, Flat Strokes, Clipping Masks |
+| ✏️ **Better Grease Pencil** 1.0.0 | Quick Shape, shape tools and Shape Gizmo, Pen, Puppet, Round Corners (`Ctrl+B`), separate Stroke/Fill colors, Flat Strokes, Clipping Masks |
 | 🖌️ **Better Image Editor** 1.0.0 | Paint layers with blend modes, masks, clipping, groups and text layers; filters and adjustments with live preview; Erase tool, Randomize, shape tools, Quick Shape and pixel selection with copy, paste and move |
 
 Details: [Better Timeline](better_timeline/README.md) · [Better Grease Pencil](better_grease_pencil/README.md) · [Better Image Editor](better_image_editor/README.md)

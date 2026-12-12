@@ -7,6 +7,30 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
 * **Shape tools** (Draw mode toolbar): Line, Polyline, Arc, Rectangle, Ellipse, Polygon, Star,
   Arrow and Smooth, with the **Shape Gizmo** to edit the last shape (move, extrude, insert and
   delete points, handle types).
+* **Puppet** (Draw and Edit mode toolbar): pins hold the drawing like a puppet. Click to add a
+  pin, drag a pin to bend the strokes of the current frame around the other pins. With
+  **Along Lines** (on by default) the drawing bends as rigidly as possible along its strokes,
+  joined where they touch or cross: raising an arm that hangs next to the body leaves the body
+  and the other arm where they are, and the arm keeps its length. Off, the pins pull whatever is
+  near them on screen (a rigid Moving Least Squares map). The mouse wheel turns the dragged pin,
+  Shift+click selects more pins, Alt+click or `X` deletes them, Esc cancels a drag.
+  **G**, **R** and **S** move, turn (one pin alone turns the drawing around it) and scale the
+  selected pins, bending the drawing; **A** and **Alt+A** select and deselect all the pins.
+  Picking a pin is no Undo step. Pins are kept per layer and per keyframe: a pose keeps its pins
+  where they were posed, and a keyframe without pins starts with those of the keyframe before
+  it when its drawing is a copy of that one (a frame drawn anew starts without pins). A pin
+  holds every stroke under it, strokes drawn over it later included. **New Keyframe** (or Auto
+  Keying) adds a keyframe with a copy of the drawing before changing a frame that has none. Each
+  drag is one Undo step. **Ctrl+click** adds a locked pin (or locks the pin under the mouse):
+  what is inside its circle stays rigid while the rest bends, loose strokes inside it (an eye in
+  a head) included; the mouse wheel while dragging a locked pin sizes its circle.
+  **In-betweens** fills the frames between the two poses around the current frame: every part of
+  the drawing turns towards the next pose a little more at each frame, so a swinging arm moves on
+  an arc and keeps its length (a straight blend of the points shortens it). Step (1 on ones, 2 on
+  twos) and Easing in the redo panel; the in-betweens are breakdown keyframes, replaced when made
+  again, and the two poses must have the same strokes (one posed from a copy of the other).
+  Header: Falloff, Along Lines, Active/All Layers, Only Selected (Edit Mode), New Keyframe, Show
+  Pins, Clear Pins, In-betweens.
 * **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.
 * **Stroke and Fill colors**: separate Stroke and Fill colors for Draw and Vertex Paint (N panel >
   Grease Pencil and the tool header), Swap, and `Shift+X` to sample the color of a stroke. The
