@@ -314,6 +314,28 @@ jobs:
             ${{ env.FBP_CI_RESULTS }}/**
             dist/${{ matrix.package }}
 
+      - name: Build the Better add-on packages
+        if: matrix.platform == 'linux_x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/sync_shared.py --check
+          mkdir -p dist-better
+          for addon in better_timeline better_grease_pencil better_image_editor; do
+            "$BLENDER_BIN" --factory-startup --command extension build \
+              --source-dir "$addon" --output-dir dist-better
+          done
+          ls -l dist-better
+
+      - name: Upload the Better add-on packages
+        if: matrix.platform == 'linux_x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-addon-packages
+          if-no-files-found: error
+          retention-days: 14
+          path: dist-better/*.zip
+
       - name: Upload macOS Intel package-only evidence
         if: matrix.platform == 'linux_x64'
         uses: actions/upload-artifact@v4
@@ -322,3 +344,46 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: dist/frame_by_plane-10.0.1-macos_x64.zip
+
+  draft-release:
+    # A tag vX.Y.Z that passed the gate on every platform gets a draft GitHub
+    # Release with all the ZIPs, SHA256SUMS.txt and release-notes/X.Y.Z.md.
+    # Only maintainers see a draft; it is published by hand after testing.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: native-platform
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p release
+          find artifacts -type f \( -name "frame_by_plane-${version}-*.zip" -o -name "better_*.zip" \) \
+            -exec cp {} release/ \;
+          count=$(ls release/frame_by_plane-"${version}"-*.zip | wc -l)
+          if [ "$count" -ne 5 ]; then
+            echo "Expected 5 Frame By Plane packages for ${version}, found ${count}" >&2
+            ls -l release >&2
+            exit 1
+          fi
+          (cd release && sha256sum *.zip > SHA256SUMS.txt)
+          ls -l release
+          notes="release-notes/${version}.md"
+          test -f "$notes"
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --draft --verify-tag \
+            --title "Frame By Plane ${version}" \
+            --notes-file "$notes"
