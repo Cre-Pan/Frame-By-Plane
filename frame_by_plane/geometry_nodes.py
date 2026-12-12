@@ -5815,18 +5815,6 @@ def fbp_apply_shader_effect(rig, effect_id, *, rebuild=True, sync_items=True):
         )
         changed = repaired or changed
         if node is None:
-            if (
-                material_group is not None
-                and material_group is not node_group
-                and bool(definition.get("image_aware", False))
-            ):
-                # Bind the private image samples before the group joins the
-                # material. Every sample write (image, projection, ImageUser
-                # timing, about 25 samples per blur) re-evaluates the trees
-                # that use the group; while the group is still unused that is
-                # only the group itself. The full update below then finds the
-                # samples already in sync.
-                _fbp_sync_private_shader_source(material, material_group)
             try:
                 node = material.node_tree.nodes.new("ShaderNodeGroup")
                 node.node_tree = material_group
