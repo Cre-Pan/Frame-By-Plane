@@ -1,0 +1,200 @@
+"""Profile Frame By Plane hot paths on a realistic scene in real Blender.
+
+Builds a project with many image-sequence layers, some geometry and shader
+effects, then runs cProfile over playback frame changes, depsgraph updates
+and the layer/effect list refreshes, and prints the heaviest add-on
+functions. Nothing is asserted: this is a measuring tool for the 10.1
+optimization work, run on CI because the numbers come from real Blender.
+
+    blender -b --factory-startup --python-exit-code 1 \
+        --python tools/profile_hot_paths.py -- [--layers 60] [--frames 120]
+"""
+
+import cProfile
+import importlib
+import io
+import pstats
+import struct
+import sys
+import tempfile
+import time
+import traceback
+import zlib
+from pathlib import Path
+
+import bpy
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+PACKAGE = "frame_by_plane"
+
+
+def _arg(name, default):
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if name in argv:
+        return int(argv[argv.index(name) + 1])
+    return default
+
+
+LAYERS = _arg("--layers", 60)
+FRAMES = _arg("--frames", 120)
+SEQUENCE_LENGTH = 12
+GEOMETRY_EFFECTS = ("MESH_WIGGLE", "WIND_BENDER")
+SHADER_EFFECTS = ("GAUSSIAN_BLUR", "WAVE_WARP")
+
+
+def module(name):
+    return importlib.import_module(f"{PACKAGE}.{name}")
+
+
+def write_png(path, width, height, rgba):
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    row = b"\x00" + bytes(rgba) * width
+    Path(path).write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * height))
+        + chunk(b"IEND", b"")
+    )
+
+
+def rigs():
+    return [obj for obj in bpy.context.scene.objects if getattr(obj, "is_fbp_control", False)]
+
+
+def build_scene(work):
+    operator_class = module("operator_import").FBP_OT_ImportSequence
+    if not getattr(operator_class, "is_registered", False):
+        bpy.utils.register_class(operator_class)
+    started = time.perf_counter()
+    for layer in range(LAYERS):
+        folder = work / f"layer_{layer:03d}"
+        folder.mkdir()
+        names = []
+        for frame in range(1, SEQUENCE_LENGTH + 1):
+            name = f"l{layer:03d}_{frame:04d}.png"
+            write_png(folder / name, 32, 32, (layer * 4 % 255, frame * 20 % 255, 90, 255))
+            names.append(name)
+        result = bpy.ops.fbp.import_sequence(
+            'EXEC_DEFAULT',
+            synchronous=True,
+            filepath=str(folder / names[0]),
+            directory=str(folder),
+            files=[{"name": name} for name in names],
+            media_filter='IMAGES',
+        )
+        assert result == {'FINISHED'}, result
+    import_ms = (time.perf_counter() - started) * 1000.0
+    geo = module("geometry_nodes")
+    started = time.perf_counter()
+    added = 0
+    for index, rig in enumerate(rigs()):
+        if index % 3 == 0:
+            for effect_id in GEOMETRY_EFFECTS:
+                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+        if index % 2 == 0:
+            for effect_id in SHADER_EFFECTS:
+                added += bool(geo.fbp_add_effect(rig, effect_id, select_object_mask_helper=False))
+    effects_ms = (time.perf_counter() - started) * 1000.0
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = max(FRAMES, SEQUENCE_LENGTH)
+    print(f"FBP_PROFILE scene: {len(rigs())} layers, {added} effects, "
+          f"import {import_ms:.0f} ms, add effects {effects_ms:.0f} ms")
+    return {"import": import_ms, "effects": effects_ms}
+
+
+def profiled(label, function, *, top=30):
+    profiler = cProfile.Profile()
+    started = time.perf_counter()
+    profiler.enable()
+    try:
+        function()
+    finally:
+        profiler.disable()
+    total_ms = (time.perf_counter() - started) * 1000.0
+    for sort in ("cumulative", "tottime"):
+        stream = io.StringIO()
+        stats = pstats.Stats(profiler, stream=stream)
+        stats.sort_stats(sort).print_stats(PACKAGE, top)
+        print(f"\n===== FBP_PROFILE {label} ({total_ms:.1f} ms total) sorted by {sort} =====")
+        print(stream.getvalue())
+    return total_ms
+
+
+def frame_sweep(scene):
+    def run():
+        for offset in range(FRAMES):
+            scene.frame_set(1 + offset % (scene.frame_end - scene.frame_start + 1))
+    return run
+
+
+def timed_frames(scene, repeats=2):
+    samples = []
+    for _ in range(repeats):
+        for offset in range(FRAMES):
+            started = time.perf_counter()
+            scene.frame_set(1 + offset % (scene.frame_end - scene.frame_start + 1))
+            samples.append((time.perf_counter() - started) * 1000.0)
+    samples.sort()
+    return {
+        "median_ms": samples[len(samples) // 2],
+        "p95_ms": samples[int(len(samples) * 0.95) - 1],
+        "max_ms": samples[-1],
+    }
+
+
+def depsgraph_edits(scene):
+    layers = rigs()
+
+    def run():
+        for step in range(FRAMES):
+            rig = layers[step % len(layers)]
+            rig.location.x += 0.001
+            bpy.context.view_layer.update()
+    return run
+
+
+def list_refreshes(scene):
+    geo = module("geometry_nodes")
+    layers = module("layers")
+
+    def run():
+        for rig in rigs()[:20]:
+            bpy.context.view_layer.objects.active = rig
+            geo.fbp_sync_effect_items(rig)
+            layers.sync_layer_collection(bpy.context)
+    return run
+
+
+def main():
+    addon = importlib.import_module(PACKAGE)
+    addon.register()
+    try:
+        with tempfile.TemporaryDirectory(prefix="fbp_profile_") as directory:
+            build = build_scene(Path(directory))
+            scene = bpy.context.scene
+            for offset in range(8):
+                scene.frame_set(1 + offset)
+            before = timed_frames(scene)
+            print(f"FBP_PROFILE frame timing: {before}")
+            profiled("playback frame_set", frame_sweep(scene))
+            profiled("depsgraph edits", depsgraph_edits(scene))
+            try:
+                profiled("effect/layer list refresh", list_refreshes(scene))
+            except Exception:
+                traceback.print_exc()
+            print(f"FBP_PROFILE summary: build={build} frames={before}")
+    finally:
+        addon.unregister()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
