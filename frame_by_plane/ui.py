@@ -5447,6 +5447,11 @@ class FBP_MT_FrameByPlaneAdd(Menu):
             text="Cutout Drawing Library",
             **ui_icon_kwargs("menu.cutout_plane"),
         )
+        layout.operator(
+            "fbp.new_drawing_sequence",
+            text="Drawing Sequence",
+            icon='TPAINT_HLT',
+        )
 
         layout.separator(factor=0.45)
         layout.operator(

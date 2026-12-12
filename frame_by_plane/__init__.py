@@ -28,7 +28,7 @@ _MODULE_NAMES = (
     "camera_output", "properties", "i18n", "layer_tree_snapshot", "shortcut_runtime", "motion_runtime", "grease_pencil_bridge", "layer_sets", "grease_pencil_workflow", "feedback", "custom_effects", "effects_registry", "geometry_nodes", "mask_stack", "effect_stack_presets", "effect_controls", "effect_shells", "handle_overlay", "layer_cage", "pose_handles", "materials", "layers", "layer_filters", "visibility_snapshots", "compositor", "compositor_sets", "compositor_library", "projector", "tutorial_motion", "live_tutorial", "solo_overlay", "scene_sync", "persistence",
     "native_backend", "builder", "procreate_import", "layered_import", "importer", "core", "paint_layers", "drawing_plane", "handlers", "rig_alpha_follow",
     "operator_common", "operator_layers", "operator_import",
-    "operator_sequence", "operator_render", "render_finish_sound", "operator_procedural", "effect_bake",
+    "operator_sequence", "drawing_sequence", "operator_render", "render_finish_sound", "operator_procedural", "effect_bake",
     "performance_dashboard", "playback_cache", "project_health", "actionable_issues", "operator_project", "operators", "layer_origin", "plane_groups", "group_controller", "ui_icons", "ui_layout", "ui", "paint_layers_ui", "row_hover_preview", "compositor_layer_node", "viewport_pie", "tooltips", "native_modifiers", "native_effect_panel", "layer_transform_panel", "solid_mask_view", "gp_mask_timeline", )
 if _IS_BACKGROUND:
     # Purely interactive modules are neither imported nor registered in a
@@ -39,7 +39,7 @@ if _IS_BACKGROUND:
     if _IS_FBP_RENDER_CHILD:
         _BACKGROUND_SKIP_MODULES.update({
             "procreate_import", "layered_import", "importer",
-            "operator_layers", "operator_import", "operator_sequence",
+            "operator_layers", "operator_import", "operator_sequence", "drawing_sequence",
             "operator_procedural", "performance_dashboard", "playback_cache", "project_health", "actionable_issues", "operator_project", "compositor_layer_node",
             "operators", "layer_origin",
         })

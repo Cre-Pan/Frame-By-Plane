@@ -66,6 +66,7 @@ EXACT_TOOLTIPS = {
     "fbp.toggle_clipping_mask": "Clip this layer to the alpha of the layer below.",
         # Cutout Plane
     "fbp.import_drawing_plane": "Create a Cutout Plane from the selected images.",
+    "fbp.new_drawing_sequence": "Create an empty sequence plane and paint it frame by frame in the Image Editor.",
     "fbp.add_drawing_images": "Add images to the Cutout library.",
     "fbp.replace_drawing_image": "Replace the image of the active Cutout drawing.",
     "fbp.drawing_index_step": "Show the previous or next Cutout drawing.",

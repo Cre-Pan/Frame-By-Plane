@@ -23,6 +23,7 @@ Frame By Plane is a Blender 5.2 LTS and 5.3 extension for image-sequence animati
 - Grease Pencil Round Corners: Ctrl+B in Edit Mode rounds the selected points (Squircle or Round, Width, Corner Points; 0 points = bevel cut), with Bezier segments split exactly
 - Grease Pencil Quick Shape: rest the pen at the end of a line, arc, ellipse, rectangle, polyline or polygon to get a clean shape with only its own points; mouse wheel for the point count, Shift for precision, Ctrl to snap, Points, Curve Type and Corner Type (Squircle/Round) in Adjust Last Operation, on/off button in the 3D Viewport header
 - Camera-facing layers, projectors and 2.5D depth controls
+- Drawing Sequence: an empty, transparent image sequence plane (size, number of drawings, Frame Hold) painted frame by frame in the Image Editor; saving the .blend writes the painted drawings to their PNG files
 
 ## Moved to Better Timeline
 

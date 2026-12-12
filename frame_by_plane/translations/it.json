@@ -7885,5 +7885,18 @@
 "No other layer has a mask yet": "Nessun altro livello ha ancora una maschera",
 "Use Mask": "Usa maschera",
 "Use this mask on the layer. A Grease Pencil mask stays shared: editing it changes every layer that uses it": "Usa questa maschera sul livello. Una maschera Grease Pencil resta condivisa: modificarla cambia tutti i livelli che la usano",
-"Mask Slot": "Slot maschera"
+"Mask Slot": "Slot maschera",
+"Create a plane playing an empty, transparent image sequence and paint it frame by frame in the Image Editor. Each drawing is a PNG file in a new folder": "Crea un piano che riproduce una sequenza di immagini vuota e trasparente da dipingere fotogramma per fotogramma nell'Image Editor. Ogni disegno è un file PNG in una nuova cartella",
+"Drawing Sequence": "Sequenza da disegnare",
+"Drawings": "Disegni",
+"Height of every drawing in pixels": "Altezza di ogni disegno in pixel",
+"Name of the plane and of the folder that holds its drawings": "Nome del piano e della cartella che contiene i suoi disegni",
+"New Drawing Sequence Plane": "Nuovo piano sequenza da disegnare",
+"Number of empty drawings in the sequence": "Numero di disegni vuoti nella sequenza",
+"Paint in Image Editor": "Dipingi nell'Image Editor",
+"Save the .blend file or choose a folder": "Salva il file .blend o scegli una cartella",
+"Show the sequence in an Image Editor in Paint mode. Without an Image Editor on screen, the largest 3D Viewport is split in two": "Mostra la sequenza in un Image Editor in modalità Paint. Se non c'è un Image Editor sullo schermo, la Vista 3D più grande viene divisa in due",
+"Where the new drawing folder is created. Empty: the Project Folder, else the folder of the saved .blend file": "Dove viene creata la nuova cartella dei disegni. Vuoto: la Cartella del progetto, altrimenti la cartella del file .blend salvato",
+"Width of every drawing in pixels": "Larghezza di ogni disegno in pixel",
+"Create an empty sequence plane and paint it frame by frame in the Image Editor.": "Crea un piano sequenza vuoto e dipingilo fotogramma per fotogramma nell'Image Editor."
 }

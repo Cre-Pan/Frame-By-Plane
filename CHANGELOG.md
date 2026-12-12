@@ -92,6 +92,12 @@ Frame By Plane 10 keeps the layer, plane, effect, camera and compositing tools. 
 - **Depth-aware compositor effects (Blender 5.3):** Depth Blur, Depth Fog, Depth Outline, Masked Blur, Masked Grade, Painterly, Posterize and Masked Pixelate, from Add Scene Effect > Frame By Plane in the Compositor tab or from the Frame By Plane menu of the node editor. Each has Factor and a Mask panel (Everywhere, Depth Range, Radial, Linear, Luminance, Invert, Show Mask). Adding one binds it to the scene and turns on the Z pass. Depth / Shape Mask and Scene Depth are also available as nodes.
 - Frame By Plane's own compositor tree no longer replaces whichever Scene Effect is active in the 5.3 stack: it keeps its own entry at the top, and the effects above run after it.
 
+### Drawing Sequence
+
+- **New Drawing Sequence** (Add > Frame By Plane > Drawing Sequence, and Image > New Drawing Sequence Plane in the Image Editor): a plane playing an empty, transparent image sequence to paint frame by frame. Choose the name, size (the scene resolution by default), the number of drawings and the Frame Hold; Frame By Plane writes one transparent PNG per drawing (`<name>_0001.png`...) in a new folder inside the Project Folder, or beside the saved .blend, and builds an ordinary sequence plane from it, so holds, effects, Retouch layers and Append work as on any imported sequence.
+- The sequence opens in an Image Editor in Paint mode (the largest 3D Viewport is split in two when there is no Image Editor). The editor follows the plane's frame, so each stroke goes into the drawing the plane shows on that frame. With Better Image Editor enabled its shape, selection and paint tools work on each drawing too.
+- Saving the .blend writes the painted drawings of these planes to their PNG files first (only the painted ones); Image > Save Sequence does it at any time.
+
 ### Retouch layers
 
 - **New Retouch Layers panel**, always shown in the 3D View sidebar (Frame By Plane tab) and in the Image Editor sidebar (Image tab, in every mode; it finds the layer from the image on screen): paint corrections on an image sequence plane without touching the original files. Layers and masks are stacked top to bottom with a thumbnail of the drawing on the current frame, visibility, lock, opacity, layer masks, a mask on the original drawing and clipping masks.
