@@ -12,14 +12,15 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 
 ---
 
-## 🆕 What's new in 10.0.1
+## 🆕 What's new in 10.1.0
 
 - 👋 **Welcome splash** with a tab for Frame By Plane and each Better add-on.
 - ✏️ **Drawing Sequence** planes to paint frame by frame, **nested plane groups** and **one Grease Pencil Mask for several layers**.
 - 🪆 **Puppet tool** in Better Grease Pencil 1.1.0; Normal Map, Layer Styles and OpenRaster in Better Image Editor 1.1.0; Insert / Remove Frames in Better Timeline 1.1.0.
 - 🩺 Older, duplicated and appended layers are repaired, and Project Doctor can rebuild the scene.
+- ⚡ **Faster playback with effects:** Mesh Wiggle and Wind no longer multiply each other's subdivision, and image effects skip their per-frame checks while nothing changes.
 
-Full notes: [10.0.1 release notes](release-notes/10.0.1.md) · [10.0.0 release notes](release-notes/10.0.0.md).
+Full notes: [10.1.0 release notes](release-notes/10.1.0.md) · [10.0.0 release notes](release-notes/10.0.0.md).
 
 ---
 
@@ -121,11 +122,11 @@ Requires **Blender 5.2.x LTS or 5.3.x** on Windows (x64, ARM64), macOS (Apple Si
 
 | Computer | Frame By Plane |
 |---|---|
-| Most Windows PCs | `frame_by_plane-10.0.1-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-10.0.1-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-10.0.1-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-10.0.1-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-10.0.1-linux_x64.zip` |
+| Most Windows PCs | `frame_by_plane-10.1.0-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-10.1.0-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-10.1.0-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-10.1.0-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-10.1.0-linux_x64.zip` |
 | Any (Better add-ons) | `better_timeline-1.1.0.zip` · `better_grease_pencil-1.1.0.zip` · `better_image_editor-1.1.0.zip` |
 
 > [!IMPORTANT]
