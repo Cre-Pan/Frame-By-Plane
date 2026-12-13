@@ -2,13 +2,23 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [10.0.1] - Unreleased
+## [10.1.0] - Unreleased
 
-Frame By Plane 10.0.1 brings the work merged after 10.0.0: a welcome splash with a tab for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0.
+Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a tab for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
 
 ### Release
 
-- Version 10.0.1 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
+- Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
+
+### Performance
+
+- **Adaptive subdivision for Mesh Wiggle and Wind:** each Subdivide Mesh now adds only the levels missing from the mesh it receives (`max(0, ceil(level - log4(faces)))`), so Wind before Mesh Wiggle no longer gives 4,096 faces per layer (64 now). The groups are patched in place, so saved files upgrade too. In the 60-layer profile scene a frame went from about 65-85 ms to about 25 ms.
+- **Image effects:** the full re-check of private image samples runs every 2-3 seconds per effect instead of every 2 seconds for all of them on the same frame, and the per-frame timing-curve check is skipped while the scene stamp shows no edit, Undo or file load.
+- **Profiling on CI:** `tools/profile_hot_paths.py` and `tools/subdivision_audit.py` run in the *Performance profile* job (workflow dispatch or the `perf-profile` label).
+
+### Code structure
+
+- The largest modules were split, without behaviour changes: effect properties, generic mesh effects, effect menus, built-in effect builders (geometry, color, mask, UV), Grease Pencil operators, effect group helpers, layered-file imports, UI lists, compositor validation and Lattice operators now live in their own modules; unused re-exports were removed.
 
 ### Better Timeline 1.1.0
 

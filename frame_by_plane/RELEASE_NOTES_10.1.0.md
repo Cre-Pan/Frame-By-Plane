@@ -1,6 +1,6 @@
-# 🎞️ Frame By Plane — 10.0.1
+# 🎞️ Frame By Plane — 10.1.0
 
-Frame By Plane 10.0.1 brings a **welcome splash** for all four add-ons, **Drawing Sequence** planes, **nested plane groups**, one **Grease Pencil Mask for several layers** and repairs for older, duplicated and appended layers. The Better add-ons move to **1.1.0**, with the new **Puppet tool** in Better Grease Pencil. It installs on **Blender 5.2 LTS** and **Blender 5.3** and includes everything from 10.0.0.
+Frame By Plane 10.1.0 brings a **welcome splash** for all four add-ons, **Drawing Sequence** planes, **nested plane groups**, one **Grease Pencil Mask for several layers** repairs for older, duplicated and appended layers, and **faster playback** with geometry and image effects. The Better add-ons move to **1.1.0**, with the new **Puppet tool** in Better Grease Pencil. It installs on **Blender 5.2 LTS** and **Blender 5.3** and includes everything from 10.0.0.
 
 ## 👋 Welcome splash
 
@@ -15,6 +15,12 @@ Frame By Plane 10.0.1 brings a **welcome splash** for all four add-ons, **Drawin
 - 🧭 **Interface:** the Frame By Plane sidebar tab works again, camera settings live in Output > Format, each layer setting is shown once in Properties, and Preferences use collapsible sub-panels.
 - 🩺 **Older files** are repaired when opened, and Project Doctor gets **Rebuild Playback** and **Rebuild Scene**.
 - 🔗 **Duplicated and appended layers** get their own animation and ID, and the Clipping Mask follows the scene's camera.
+
+## ⚡ Faster
+
+- **Mesh Wiggle and Wind** subdivide the plane only up to the detail they ask for: together they no longer multiply each other's faces (4,096 per layer before, 64 now). In a test scene with 60 layers, a frame went from about 70 ms to about 25 ms.
+- **Image effects** (Gaussian Blur and the others that sample the layer's image) no longer re-check their sequence timing on every frame while nothing in the scene changes, and their periodic full check is spread over time instead of landing on the same frame for every layer.
+- Large internal modules were split up, with no change in behaviour.
 
 ## 🧩 Better add-ons 1.1.0
 

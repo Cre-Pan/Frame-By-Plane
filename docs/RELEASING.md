@@ -57,7 +57,7 @@ Both scripts normalize ZIP metadata after Blender's build so identical source pr
 
 1. Commit source and documentation to a release branch.
 2. Open a pull request and let repository validation complete.
-3. Create the semantic tag `vX.Y.Z` (for example `v10.0.1`) on the tested release commit.
+3. Create the semantic tag `vX.Y.Z` (for example `v10.1.0`) on the tested release commit.
 4. The tag runs the Blender 5.3 native release gate. When every platform passes, its `draft-release` job creates a **draft** GitHub Release titled `Frame By Plane X.Y.Z`, with `release-notes/X.Y.Z.md` as notes and the five platform ZIPs, the three Better add-on ZIPs and `SHA256SUMS.txt` attached.
 5. Download the ZIPs from the draft and test them.
 6. If a fix is needed, delete the draft and the tag, fix, and tag again.
@@ -88,7 +88,7 @@ Run a validation-only pass first. The script locates the five platform-specific 
 
 ```powershell
 .\tools\publish_blender_extensions.ps1 `
-    -Version 10.0.1 `
+    -Version 10.1.0 `
     -PackageDirectory .\dist `
     -WhatIf
 ```
@@ -97,11 +97,11 @@ Perform the real upload with the same inputs:
 
 ```powershell
 .\tools\publish_blender_extensions.ps1 `
-    -Version 10.0.1 `
+    -Version 10.1.0 `
     -PackageDirectory .\dist
 ```
 
-The command always requires typing `UPLOAD 10.0.1` before it sends the first request. It uses only the official `https://extensions.blender.org/api/v1/extensions/frame_by_plane/versions/upload/` endpoint, never writes or prints the token, requires HTTP 201 plus the JSON object documented by the OpenAPI schema, validates package identity fields when the server returns them, and stops with a clear error if any platform upload is rejected. Remove the process variable afterwards:
+The command always requires typing `UPLOAD 10.1.0` before it sends the first request. It uses only the official `https://extensions.blender.org/api/v1/extensions/frame_by_plane/versions/upload/` endpoint, never writes or prints the token, requires HTTP 201 plus the JSON object documented by the OpenAPI schema, validates package identity fields when the server returns them, and stops with a clear error if any platform upload is rejected. Remove the process variable afterwards:
 
 ```powershell
 Remove-Item Env:BLENDER_EXTENSIONS_TOKEN
