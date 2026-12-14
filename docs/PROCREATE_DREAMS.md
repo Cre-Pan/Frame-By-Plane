@@ -54,6 +54,34 @@ Observed on a Dreams 2.x movie (container version 2, 38.8 MB):
 The format is proprietary and changes with Dreams updates. An importer must
 refuse unknown container versions instead of guessing.
 
+## Confirmed with a controlled sample (Dream_18, one imported 512x512 PNG)
+
+Decoded pixel-perfect against the known source image (0 differing pixels):
+
+- **Tiles:** each raster value is one Apple LZ4 stream that decodes to
+  266,256 bytes = **258 x 258 RGBA8**, i.e. a **256 x 256 tile with a 1 px
+  apron** on every side. Crop `(1, 1, 257, 257)`.
+- **Pixel format:** RGBA, 8 bit, **premultiplied alpha** (a 50% cell
+  `90 70 A5 80` is stored `48 38 52 80`).
+- **Orientation:** rows are stored **bottom-up**; flip vertically.
+- **Mipmaps:** besides the 4 full-resolution tiles of a 512 x 512 image, the
+  value holds reduced levels (1/2, 1/8 and 1 px per 64 px cell): 19 tile
+  streams in total. Only level 0 is needed for import.
+- **Value framing:** each value in a page's data area is preceded by a 3-byte
+  header: `u16 (compressed_length << 1 | 1)` and a type byte `0x02`.
+- **Pages are versioned (copy-on-write):** inside each 64 KB segment, nodes
+  start on 256-byte boundaries with `Valkyrie` + `u32 sequence`. Successive
+  nodes in a segment are newer versions of the same page; the last one is
+  current. Values are packed from the **end** of the segment downwards; the
+  node header field at 0x20 is the number of value bytes in use.
+- **Thumbnails:** 512 x 512 PNG previews composited over white, stored more
+  than once (one per page version).
+- **Undo labels:** localised action names appear as plain UTF-8 (for example
+  `importa contenuto visivo`), so strings are length-prefixed, not absent.
+
+Still open: the keys that map each tile to its position, mip level and
+drawing. In this sample the position was recovered by matching content.
+
 ## Sample files needed
 
 Reverse engineering needs controlled pairs: the same movie saved twice with
