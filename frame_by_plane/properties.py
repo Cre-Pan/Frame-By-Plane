@@ -1593,6 +1593,13 @@ class FBP_AddonPreferences(AddonPreferences):
         ),
         default=False,
     )
+    default_import_merge_held_frames: BoolProperty(
+        name="Merge Held Frames",
+        description=(
+            "Treat consecutive frames with identical pixels as one drawing: keep one row per drawing and give it the combined duration. Timing is unchanged. Useful for frame-by-frame exports such as Procreate Dreams Frames as images"
+        ),
+        default=False,
+    )
     default_import_crop_alpha_padding: IntProperty(
         name="Alpha Crop Padding",
         description="Transparent-border margin retained around automatically cropped visible pixels",
@@ -2135,6 +2142,8 @@ class FBP_AddonPreferences(AddonPreferences):
                 pad = row.row(align=False)
                 pad.enabled = bool(self.default_import_crop_alpha)
                 pad.prop(self, 'default_import_crop_alpha_padding', text='Padding', slider=True)
+                row = _row(body)
+                row.prop(self, 'default_import_merge_held_frames', text='Merge Held Frames', toggle=True, icon='SEQ_STRIP_DUPLICATE')
                 row = _row(body)
                 row.prop(self, 'default_layer_offset', text='Layer Spacing', slider=True)
                 row.prop(self, 'default_fit_to_camera', text='Fit Camera', toggle=True, icon='FULLSCREEN_ENTER')
@@ -4355,6 +4364,13 @@ def register_properties():
         description=(
             "At import, crop only fully transparent outer pixels while preserving the original full-canvas pivot and layer alignment. "
             "Image sequences use the union of every frame; videos are left unchanged"
+        ),
+        default=False,
+    )
+    _FBP_SCENE_RNA.fbp_import_merge_held_frames = BoolProperty(
+        name="Merge Held Frames",
+        description=(
+            "Treat consecutive frames with identical pixels as one drawing: keep one row per drawing and give it the combined duration. Timing is unchanged. Useful for frame-by-frame exports such as Procreate Dreams Frames as images"
         ),
         default=False,
     )
