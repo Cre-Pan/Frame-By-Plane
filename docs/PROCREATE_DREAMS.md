@@ -79,6 +79,22 @@ Decoded pixel-perfect against the known source image (0 differing pixels):
 - **Undo labels:** localised action names appear as plain UTF-8 (for example
   `importa contenuto visivo`), so strings are length-prefixed, not absent.
 
+Confirmed with a three-track flipbook sample (TX) and an empty movie (T0):
+
+- **Track names are plain UTF-8**, prefixed by one byte `(byte_length - 1) * 2`
+  (`Traccia 1 - BN`, `Traccia 2 - RGB e Altri`, `Traccia 3 - Opacità 50%`),
+  inside per-track records. Undo labels are stored the same way
+  (`rinomina traccia`, `opacità traccia`, `ColorDrop`, `aggiungi flip-book`).
+- An empty movie has no LZ4 streams at all; every drawn frame adds tiles.
+  ColorDrop fills are stored as ordinary tiles (solid `ff0000ff`, `123456ff`, ...).
+- **Tile values are addressed by object id:** in the tile page, keys are
+  `u16 object id` + `0x7f` (pixel data), followed by an array of `u16`
+  offsets inside the 64 KB segment; the value starts 2 bytes before the
+  `bv41` header (after the 3-byte length/type prefix). Each object also has
+  properties `0x70` and `0x7c` (small tagged integers, one looks like the
+  compressed size) stored in another page, plus 12-byte content ids that
+  look like truncated UUIDs.
+
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
 
