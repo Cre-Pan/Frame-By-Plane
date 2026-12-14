@@ -139,6 +139,32 @@ labels name the channels: `sposta orizzontalmente`, `sposta verticalmente`,
 Every edit leaves an older copy, so the current curve has to be read through
 the index, not by scanning.
 
+**Index structure (in progress, `tools/dev/drm_valkyrie.py`):**
+
+- Keys are always 16 bytes; the first byte is the table: `0x90` hash index,
+  `0xb0` object properties, `0xc0`/`0xc1`/`0xc2`/`0xc7` scene objects
+  (`0xc7` = drawings), `0xcb`/`0xcf` pixel streams.
+- A 128-byte **leaf block** ends with the shared key prefix and a `u16`
+  whose top 4 bits are the prefix length and low 12 bits are `4 * n`
+  (n = entries); internal blocks have the low bits `4 * n + 1`. Leaves hold
+  n key suffixes (16 - prefix bytes each) from the start and n `u16` value
+  offsets right-aligned before the trailer.
+- The superblock (offset 0 and 4096) holds the tree roots as
+  `(logical segment, block)` plus the root key range; physical segment =
+  logical + 5 in the samples. Internal child pointers are not decoded yet.
+- **Drawings** (`0xc7` keys, object id in bytes 5-6, `0x6f` tag) store
+  32-byte cell records: a `u16` reference `(tile_object << 4) | 7`, then
+  a 4-byte **bounding box inside the tile** (0-255, bottom-up). The hash
+  index maps each tile SHA-256 to the same reference.
+- **Drawing coordinates** are pixels with the origin at the stage's
+  bottom-left and **y up**: P2's two dots give bounds `(15, 7)-(503, 497)`;
+  P3's dot above the frame extends them to `(15, 7)-(536, 533)`. Tile
+  `(i, j)` covers `[256 i, 256 (i+1))`; the dot at the stage's top-left is
+  tile `(0, 1)` with local rows 226-241 bottom-up, matching the pixels.
+- A per-drawing `0x0e` pair stores the minimum occupied tile with an offset
+  of 15 (`(15, 16)` for P1's single tile `(0, 1)`, `(15, 15)` once tile
+  `(1, 0)` is added).
+
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
 
