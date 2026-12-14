@@ -10,6 +10,10 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 - Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
 
+### Procreate Dreams (research)
+
+- **`.drm` probe:** `procreate_dreams_probe.py` recognises Procreate Dreams movies (the `Valkyrie` container, version 2), reads the 64 KB segment headers and decodes Apple LZ4 pixel blocks, without Blender and without writing anything. It does not import movies yet. `tools/dev/drm_probe.py` inspects and diffs sample files, and `docs/PROCREATE_DREAMS.md` gives the export path that works today (one transparent PNG sequence per track, then Import Folder), the format notes and the sample files needed for a real importer.
+
 ### Performance
 
 - **Adaptive subdivision for Mesh Wiggle and Wind:** each Subdivide Mesh now adds only the levels missing from the mesh it receives (`max(0, ceil(level - log4(faces)))`), so Wind before Mesh Wiggle no longer gives 4,096 faces per layer (64 now). The groups are patched in place, so saved files upgrade too. In the 60-layer profile scene a frame went from about 65-85 ms to about 25 ms.
