@@ -206,3 +206,12 @@ python tools/dev/drm_probe.py doubles 04_opacity_50.drm --segment N
    generator, blend modes and clipping already in Frame By Plane are reused.
 3. Keyframes (08, 09): map to Blender F-Curves on the plane rig.
 4. Scenes and audio (11, 12): one Blender scene or one VSE strip each.
+
+## Tree traversal and drawing reconstruction (Q2)
+
+- Superblock trees point at a node-header block; the newest header (by seq) with that block number is the root page. The header's first field is the page's root block; internal child values are offsets in 64-byte units inside the same segment.
+- Values are stored right-aligned before the trailer in reverse key order.
+- Top-level pages can be index pages whose values are `u32 segment, u16 header block, u16 flag`, pointing at further pages.
+- The current scene page (c0/c1/c2/c7 keys) is the newest header whose tree holds `0xc7` keys.
+- Drawing cells: `0xc7` key bytes 9..15 = `level<<52 | morton_index<<4`. Level 6 is full resolution (a quadtree pyramid down to level 0). Cell value `u16 ref` = `(id<<4)|7` and resolves through the `0x90` hash index (`…000001` → `0x0e u32 ref`) to the SHA-256 prefix of the decompressed tile.
+- Tile rows are top-down once the cell is placed with x = morton x, row = morton y (y grows downward). Q2 reconstructs correctly apart from tiles whose stream is not found (`tools/dev/drm_render2.py`).
