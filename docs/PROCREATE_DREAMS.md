@@ -120,9 +120,12 @@ Confirmed with P1-P4 (one dot per known tile, same movie):
   holds the shared key prefix plus a `u16` (suffix length and flags). Value
   offsets point 2 bytes into the value inside the same 64 KB segment.
 
-Track opacity (TX vs TX at 100%): the track record with the name does not
-change; the 100% export adds `0x0e` records holding little-endian doubles
-`1.0` next to series of doubles around 0.98-0.99. Not yet pinned down.
+**Track opacity** is a little-endian `f64` in an `0x0e` value (12-byte slot:
+tag, 8-byte double, 3 bytes padding), range 0-1. Every slider step is kept
+as a new version, packed downwards, so the **lowest address is the current
+value**. The slider moves in steps of 1/416: "10%" is stored as
+`0.0985577` (41/416) and "100%" as `0.997596` (415/416), which is why an
+exact `0.5` or `0.1` never appears. Confirmed with TX at 50%, 100% and 10%.
 
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
