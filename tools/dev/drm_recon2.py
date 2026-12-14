@@ -4,11 +4,17 @@ import drm_vk2 as vk2, lz4.block
 import numpy as np
 from PIL import Image
 
+TILE=266256
 def stream_at(d,p):
+    """Decode a tile stream; a tile may continue in a following value after `bv4$`."""
     cur=b''
-    while d[p:p+4]==b'bv41':
-        dec,enc=struct.unpack('<II',d[p+4:p+12]); cur+=lz4.block.decompress(d[p+12:p+12+enc],uncompressed_size=dec,dict=cur[-65536:]); p+=12+enc
-    return cur
+    while True:
+        while d[p:p+4]==b'bv41':
+            dec,enc=struct.unpack('<II',d[p+4:p+12]); cur+=lz4.block.decompress(d[p+12:p+12+enc],uncompressed_size=dec,dict=cur[-65536:]); p+=12+enc
+        if len(cur)>=TILE or d[p:p+4]!=b'bv4$': return cur
+        nxt=d.find(b'bv41',p+4,p+12)
+        if nxt<0: return cur
+        p=nxt
 
 def morton_decode(c):
     x=y=0

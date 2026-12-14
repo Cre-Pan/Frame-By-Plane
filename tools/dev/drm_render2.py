@@ -20,7 +20,7 @@ def tile_img(raw):
     a=np.frombuffer(raw,np.uint8).reshape(258,258,4)[::-1][1:257,1:257].astype(np.float32)
     al=a[...,3:4]; rgb=np.where(al>0,a[...,:3]*255/np.maximum(al,1),0)
     return np.concatenate([rgb,al],-1).clip(0,255).astype(np.uint8)
-def render(cs,ref2hash,byhash,tree,level,out,flipx=True,flipy=True):
+def render(cs,ref2hash,byhash,tree,level,out,flipx=False,flipy=False):
     sel=[c for c in cs if c['tree']==tree and c['level']==level]
     pts=[(recon2.morton_decode(c['idx']),c) for c in sel]
     xs=[p[0][0] for p in pts]; ys=[p[0][1] for p in pts]

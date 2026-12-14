@@ -214,4 +214,4 @@ python tools/dev/drm_probe.py doubles 04_opacity_50.drm --segment N
 - Top-level pages can be index pages whose values are `u32 segment, u16 header block, u16 flag`, pointing at further pages.
 - The current scene page (c0/c1/c2/c7 keys) is the newest header whose tree holds `0xc7` keys.
 - Drawing cells: `0xc7` key bytes 9..15 = `level<<52 | morton_index<<4`. Level 6 is full resolution (a quadtree pyramid down to level 0). Cell value `u16 ref` = `(id<<4)|7` and resolves through the `0x90` hash index (`…000001` → `0x0e u32 ref`) to the SHA-256 prefix of the decompressed tile.
-- Tile rows are top-down once the cell is placed with x = morton x, row = morton y (y grows downward). Q2 reconstructs correctly apart from tiles whose stream is not found (`tools/dev/drm_render2.py`).
+- Orientation (confirmed by the user on Q2): tile rows are stored bottom-up and morton y grows upward; x = morton x, no mirroring. About 20 of 361 Q2 tiles are split across several values and are not stitched yet. Q2 reconstructs correctly apart from tiles whose stream is not found (`tools/dev/drm_render2.py`).
