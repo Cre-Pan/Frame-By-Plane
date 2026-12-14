@@ -40,6 +40,7 @@ def fbp_apply_preferences_to_scene(scene, *, force=False, context=None):
         "fbp_pre_shadeless": getattr(prefs, "default_emission", True),
         "fbp_import_crop_alpha": getattr(prefs, "default_import_crop_alpha", False),
         "fbp_import_crop_alpha_padding": getattr(prefs, "default_import_crop_alpha_padding", 0),
+        "fbp_import_merge_held_frames": getattr(prefs, "default_import_merge_held_frames", False),
         "fbp_pre_loop_mode": getattr(prefs, "default_playback", 'REPEAT'),
         "fbp_pre_interpolation": getattr(prefs, "default_interpolation", 'Closest'),
         "fbp_pre_orientation": getattr(prefs, "default_orientation", 'VERT'),

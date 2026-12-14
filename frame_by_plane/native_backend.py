@@ -4498,17 +4498,6 @@ def build_native_fbp_rig(
     if not files:
         raise FileNotFoundError("No valid images found for native FBP rig")
 
-    alpha_crop_result = None
-    if bool(getattr(scene, "fbp_import_crop_alpha", False)):
-        try:
-            from .alpha_crop import scan_alpha_crop_bounds
-            alpha_crop_result = scan_alpha_crop_bounds(
-                directory, files,
-                padding=max(0, int(getattr(scene, "fbp_import_crop_alpha_padding", 0) or 0)),
-            )
-        except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
-            _warn("Could not scan import alpha bounds", exc)
-
     normalized_durations = None
     raw_durations = list(item_durations or ())
     if raw_durations:
@@ -4520,6 +4509,33 @@ def build_native_fbp_rig(
                 normalized_durations.append(1)
         if len(normalized_durations) < len(files):
             normalized_durations.extend([1] * (len(files) - len(normalized_durations)))
+
+    held_frame_result = None
+    if len(files) > 1 and bool(getattr(scene, "fbp_import_merge_held_frames", False)):
+        try:
+            from .held_frames import merge_held_frames
+            held_frame_result = merge_held_frames(directory, files)
+        except ImportError as exc:
+            _warn("Could not scan held frames", exc)
+        if held_frame_result is not None and held_frame_result.applied:
+            normalized_durations = held_frame_result.durations(
+                normalized_durations,
+                default_duration=max(1, int(getattr(scene, "fbp_pre_duration", 1) or 1)),
+            )
+            files = list(held_frame_result.files)
+        elif held_frame_result is not None and held_frame_result.status == "ERROR":
+            _warn("Held frames were not merged", held_frame_result.detail)
+
+    alpha_crop_result = None
+    if bool(getattr(scene, "fbp_import_crop_alpha", False)):
+        try:
+            from .alpha_crop import scan_alpha_crop_bounds
+            alpha_crop_result = scan_alpha_crop_bounds(
+                directory, files,
+                padding=max(0, int(getattr(scene, "fbp_import_crop_alpha_padding", 0) or 0)),
+            )
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            _warn("Could not scan import alpha bounds", exc)
 
     rig_mesh = None
     plane_mesh = None
@@ -4613,6 +4629,12 @@ def build_native_fbp_rig(
             raise RuntimeError("Native plane geometry could not be initialized")
         if alpha_crop_result is not None:
             _apply_import_alpha_crop(rig, alpha_crop_result)
+        if held_frame_result is not None and held_frame_result.applied:
+            try:
+                rig["fbp_held_frames_source_count"] = int(held_frame_result.files_scanned)
+                rig["fbp_held_frames_merged"] = int(held_frame_result.merged_count)
+            except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+                pass
 
         # Creation-time mesh rebuilds must not erase orientation/depth.
         rig.location = location

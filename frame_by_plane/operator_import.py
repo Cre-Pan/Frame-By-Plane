@@ -247,6 +247,7 @@ def _fbp_draw_import_alpha_crop_options(layout, scene, context=None):
     padding = row.row(align=False)
     padding.enabled = bool(getattr(scene, "fbp_import_crop_alpha", False))
     padding.prop(scene, "fbp_import_crop_alpha_padding", text="Padding")
+    layout.prop(scene, "fbp_import_merge_held_frames", text="Merge Held Frames", icon='SEQ_STRIP_DUPLICATE')
 
 
 _FBP_IMAGE_FILTER_GLOB = ";".join(f"*{ext}" for ext in sorted(FBP_SUPPORTED_IMAGE_EXT))
@@ -5222,6 +5223,7 @@ def _fbp_draw_plane_settings(layout, scene, *, multiplane=False):
     padding = col.column()
     padding.enabled = bool(getattr(scene, "fbp_import_crop_alpha", False))
     padding.prop(scene, "fbp_import_crop_alpha_padding", text="Padding")
+    col.prop(scene, "fbp_import_merge_held_frames", text="Merge Held Frames")
     col.prop(scene, "fbp_pre_match_scene_range", text="Set Scene Length from Media")
 
     if multiplane:

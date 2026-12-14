@@ -1919,6 +1919,7 @@ def _draw_import_alpha_crop_options(layout, scene, context=None):
     padding = row.row(align=True)
     padding.enabled = bool(getattr(scene, "fbp_import_crop_alpha", False))
     padding.prop(scene, "fbp_import_crop_alpha_padding", text="Padding")
+    layout.prop(scene, "fbp_import_merge_held_frames", text="Merge Held Frames", icon='SEQ_STRIP_DUPLICATE')
 
 
 def _fbp_ui_icon_section_header(layout, title, icon_key, fallback="BLANK1", *, count=None):
