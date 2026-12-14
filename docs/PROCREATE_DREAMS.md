@@ -127,6 +127,18 @@ value**. The slider moves in steps of 1/416: "10%" is stored as
 `0.0985577` (41/416) and "100%" as `0.997596` (415/416), which is why an
 exact `0.5` or `0.1` never appears. Confirmed with TX at 50%, 100% and 10%.
 
+**Keyframes** (T - Posizione, transforms typed numerically): 52-byte
+records with tag `0x5e`, then five little-endian `f64` and a footer
+(`u32` flag 0/1, `u32` 2, 3 bytes). The first and third doubles are the
+**time in frames** (12 fps: 12, 24, ...), the fifth is the **value**; the
+second and fourth are usually 0 (probably handles). Values seen:
+position in pixels (`512`, `-512`), scale as a factor (`1.0`, `2.0`),
+rotation in **radians** (`1.5708` = 90 deg, `-3.1416` = 180 deg). Undo
+labels name the channels: `sposta orizzontalmente`, `sposta verticalmente`,
+`ridimensiona X`, `ridimensiona Y`, `ruota`, `ritemporizza fotogrammi chiave`.
+Every edit leaves an older copy, so the current curve has to be read through
+the index, not by scanning.
+
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
 
