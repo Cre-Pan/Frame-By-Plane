@@ -95,6 +95,12 @@ Confirmed with a three-track flipbook sample (TX) and an empty movie (T0):
   compressed size) stored in another page, plus 12-byte content ids that
   look like truncated UUIDs.
 
+- **Stage size:** a value with tag byte `0x0e` followed by `u32 width`,
+  `u32 height` (little-endian). A new movie stores `1080 x 1080`; in T4 the
+  history keeps `1080 x 1080`, then `512 x 1080`, then `512 x 512` as the
+  user typed the new size. Older versions stay in the file, so a reader must
+  follow the current page version, not the first match.
+
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
 
