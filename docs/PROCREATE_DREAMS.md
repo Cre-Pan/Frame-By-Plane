@@ -101,6 +101,29 @@ Confirmed with a three-track flipbook sample (TX) and an empty movie (T0):
   user typed the new size. Older versions stay in the file, so a reader must
   follow the current page version, not the first match.
 
+Confirmed with P1-P4 (one dot per known tile, same movie):
+
+- **Tiles are content-addressed.** Each tile object has three properties
+  (key suffix byte): `0x70` = a 32-byte value (tag `0x40`) that is the
+  **SHA-256 of the decompressed 258 x 258 tile**; `0x7c` = an `0x0e` integer
+  equal to the compressed stream length + 1; `0x7f` = the LZ4 pixel stream
+  (in a separate tile page, keyed `cf 00 00 00 00 <id hi> <id lo> 7f`).
+  Verified on the P1 dot tile: SHA-256 `71c131ac...74a27654` matches.
+- A **hash index** (keys `0x90` + first 12 bytes of the hash + `00`/`01`)
+  maps each hash to an object reference (`0x0e`, value `(object_id << 4) | 7`)
+  and to the last 20 bytes of the hash (tag `0x28`).
+- The same tile keeps the same hash and records across P1-P4, so tile
+  identity is stable between saves; position is therefore not in the tile
+  itself but in the drawing object that references the hashes.
+- **Leaf blocks are 128 bytes:** key suffixes from the start, one `u16`
+  value offset per key right-aligned before an 8- or 16-byte trailer that
+  holds the shared key prefix plus a `u16` (suffix length and flags). Value
+  offsets point 2 bytes into the value inside the same 64 KB segment.
+
+Track opacity (TX vs TX at 100%): the track record with the name does not
+change; the 100% export adds `0x0e` records holding little-endian doubles
+`1.0` next to series of doubles around 0.98-0.99. Not yet pinned down.
+
 Still open: the keys that map each tile to its position, mip level and
 drawing. In this sample the position was recovered by matching content.
 
