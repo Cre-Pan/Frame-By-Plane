@@ -22,8 +22,8 @@
   "BLOOM": {
    "catalog": "Camera & Lens Effects",
    "description": "Soft glow around the highlights, with threshold, size and tint",
-   "label": "Bloom",
-   "name": "Bloom",
+   "label": "Bloom (custom)",
+   "name": "Bloom (custom)",
    "role": "effect"
   },
   "BRIGHTNESS_CONTRAST": {
@@ -57,8 +57,8 @@
   "CHROMATIC_ABERRATION": {
    "catalog": "Camera & Lens Effects",
    "description": "Red and blue channels pushed in opposite directions for lens-style color fringing",
-   "label": "Chromatic Aberration",
-   "name": "Chromatic Aberration",
+   "label": "Chromatic Aberration (custom)",
+   "name": "Chromatic Aberration (custom)",
    "role": "effect"
   },
   "CIRCLE_MASK": {
@@ -113,8 +113,8 @@
   "DITHER": {
    "catalog": "Pixel & Print",
    "description": "Ordered (Bayer) or noise dithering with a limited number of levels",
-   "label": "Dither",
-   "name": "Dither",
+   "label": "Dither (custom)",
+   "name": "Dither (custom)",
    "role": "effect"
   },
   "DOT_MATRIX": {
@@ -211,8 +211,8 @@
   "GRAIN": {
    "catalog": "Camera & Lens Effects",
    "description": "Soft monochrome film grain, stronger in the midtones",
-   "label": "Grain",
-   "name": "Grain",
+   "label": "Grain (custom)",
+   "name": "Grain (custom)",
    "role": "effect"
   },
   "HALFTONE": {
@@ -344,8 +344,8 @@
   "RIM": {
    "catalog": "Light",
    "description": "Colored rim along the alpha edge: inner, outer or both",
-   "label": "Rim",
-   "name": "Rim",
+   "label": "Rim (custom)",
+   "name": "Rim (custom)",
    "role": "effect"
   },
   "RIPPLE_DISTORTION": {
@@ -456,8 +456,8 @@
   "VIGNETTE": {
    "catalog": "Camera & Lens Effects",
    "description": "Darken the image edges with an adjustable vignette",
-   "label": "Vignette",
-   "name": "Vignette",
+   "label": "Vignette (custom)",
+   "name": "Vignette (custom)",
    "role": "effect"
   },
   "VORONOI_MASK": {

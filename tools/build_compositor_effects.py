@@ -348,10 +348,20 @@ def num(default, minimum=None, maximum=None, **extra):
 
 EFFECTS = []
 
+# Effects whose name matches, or is close to, one of Blender's own Scene
+# Effects (Bloom, Chromatic Aberration, Vignette, Film Grain, Dithering,
+# Rim 2D). They get " (custom)" at the end so both can be told apart in the
+# Add Scene Effect / Add Modifier menus and in search.
+CUSTOM_SUFFIX = " (custom)"
+NAMES_LIKE_BLENDER = {"BLOOM", "CHROMATIC_ABERRATION", "VIGNETTE", "GRAIN", "DITHER", "RIM"}
+
 
 def effect(key, name, catalog, description, controls=(), *, keep_alpha=True, mask=False,
            menus=None, factor=True):
     """Register a builder: build(g, o) -> processed Image (or Mask for mask effects)."""
+    if key in NAMES_LIKE_BLENDER:
+        name += CUSTOM_SUFFIX
+
     def decorate(build):
         EFFECTS.append(dict(
             key=key, name=name, label=name, catalog=catalog, description=description,
