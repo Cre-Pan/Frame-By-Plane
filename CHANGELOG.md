@@ -14,7 +14,7 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 - **68 Frame By Plane image effects as Scene Effects and strip modifiers:** Turbulence, Halftone, Riso Print, Swirl, Ink, Pencil Sketch, Dither, Shadow, Rim, the color effects, the masks and more are rebuilt as compositor node groups (`tools/build_compositor_effects.py`, library in `assets/compositor_effects`). Each one works in the 5.3 Compositor stack (Add Scene Effect), as a Video Sequencer strip modifier (Add Modifier) and as a group node, with Factor and its own controls; mask effects make the image transparent outside the mask and have Invert and Show Mask.
 - **In Blender's own folders:** the effects sit in Camera & Lens Effects, Creative and Mask next to Blender's presets (named "FBP ..."), plus new Blur & Sharpen, Color, Distort, Light and Pixel & Print folders. This works through a "Frame By Plane Effects" asset library that the add-on registers and removes; it can be turned off in Preferences > Frame By Plane.
-- **Frame By Plane submenu with icons:** Add Scene Effect and Add Modifier get a Frame By Plane entry with the add-on icon, holding the same folders with the custom effect icons. The depth-aware Scene Effects moved to its Depth (3D Scene) submenu.
+- The depth-aware Scene Effects are no longer in a Frame By Plane submenu of Add Scene Effect; they stay in the node editor's Add > Frame By Plane menus.
 - Not included, because they need another layer, an object or a texture atlas: Crop, Extend, Emission, Lattice, Layer Blend, Alpha and Luma Matte, Clipping, Imported and Grease Pencil masks, Ascii, Textellation, Stained Glass, Curves, Gradient Map and Recolor (Tritone covers them), Triangle Mask and the mesh effects.
 
 ### Performance

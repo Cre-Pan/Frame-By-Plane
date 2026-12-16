@@ -5,16 +5,12 @@ as compositor node groups by ``tools/build_compositor_effects.py``. They need
 no render passes, so each one works as a Scene Effect (Add Scene Effect), as a
 Video Sequencer strip modifier (Add Modifier) and as a group node.
 
-Two ways to reach them:
-
-* The folder is registered as the "Frame By Plane Effects" asset library
-  (Preferences > Frame By Plane, on by default). Its catalogs reuse Blender's
-  own Compositing folders (Camera & Lens Effects, Creative, Mask) and add new
-  ones (Blur & Sharpen, Color, Distort, Light, Pixel & Print), so Blender
-  lists the effects inside its own Add Scene Effect and Add Modifier menus.
-* A "Frame By Plane" submenu, with the add-on icon, is appended to both
-  menus. It shows the same folders with the custom Frame By Plane icons, plus
-  the depth-aware Scene Effects of ``compositor_library``.
+The folder is registered as the "Frame By Plane Effects" asset library
+(Preferences > Frame By Plane, on by default). Its catalogs reuse Blender's
+own Compositing folders (Camera & Lens Effects, Creative, Mask) and add new
+ones (Blur & Sharpen, Color, Distort, Light, Pixel & Print), so Blender lists
+the effects inside its own Add Scene Effect and Add Modifier menus.
+``fbp.add_compositor_effect`` adds one from scripts.
 """
 
 import json
@@ -22,11 +18,11 @@ from pathlib import Path
 
 import bpy
 from bpy.props import EnumProperty, StringProperty
-from bpy.types import Menu, Operator
+from bpy.types import Operator
 
 from .registration import register_classes, unregister_classes
 from .runtime import FBP_DATA_ERRORS, fbp_warn
-from .service_registry import call_service, register_service, unregister_service
+from .service_registry import register_service, unregister_service
 
 
 LIBRARY_FOLDER = "compositor_effects"
@@ -36,16 +32,10 @@ EFFECT_ID_KEY = "fbp_compositor_effect_id"
 EFFECT_VERSION_KEY = "fbp_compositor_effect_version"
 MIN_BLENDER = (5, 3, 0)
 
-# Menu order and the Frame By Plane artwork that stands for each folder.
-CATEGORY_ICONS = (
-    ("Camera & Lens Effects", "CHROMATIC_ABERRATION", 'CAMERA_DATA'),
-    ("Blur & Sharpen", "GAUSSIAN_BLUR", 'ONIONSKIN_ON'),
-    ("Color", "HUE_SATURATION", 'COLOR'),
-    ("Creative", "FAMILY_EDGE", 'BRUSH_DATA'),
-    ("Distort", "FAMILY_WAVE", 'MOD_WAVE'),
-    ("Light", "GRADIENT_LIGHT", 'OUTLINER_OB_LIGHT'),
-    ("Pixel & Print", "HALFTONE", 'MESH_GRID'),
-    ("Mask", "GRADIENT_MASK", 'MOD_MASK'),
+# Asset catalogs (folders of Blender's menus) the effects use.
+CATEGORIES = (
+    "Camera & Lens Effects", "Blur & Sharpen", "Color", "Creative",
+    "Distort", "Light", "Pixel & Print", "Mask",
 )
 
 _INDEX_CACHE = {"key": None, "payload": None}
@@ -96,34 +86,6 @@ def effect_entries(category=None):
         entries.append((key, str(data.get("label", key)), str(data.get("description", ""))))
     entries.sort(key=lambda item: item[1].lower())
     return entries
-
-
-# ---------------------------------------------------------------------------
-# Icons
-# ---------------------------------------------------------------------------
-
-
-def _effect_icon_kwargs(key, fallback):
-    """Custom Frame By Plane artwork for key, else the effect's Blender icon."""
-    try:
-        from .ui_icons import effect_icon_kwargs
-        from .effects_registry import FBP_EFFECT_REGISTRY
-    except ImportError:
-        return {"icon": fallback}
-    definition = FBP_EFFECT_REGISTRY.get(key) or {}
-    try:
-        return effect_icon_kwargs(key, fallback=str(definition.get("icon") or fallback))
-    except FBP_DATA_ERRORS:
-        return {"icon": fallback}
-
-
-def addon_icon_kwargs():
-    try:
-        from .ui_icons import ui_icon_value
-        value = ui_icon_value("menu.fbp_addon")
-    except (ImportError,) + FBP_DATA_ERRORS:
-        value = 0
-    return {"icon_value": value} if value else {"icon": 'NODE_COMPOSITING'}
 
 
 # ---------------------------------------------------------------------------
@@ -318,110 +280,11 @@ class FBP_OT_add_compositor_effect(Operator):
         return {'FINISHED'}
 
 
-# ---------------------------------------------------------------------------
-# Menus
-# ---------------------------------------------------------------------------
-
-
-def _category_idname(target, index):
-    return f"FBP_MT_{target.lower()}_effects_{index}"
-
-
-def _make_category_menu(target, index, category):
-    def draw(self, _context):
-        layout = self.layout
-        layout.operator_context = 'EXEC_DEFAULT'
-        for key, label, _text in effect_entries(category):
-            props = layout.operator(
-                FBP_OT_add_compositor_effect.bl_idname, text=label,
-                **_effect_icon_kwargs(key, 'NODE_COMPOSITING'),
-            )
-            props.key = key
-            props.target = target
-
-    return type(_category_idname(target, index), (Menu,), {
-        "bl_idname": _category_idname(target, index),
-        "bl_label": category,
-        "draw": draw,
-    })
-
-
-def _draw_categories(layout, target):
-    for index, (category, artwork, fallback) in enumerate(CATEGORY_ICONS):
-        if not effect_entries(category):
-            continue
-        layout.menu(_category_idname(target, index), text=category, **_effect_icon_kwargs(artwork, fallback))
-
-
-class FBP_MT_scene_effects(Menu):
-    bl_idname = "FBP_MT_scene_effects"
-    bl_label = "Frame By Plane"
-
-    def draw(self, _context):
-        layout = self.layout
-        _draw_categories(layout, 'SCENE')
-        if call_service("compositor.library_available", default=False):
-            layout.separator()
-            layout.menu("FBP_MT_compositor_library_effects", text="Depth (3D Scene)", icon='IMAGE_ZDEPTH')
-
-
-class FBP_MT_strip_effects(Menu):
-    bl_idname = "FBP_MT_strip_effects"
-    bl_label = "Frame By Plane"
-
-    def draw(self, _context):
-        _draw_categories(self.layout, 'STRIP')
-
-
-def _draw_scene_effect_menu(self, _context):
-    if not library_available() and not call_service("compositor.library_available", default=False):
-        return
-    self.layout.separator()
-    self.layout.menu(FBP_MT_scene_effects.bl_idname, **addon_icon_kwargs())
-
-
-def _draw_strip_modifier_menu(self, context):
-    if not library_available() or _active_strip(context) is None:
-        return
-    self.layout.separator()
-    self.layout.menu(FBP_MT_strip_effects.bl_idname, **addon_icon_kwargs())
-
-
-_CATEGORY_MENUS = tuple(
-    _make_category_menu(target, index, category)
-    for target in ('SCENE', 'STRIP')
-    for index, (category, _artwork, _fallback) in enumerate(CATEGORY_ICONS)
-)
-
-classes = (
-    FBP_OT_add_compositor_effect,
-    *_CATEGORY_MENUS,
-    FBP_MT_scene_effects,
-    FBP_MT_strip_effects,
-)
-
-_MENU_HOOKS = (
-    ("SCENE_MT_add_compositor_effect", _draw_scene_effect_menu),
-    ("SEQUENCER_MT_modifier_add", _draw_strip_modifier_menu),
-)
-
-
-def _hook_menus(add):
-    for menu_name, callback in _MENU_HOOKS:
-        menu = getattr(bpy.types, menu_name, None)
-        if menu is None:
-            continue
-        try:
-            menu.remove(callback)
-        except (ValueError, AttributeError):
-            pass
-        if add:
-            menu.append(callback)
+classes = (FBP_OT_add_compositor_effect,)
 
 
 def register():
     register_classes(classes)
-    _hook_menus(True)
     register_service("compositor.ensure_effect_group", ensure_group, owner=__name__)
     register_service("compositor.sync_effect_library", sync_asset_library, owner=__name__)
     sync_asset_library()
@@ -433,5 +296,4 @@ def unregister():
     if not bpy.app.background:
         # Leave no library behind when the add-on is disabled or removed.
         sync_asset_library(False)
-    _hook_menus(False)
     unregister_classes(classes)

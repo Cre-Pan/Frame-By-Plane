@@ -47,7 +47,7 @@ entries = effects.effect_entries()
 report("effects", len(entries))
 assert len(entries) >= 60, entries
 
-categories = {category for category, _artwork, _fallback in effects.CATEGORY_ICONS}
+categories = set(effects.CATEGORIES)
 index = effects.library_index()
 for key, data in index["groups"].items():
     assert data["catalog"] in categories, (key, data["catalog"])

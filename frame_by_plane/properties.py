@@ -981,7 +981,7 @@ class FBP_AddonPreferences(AddonPreferences):
     )
     compositor_effects_in_blender_menus: BoolProperty(
         name="Effects in Blender's Compositor Menus",
-        description="List the Frame By Plane image effects inside Blender's own Add Scene Effect and Add Modifier (Video Sequencer) folders, through a \"Frame By Plane Effects\" asset library. The Frame By Plane submenu of those menus is always available. Blender 5.3 or newer",
+        description="List the Frame By Plane image effects inside Blender's own Add Scene Effect and Add Modifier (Video Sequencer) folders, through a \"Frame By Plane Effects\" asset library. Blender 5.3 or newer",
         default=True,
         update=update_compositor_effects_menus_cb,
     )

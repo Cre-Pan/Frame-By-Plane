@@ -194,7 +194,6 @@ _FBP_CUSTOM_ICON_FILES = {
     "video_plane": "icon_video_plane.png",
     "clipping_mask_on": "icon_clipping_mask_ON.png",
     "clipping_mask_off": "icon_clipping_mask_OFF.png",
-    "fbp_addon": "icon_fbp_addon.png",
 }
 
 # Effect and mask artwork supplied for the 7.1 interface. Keys are stable
@@ -266,7 +265,6 @@ _FBP_CUSTOM_ICON_UI_KEYS = {
     "menu.video_plane": "video_plane",
     "menu.clipboard": "image_paste",
     "menu.gp_layer": "gp_layer",
-    "menu.fbp_addon": "fbp_addon",
     "layer.clipping_on": "clipping_mask_on",
     "layer.clipping_off": "clipping_mask_off",
     "create.color_plane": "color_plane",

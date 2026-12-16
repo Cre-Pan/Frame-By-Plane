@@ -13,8 +13,7 @@ The groups are marked as assets in catalogs that match the ones of Blender's
 own Essentials library (Camera & Lens Effects, Creative, Mask), plus new ones
 for the Frame By Plane families (Blur & Sharpen, Color, Distort, Light,
 Pixel & Print). The add-on registers the output folder as an asset library,
-so Blender lists the effects inside its own menus; the add-on's Frame By
-Plane submenus list them again with their custom icons.
+so Blender lists the effects inside its own menus.
 
 Usage:
     blender -b --factory-startup --python-exit-code 1 \\
@@ -45,7 +44,6 @@ LIBRARY_FILENAME = "fbp_compositor_effects.blend"
 INDEX_FILENAME = "fbp_compositor_effects_index.json"
 CATALOG_FILENAME = "blender_assets.cats.txt"
 CATALOG_NAMESPACE = uuid.UUID("5f0b2a8e-7c1d-4e6a-9b3f-0fb9a11e0003")
-ICON_FOLDER = Path(__file__).resolve().parents[1] / "frame_by_plane" / "assets" / "icons"
 
 # Blender drops the top-level "Compositing" when it builds the Add Scene
 # Effect and Add Modifier menus. Catalogs that already exist in Essentials
@@ -352,13 +350,13 @@ EFFECTS = []
 
 
 def effect(key, name, catalog, description, controls=(), *, keep_alpha=True, mask=False,
-           menus=None, icon=None, factor=True):
+           menus=None, factor=True):
     """Register a builder: build(g, o) -> processed Image (or Mask for mask effects)."""
     def decorate(build):
         EFFECTS.append(dict(
             key=key, name=f"FBP {name}", label=name, catalog=catalog, description=description,
             controls=controls, build=build, keep_alpha=keep_alpha, mask=mask,
-            menus=dict(menus or {}), icon=icon, factor=factor,
+            menus=dict(menus or {}), factor=factor,
         ))
         return build
     return decorate
@@ -428,28 +426,6 @@ def tag(tree, spec):
         data.tags.new(word, skip_if_exists=True)
 
 
-def icon_path(spec):
-    names = [spec["icon"]] if spec["icon"] else []
-    names += [f"icon_{spec['key']}_effect.png", f"icon_{spec['key']}_mask.png"]
-    for name in names:
-        path = ICON_FOLDER / name
-        if path.is_file():
-            return path
-    return None
-
-
-def load_preview(tree, path):
-    if path is None:
-        return False
-    try:
-        with bpy.context.temp_override(id=tree):
-            bpy.ops.ed.lib_id_load_custom_preview(filepath=str(path))
-        return True
-    except (RuntimeError, TypeError) as exc:
-        print(f"  preview for {tree.name} skipped: {exc}")
-        return False
-
-
 # ---------------------------------------------------------------------------
 # Camera & Lens Effects
 # ---------------------------------------------------------------------------
@@ -508,7 +484,7 @@ def fx_vignette(g, o):
     ("Distortion", F, num(0.08, -0.999, 1.0, description="Positive is barrel, negative is pincushion")),
     ("Dispersion", F, fac(0.0)),
     ("Fit", B, dict(default=False, description="Scale the image so no empty borders show")),
-), keep_alpha=False, icon="icon_FAMILY_WAVE_effect.png")
+), keep_alpha=False)
 def fx_lens_warp(g, o):
     node = g.node("CompositorNodeLensdist")
     g.feed(node.inputs["Image"], o["Image"])
@@ -596,7 +572,7 @@ def fx_film_fade(g, o):
     ("Band", F, num(0.12, 0.0, 1.0)),
     ("Transition", F, num(0.3, 0.001, 2.0)),
     ("Angle", F, num(0.0, subtype="ANGLE")),
-), keep_alpha=False, icon="icon_FAMILY_DIRECTIONAL_BLUR_effect.png")
+), keep_alpha=False)
 def fx_tilt_shift(g, o):
     centred = g.v("SUBTRACT", g.uv(), g.xyz(0.5, o["Center"], 0.0))
     rotated = g.rotate2d(centred, g.m("MULTIPLY", o["Angle"], -1.0))
@@ -628,7 +604,7 @@ def fx_gaussian_blur(g, o):
     ("Zoom", F, num(0.0, -1.0, 1.0)),
     ("Center", V, dict(default=(0.5, 0.5, 0.0))),
     ("Samples", I, num(16, 1, 256)),
-), keep_alpha=False, icon="icon_FAMILY_DIRECTIONAL_BLUR_effect.png")
+), keep_alpha=False)
 def fx_directional_blur(g, o):
     node = g.node("CompositorNodeDBlur")
     g.feed(node.inputs["Image"], o["Image"])
@@ -682,7 +658,7 @@ def fx_hue_saturation(g, o):
 @effect("WHITE_BALANCE", "White Balance", COLOR, "Warm or cool the image and correct green or magenta tint, keeping brightness", (
     ("Temperature", F, num(0.0, -1.0, 1.0, description="Negative is cooler, positive is warmer")),
     ("Tint", F, num(0.0, -1.0, 1.0, description="Negative is greener, positive is more magenta")),
-), icon="icon_FAMILY_COLORIZE_effect.png")
+))
 def fx_white_balance(g, o):
     t = g.m("MULTIPLY", o["Temperature"], 0.3)
     tint = g.m("MULTIPLY", o["Tint"], 0.25)
@@ -696,7 +672,7 @@ def fx_white_balance(g, o):
 @effect("BRIGHTNESS_CONTRAST", "Brightness & Contrast", COLOR, "Adjust brightness and contrast", (
     ("Brightness", F, num(0.0, -100.0, 100.0)),
     ("Contrast", F, num(0.0, -100.0, 100.0)),
-), icon="icon_HUE_SATURATION_effect.png")
+))
 def fx_brightness_contrast(g, o):
     node = g.node("CompositorNodeBrightContrast")
     g.feed(node.inputs["Image"], o["Image"])
@@ -726,7 +702,7 @@ def fx_threshold(g, o):
 @effect("SOLID_MASK", "Tint", COLOR, "Tint the image with a color, multiplied or as a flat recolor", (
     ("Color", C, dict(default=(1.0, 0.55, 0.3, 1.0))),
     ("Mode", M),
-), menus={"Mode": "Multiply"}, icon="icon_FAMILY_COLORIZE_effect.png")
+), menus={"Mode": "Multiply"})
 def fx_tint(g, o):
     multiply = g.mix(1.0, o["Image"], o["Color"], blend="MULTIPLY")
     colour = g.mix(1.0, o["Image"], o["Color"], blend="COLOR")
@@ -738,7 +714,7 @@ def fx_tint(g, o):
     ("Shadows", C, dict(default=(0.08, 0.05, 0.25, 1.0))),
     ("Highlights", C, dict(default=(1.0, 0.75, 0.35, 1.0))),
     ("Contrast", F, num(1.0, 0.1, 4.0)),
-), icon="icon_FAMILY_COLORIZE_effect.png")
+))
 def fx_duotone(g, o):
     luma = g.luma(o["Image"])
     curved = g.remap(g.m("ADD", g.m("MULTIPLY", g.m("SUBTRACT", luma, 0.5), o["Contrast"]), 0.5), 0.0, 1.0)
@@ -750,7 +726,7 @@ def fx_duotone(g, o):
     ("Midtones", C, dict(default=(0.75, 0.25, 0.35, 1.0))),
     ("Highlights", C, dict(default=(1.0, 0.92, 0.7, 1.0))),
     ("Balance", F, fac(0.5, description="Luminance of the midtone color")),
-), icon="icon_FAMILY_COLORIZE_effect.png")
+))
 def fx_tritone(g, o):
     luma = g.luma(o["Image"])
     low = g.mix(g.remap(luma, 0.0, o["Balance"]), o["Shadows"], o["Midtones"])
@@ -759,7 +735,7 @@ def fx_tritone(g, o):
 
 @effect("FALSE_COLOR", "False Color", COLOR, "Heat-map view of luminance, from blue shadows to red highlights", (
     ("Exposure", F, num(0.0, -10.0, 10.0)),
-), icon="icon_FAMILY_COLORIZE_effect.png")
+))
 def fx_false_color(g, o):
     luma = g.m("MULTIPLY", g.luma(o["Image"]), g.m("POWER", 2.0, o["Exposure"]))
     return g.ramp(luma, (
@@ -835,7 +811,7 @@ def fx_filter_presets(g, o):
 
 @effect("POSTERIZE", "Posterize", CREATIVE, "Reduce the number of color levels for a graphic look", (
     ("Steps", F, num(6.0, 2.0, 1024.0)),
-), icon="icon_FAMILY_POSTERIZE_effect.png")
+))
 def fx_posterize(g, o):
     node = g.node("CompositorNodePosterize")
     g.feed(node.inputs["Image"], o["Image"])
@@ -857,7 +833,7 @@ def _soft_bands(g, colour, steps, softness):
     ("Steps", F, num(5.0, 1.0, 64.0)),
     ("Softness", F, fac(0.25)),
     ("Smooth Input", F, num(2.0, 0.0, 50.0, description="Pre-blur in pixels to simplify shapes")),
-), icon="icon_FAMILY_POSTERIZE_effect.png")
+))
 def fx_smooth_toon(g, o):
     smooth = g.blur(o["Image"], o["Smooth Input"])
     return _soft_bands(g, smooth, o["Steps"], o["Softness"])
@@ -877,7 +853,7 @@ def fx_solarize(g, o):
     ("Brush Size", F, num(6.0, 0.0, 100.0)),
     ("Sharpness", F, fac(0.6)),
     ("Eccentricity", F, num(1.0, 0.0, 2.0)),
-), icon="icon_FAMILY_POSTERIZE_effect.png")
+))
 def fx_oil_paint(g, o):
     node = g.node("CompositorNodeKuwahara")
     g.feed(node.inputs["Image"], o["Image"])
@@ -922,7 +898,7 @@ def _lines(g, image, threshold, softness, thickness=None):
     ("Line Color", C, dict(default=(1.0, 1.0, 1.0, 1.0))),
     ("Background", C, dict(default=(0.0, 0.0, 0.0, 1.0))),
     ("Show Image", F, fac(0.0, description="Mix the image into the background")),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_edge_detect(g, o):
     lines = _lines(g, o["Image"], o["Threshold"], o["Softness"])
     background = g.mix(o["Show Image"], o["Background"], o["Image"])
@@ -936,7 +912,7 @@ def fx_edge_detect(g, o):
     ("Threshold", F, fac(0.15)),
     ("Softness", F, fac(0.1)),
     ("Thickness", I, num(0, -8, 8)),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_ink(g, o):
     lines = _lines(g, o["Image"], o["Threshold"], o["Softness"], o["Thickness"])
     base = g.mix(o["Keep Color"], o["Paper"], g.mix(1.0, o["Paper"], o["Image"], blend="MULTIPLY"))
@@ -948,7 +924,7 @@ def fx_ink(g, o):
     ("Darkness", F, num(1.5, 0.1, 8.0)),
     ("Graphite", C, dict(default=(0.12, 0.12, 0.14, 1.0))),
     ("Paper", C, dict(default=(0.97, 0.96, 0.92, 1.0))),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_pencil_sketch(g, o):
     luma = g.luma(o["Image"])
     inverted_blur = g.luma(g.blur(g.gray(g.m("SUBTRACT", 1.0, luma)), o["Stroke Width"]))
@@ -962,7 +938,7 @@ def fx_pencil_sketch(g, o):
     ("Broad", F, num(4.0, 0.0, 100.0, description="Large blur in pixels")),
     ("Sensitivity", F, num(12.0, 0.0, 100.0)),
     ("Line Color", C, dict(default=(0.05, 0.04, 0.04, 1.0))),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_edge_work(g, o):
     fine = g.luma(g.blur(o["Image"], o["Fine"]))
     broad = g.luma(g.blur(o["Image"], o["Broad"]))
@@ -975,7 +951,7 @@ def fx_edge_work(g, o):
     ("Edge Threshold", F, fac(0.2)),
     ("Edge Softness", F, fac(0.1)),
     ("Edge Color", C, dict(default=(0.02, 0.02, 0.02, 1.0))),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_poster_edges(g, o):
     poster = g.node("CompositorNodePosterize")
     g.feed(poster.inputs["Image"], o["Image"])
@@ -989,7 +965,7 @@ def fx_poster_edges(g, o):
     ("Offset", F, num(0.02, -1.0, 1.0)),
     ("Softness", F, fac(0.02)),
     ("Invert", B, dict(default=False)),
-), icon="icon_FAMILY_EDGE_effect.png")
+))
 def fx_adaptive_threshold(g, o):
     luma = g.luma(o["Image"])
     local = g.luma(g.blur(g.gray(luma), o["Radius"]))
@@ -1058,7 +1034,7 @@ def _polar_warp(g, o, warp):
     ("Angle", F, num(math.radians(180.0), subtype="ANGLE")),
     ("Radius", F, num(0.6, 0.0, 4.0)),
     ("Center", V, dict(default=(0.5, 0.5, 0.0))),
-), keep_alpha=False, icon="icon_FAMILY_WAVE_effect.png")
+), keep_alpha=False)
 def fx_swirl(g, o):
     def warp(offset, _distance, falloff):
         angle = g.m("MULTIPLY", o["Angle"], g.m("MULTIPLY", falloff, falloff))
@@ -1070,7 +1046,7 @@ def fx_swirl(g, o):
     ("Strength", F, num(0.5, -1.0, 1.0)),
     ("Radius", F, num(0.5, 0.0, 4.0)),
     ("Center", V, dict(default=(0.5, 0.5, 0.0))),
-), keep_alpha=False, icon="icon_FAMILY_WAVE_effect.png")
+), keep_alpha=False)
 def fx_bulge_pinch(g, o):
     def warp(offset, _distance, falloff):
         amount = g.m("SUBTRACT", 1.0, g.m("MULTIPLY", o["Strength"], g.m("MULTIPLY", falloff, falloff)))
@@ -1084,7 +1060,7 @@ def fx_bulge_pinch(g, o):
     ("Speed", F, num(0.05, -10.0, 10.0, description="Phase change per frame, in waves")),
     ("Radius", F, num(1.2, 0.0, 4.0)),
     ("Center", V, dict(default=(0.5, 0.5, 0.0))),
-), keep_alpha=False, icon="icon_FAMILY_WAVE_effect.png")
+), keep_alpha=False)
 def fx_ripple(g, o):
     def warp(offset, distance, falloff):
         phase = g.m("SUBTRACT", g.m("DIVIDE", distance, o["Wavelength"]), g.m("MULTIPLY", g.frame(), o["Speed"]))
@@ -1099,7 +1075,7 @@ def fx_ripple(g, o):
     ("Wavelength", F, num(0.15, 0.001, 4.0)),
     ("Angle", F, num(0.0, subtype="ANGLE")),
     ("Speed", F, num(0.02, -10.0, 10.0, description="Phase change per frame, in waves")),
-), keep_alpha=False, icon="icon_WAVE_WARP_effect.png")
+), keep_alpha=False)
 def fx_wave_warp(g, o):
     rotated = g.rotate2d(g.uniform(), g.m("MULTIPLY", o["Angle"], -1.0))
     _x, y, _z = g.sxyz(rotated)
@@ -1114,7 +1090,7 @@ def fx_wave_warp(g, o):
     ("Rotation", F, num(0.0, subtype="ANGLE")),
     ("Zoom", F, num(1.0, 0.05, 20.0)),
     ("Center", V, dict(default=(0.5, 0.5, 0.0))),
-), keep_alpha=False, icon="icon_FAMILY_WAVE_effect.png")
+), keep_alpha=False)
 def fx_kaleidoscope(g, o):
     centre = g.to_uniform(o["Center"])
     offset = g.v("SCALE", g.v("SUBTRACT", g.uniform(), centre), scale=g.m("DIVIDE", 1.0, o["Zoom"]))
@@ -1152,7 +1128,7 @@ def fx_slice_shift(g, o):
     ("Step", I, num(2, 1, 48)),
     ("Animated", B, dict(default=True)),
     ("Seed", F, num(0.0)),
-), keep_alpha=False, icon="icon_FAMILY_PIXELATE_MOSAIC_effect.png")
+), keep_alpha=False)
 def fx_mosaic_jitter(g, o):
     _local, centre, cell = g.cells(o["Cell Size"])
     time = g.held_time(o["Step"], 1.0, o["Seed"], o["Animated"])
@@ -1271,7 +1247,7 @@ def fx_gobo(g, o):
 
 @effect("PIXELATE", "Pixelate", PIXEL, "Square pixel blocks", (
     ("Pixel Size", I, num(8, 1, 512)),
-), keep_alpha=False, icon="icon_FAMILY_PIXELATE_MOSAIC_effect.png")
+), keep_alpha=False)
 def fx_pixelate(g, o):
     node = g.node("CompositorNodePixelate")
     g.feed(node.inputs["Color"], o["Image"])
@@ -1282,7 +1258,7 @@ def fx_pixelate(g, o):
 @effect("HEX_PIXELATE", "Hexagonal Pixelate", PIXEL, "Pixelate on a staggered hexagonal grid", (
     ("Cell Size", F, num(14.0, 2.0, 512.0, description="Hexagon width in pixels")),
     ("Rotation", F, num(0.0, subtype="ANGLE")),
-), keep_alpha=False, icon="icon_FAMILY_PIXELATE_MOSAIC_effect.png")
+), keep_alpha=False)
 def fx_hex_pixelate(g, o):
     pixel = g.rotate2d(g.pixel(), g.m("MULTIPLY", o["Rotation"], -1.0))
     size = o["Cell Size"]
@@ -1306,7 +1282,7 @@ def fx_hex_pixelate(g, o):
     ("Cell Size", F, num(9.0, 3.0, 256.0, description="Pixel size on screen")),
     ("Gap", F, fac(0.15)),
     ("Brightness", F, num(1.6, 0.0, 4.0)),
-), icon="icon_FAMILY_PIXELATE_MOSAIC_effect.png")
+))
 def fx_rgb_pixels(g, o):
     local, centre, _cell = g.cells(o["Cell Size"])
     colour = g.sample(centre, interpolation="Nearest")
@@ -1622,7 +1598,6 @@ def build_all():
         if spec["key"] == "COLOR_MASK":
             _apply_despill(tree)
         tag(tree, spec)
-        spec["has_preview"] = load_preview(tree, icon_path(spec))
         trees.append((spec, tree))
     return trees
 
@@ -1691,9 +1666,7 @@ def main() -> int:
     }
     (output / INDEX_FILENAME).write_text(json.dumps(index, indent=1, sort_keys=True), encoding="utf-8")
     write_catalogs(output, {spec["catalog"] for spec, _tree in built})
-    previews = sum(1 for spec, _tree in built if spec.get("has_preview"))
-    print(f"FBP compositor effects: {len(built)} groups ({previews} with icon previews), "
-          f"{path.stat().st_size} bytes -> {path}")
+    print(f"FBP compositor effects: {len(built)} groups, {path.stat().st_size} bytes -> {path}")
     return 0
 
 
