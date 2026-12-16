@@ -1,9 +1,11 @@
 """Frame By Plane image effects as Scene Effects and VSE strip modifiers.
 
 On Blender 5.3+: every group of assets/compositor_effects appends once, is
-usable as a strip modifier and a Scene Effect, the add operator works for
-both targets, and each effect renders a strip without NaNs. On 5.2 the
-library stays hidden and nothing is registered in Blender's menus.
+usable as a strip modifier and a Scene Effect, and the add operator works for
+both targets. With FBP_TEST_RENDER=1 each effect also renders a strip without
+NaNs; rendering needs a GPU context (on Linux runners: libegl1), which a
+background Blender without it aborts on, so it is opt-in. On 5.2 the library
+stays hidden.
 """
 
 import importlib
@@ -80,6 +82,8 @@ assert scene.compositor_effects[-1].node_group is strip.modifiers[-1].node_group
 assert len([g for g in bpy.data.node_groups if g.get(effects.EFFECT_ID_KEY) == "UV_DISTORTION"]) == 1
 scene.compositor_effects.remove(scene.compositor_effects[-1])
 
+RENDER = os.environ.get("FBP_TEST_RENDER") == "1"
+report("render", RENDER)
 failures = []
 for key, label, _text in entries:
     group = effects.ensure_group(key)
@@ -89,6 +93,8 @@ for key, label, _text in entries:
     for modifier in tuple(strip.modifiers):
         strip.modifiers.remove(modifier)
     effects.add_strip_modifier(strip, key)
+    if not RENDER:
+        continue
     scene.render.filepath = str(folder / f"{key}.exr")
     bpy.ops.render.render(write_still=True)
     result = bpy.data.images.load(scene.render.filepath, check_existing=False)
@@ -98,4 +104,5 @@ for key, label, _text in entries:
         failures.append(f"{key}: NaN or empty render")
 report("failures", failures)
 assert not failures, failures
-print(f"compositor effects: {len(entries)} effects render as strip modifiers")
+print(f"compositor effects: {len(entries)} effects checked as strip modifiers"
+      + (" and rendered" if RENDER else ""))
