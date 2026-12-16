@@ -354,7 +354,7 @@ def effect(key, name, catalog, description, controls=(), *, keep_alpha=True, mas
     """Register a builder: build(g, o) -> processed Image (or Mask for mask effects)."""
     def decorate(build):
         EFFECTS.append(dict(
-            key=key, name=f"FBP {name}", label=name, catalog=catalog, description=description,
+            key=key, name=name, label=name, catalog=catalog, description=description,
             controls=controls, build=build, keep_alpha=keep_alpha, mask=mask,
             menus=dict(menus or {}), factor=factor,
         ))

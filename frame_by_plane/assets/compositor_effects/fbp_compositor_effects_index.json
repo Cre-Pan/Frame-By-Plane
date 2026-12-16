@@ -16,476 +16,476 @@
    "catalog": "Creative",
    "description": "Black and white by comparing each pixel to its neighborhood",
    "label": "Adaptive Threshold",
-   "name": "FBP Adaptive Threshold",
+   "name": "Adaptive Threshold",
    "role": "effect"
   },
   "BLOOM": {
    "catalog": "Camera & Lens Effects",
    "description": "Soft glow around the highlights, with threshold, size and tint",
    "label": "Bloom",
-   "name": "FBP Bloom",
+   "name": "Bloom",
    "role": "effect"
   },
   "BRIGHTNESS_CONTRAST": {
    "catalog": "Color",
    "description": "Adjust brightness and contrast",
    "label": "Brightness & Contrast",
-   "name": "FBP Brightness & Contrast",
+   "name": "Brightness & Contrast",
    "role": "effect"
   },
   "BULGE_PINCH": {
    "catalog": "Distort",
    "description": "Local bulge (positive) or pinch (negative) around a center",
    "label": "Inflate & Pinch",
-   "name": "FBP Inflate & Pinch",
+   "name": "Inflate & Pinch",
    "role": "effect"
   },
   "CHANNEL_MASK": {
    "catalog": "Mask",
    "description": "Mask from the red, green, blue, alpha or luminance channel",
    "label": "Channel Mask",
-   "name": "FBP Channel Mask",
+   "name": "Channel Mask",
    "role": "mask"
   },
   "CHANNEL_MIXER": {
    "catalog": "Color",
    "description": "Send each RGB channel to an output color, for false color and grading",
    "label": "Channel Mixer",
-   "name": "FBP Channel Mixer",
+   "name": "Channel Mixer",
    "role": "effect"
   },
   "CHROMATIC_ABERRATION": {
    "catalog": "Camera & Lens Effects",
    "description": "Red and blue channels pushed in opposite directions for lens-style color fringing",
    "label": "Chromatic Aberration",
-   "name": "FBP Chromatic Aberration",
+   "name": "Chromatic Aberration",
    "role": "effect"
   },
   "CIRCLE_MASK": {
    "catalog": "Mask",
    "description": "Ellipse mask with position, size, rotation and feather",
    "label": "Circle Mask",
-   "name": "FBP Circle Mask",
+   "name": "Circle Mask",
    "role": "mask"
   },
   "COLOR_ISOLATE": {
    "catalog": "Color",
    "description": "Keep a picked color range and turn the rest gray",
    "label": "Color Isolate",
-   "name": "FBP Color Isolate",
+   "name": "Color Isolate",
    "role": "effect"
   },
   "COLOR_MASK": {
    "catalog": "Mask",
    "description": "Remove pixels close to a key color, with despill for green and blue screens",
    "label": "Color Key",
-   "name": "FBP Color Key",
+   "name": "Color Key",
    "role": "mask"
   },
   "CROSSHATCH": {
    "catalog": "Pixel & Print",
    "description": "Pen hatching in up to four directions for the darker tones",
    "label": "Crosshatch",
-   "name": "FBP Crosshatch",
+   "name": "Crosshatch",
    "role": "effect"
   },
   "CRT_SCANLINES": {
    "catalog": "Camera & Lens Effects",
    "description": "CRT-style horizontal scanlines that can roll over time",
    "label": "Scan-lines",
-   "name": "FBP Scan-lines",
+   "name": "Scan-lines",
    "role": "effect"
   },
   "DIGITAL_NOISE": {
    "catalog": "Camera & Lens Effects",
    "description": "High-ISO sensor noise with separate luminance and color grain",
    "label": "Digital Noise",
-   "name": "FBP Digital Noise",
+   "name": "Digital Noise",
    "role": "effect"
   },
   "DIRECTIONAL_BLUR": {
    "catalog": "Blur & Sharpen",
    "description": "Motion-style blur along an angle, with optional spin and zoom",
    "label": "Directional Blur",
-   "name": "FBP Directional Blur",
+   "name": "Directional Blur",
    "role": "effect"
   },
   "DITHER": {
    "catalog": "Pixel & Print",
    "description": "Ordered (Bayer) or noise dithering with a limited number of levels",
    "label": "Dither",
-   "name": "FBP Dither",
+   "name": "Dither",
    "role": "effect"
   },
   "DOT_MATRIX": {
    "catalog": "Pixel & Print",
    "description": "LED-style dots: size and brightness follow the image",
    "label": "Dot Matrix",
-   "name": "FBP Dot Matrix",
+   "name": "Dot Matrix",
    "role": "effect"
   },
   "DUOTONE": {
    "catalog": "Color",
    "description": "Map shadows and highlights to two colors",
    "label": "Duotone",
-   "name": "FBP Duotone",
+   "name": "Duotone",
    "role": "effect"
   },
   "EDGE_DETECT": {
    "catalog": "Creative",
    "description": "Sobel edges as lines over a background color or the image",
    "label": "Edge Detect",
-   "name": "FBP Edge Detect",
+   "name": "Edge Detect",
    "role": "effect"
   },
   "EDGE_DISTANCE_MASK": {
    "catalog": "Mask",
    "description": "Ramp from the artwork's transparent edge inward, for rims and inner glows",
    "label": "Edge Distance Mask",
-   "name": "FBP Edge Distance Mask",
+   "name": "Edge Distance Mask",
    "role": "mask"
   },
   "EDGE_WORK": {
    "catalog": "Creative",
    "description": "Broad illustrated edges from the difference of two blurs",
    "label": "Edge Work",
-   "name": "FBP Edge Work",
+   "name": "Edge Work",
    "role": "effect"
   },
   "EMBOSS": {
    "catalog": "Creative",
    "description": "Raised or engraved relief from opposite image samples",
    "label": "Emboss",
-   "name": "FBP Emboss",
+   "name": "Emboss",
    "role": "effect"
   },
   "FALSE_COLOR": {
    "catalog": "Color",
    "description": "Heat-map view of luminance, from blue shadows to red highlights",
    "label": "False Color",
-   "name": "FBP False Color",
+   "name": "False Color",
    "role": "effect"
   },
   "FILM_FADE": {
    "catalog": "Camera & Lens Effects",
    "description": "Faded film look: lifted blacks, tint, desaturation and lower contrast",
    "label": "Film Fade",
-   "name": "FBP Film Fade",
+   "name": "Film Fade",
    "role": "effect"
   },
   "FILTER_PRESETS": {
    "catalog": "Color",
    "description": "Quick looks: Sepia, Warm, Cool, Noir, Vintage",
    "label": "Filter Presets",
-   "name": "FBP Filter Presets",
+   "name": "Filter Presets",
    "role": "effect"
   },
   "GAUSSIAN_BLUR": {
    "catalog": "Blur & Sharpen",
    "description": "Gaussian blur with independent horizontal and vertical size",
    "label": "Gaussian Blur",
-   "name": "FBP Gaussian Blur",
+   "name": "Gaussian Blur",
    "role": "effect"
   },
   "GOBO_SHADOWS": {
    "catalog": "Light",
    "description": "Projected shadow patterns: leaves, blinds or window grid",
    "label": "Gobo Shadows",
-   "name": "FBP Gobo Shadows",
+   "name": "Gobo Shadows",
    "role": "effect"
   },
   "GRADIENT_LIGHT": {
    "catalog": "Light",
    "description": "Light the image with a directional two-color gradient",
    "label": "Gradient Light",
-   "name": "FBP Gradient Light",
+   "name": "Gradient Light",
    "role": "effect"
   },
   "GRADIENT_MASK": {
    "catalog": "Mask",
    "description": "Linear or radial procedural mask",
    "label": "Gradient Mask",
-   "name": "FBP Gradient Mask",
+   "name": "Gradient Mask",
    "role": "mask"
   },
   "GRAIN": {
    "catalog": "Camera & Lens Effects",
    "description": "Soft monochrome film grain, stronger in the midtones",
    "label": "Grain",
-   "name": "FBP Grain",
+   "name": "Grain",
    "role": "effect"
   },
   "HALFTONE": {
    "catalog": "Pixel & Print",
    "description": "Printed-dot pattern: dot size follows the darkness of the image",
    "label": "Halftone",
-   "name": "FBP Halftone",
+   "name": "Halftone",
    "role": "effect"
   },
   "HEX_PIXELATE": {
    "catalog": "Pixel & Print",
    "description": "Pixelate on a staggered hexagonal grid",
    "label": "Hexagonal Pixelate",
-   "name": "FBP Hexagonal Pixelate",
+   "name": "Hexagonal Pixelate",
    "role": "effect"
   },
   "HUE_SATURATION": {
    "catalog": "Color",
    "description": "Shift hue and adjust saturation and value",
    "label": "Hue & Saturation",
-   "name": "FBP Hue & Saturation",
+   "name": "Hue & Saturation",
    "role": "effect"
   },
   "INK": {
    "catalog": "Creative",
    "description": "Ink outlines over paper, optionally keeping part of the colors",
    "label": "Ink",
-   "name": "FBP Ink",
+   "name": "Ink",
    "role": "effect"
   },
   "INVERT": {
    "catalog": "Color",
    "description": "Invert the colors; Factor gives a partial inversion",
    "label": "Invert",
-   "name": "FBP Invert",
+   "name": "Invert",
    "role": "effect"
   },
   "KALEIDOSCOPE": {
    "catalog": "Distort",
    "description": "Fold the image into mirrored radial segments",
    "label": "Kaleidoscope",
-   "name": "FBP Kaleidoscope",
+   "name": "Kaleidoscope",
    "role": "effect"
   },
   "LENS_WARP": {
    "catalog": "Camera & Lens Effects",
    "description": "Barrel or pincushion lens distortion with optional dispersion",
    "label": "Lens Warp",
-   "name": "FBP Lens Warp",
+   "name": "Lens Warp",
    "role": "effect"
   },
   "LUMINANCE_MASK": {
    "catalog": "Mask",
    "description": "Keep a luminance range, with soft edges",
    "label": "Luminance Mask",
-   "name": "FBP Luminance Mask",
+   "name": "Luminance Mask",
    "role": "mask"
   },
   "MOSAIC_JITTER": {
    "catalog": "Distort",
    "description": "Break the image into cells and offset each sample randomly",
    "label": "Mosaic Jitter",
-   "name": "FBP Mosaic Jitter",
+   "name": "Mosaic Jitter",
    "role": "effect"
   },
   "NOISE_MASK": {
    "catalog": "Mask",
    "description": "Animatable procedural noise mask",
    "label": "Noise Mask",
-   "name": "FBP Noise Mask",
+   "name": "Noise Mask",
    "role": "mask"
   },
   "OIL_PAINT": {
    "catalog": "Creative",
    "description": "Brush-stroke patches that follow the image structure (Kuwahara)",
    "label": "Oil Paint",
-   "name": "FBP Oil Paint",
+   "name": "Oil Paint",
    "role": "effect"
   },
   "PAPER_FIBERS": {
    "catalog": "Creative",
    "description": "Overlay procedural paper fibers and texture",
    "label": "Paper Fibers",
-   "name": "FBP Paper Fibers",
+   "name": "Paper Fibers",
    "role": "effect"
   },
   "PENCIL_SKETCH": {
    "catalog": "Creative",
    "description": "Graphite sketch from local contrast (color dodge)",
    "label": "Pencil Sketch",
-   "name": "FBP Pencil Sketch",
+   "name": "Pencil Sketch",
    "role": "effect"
   },
   "PIXELATE": {
    "catalog": "Pixel & Print",
    "description": "Square pixel blocks",
    "label": "Pixelate",
-   "name": "FBP Pixelate",
+   "name": "Pixelate",
    "role": "effect"
   },
   "POSTERIZE": {
    "catalog": "Creative",
    "description": "Reduce the number of color levels for a graphic look",
    "label": "Posterize",
-   "name": "FBP Posterize",
+   "name": "Posterize",
    "role": "effect"
   },
   "POSTER_EDGES": {
    "catalog": "Creative",
    "description": "Posterized color with dark outlines, like a printed poster",
    "label": "Poster Edges",
-   "name": "FBP Poster Edges",
+   "name": "Poster Edges",
    "role": "effect"
   },
   "REPLACE_COLOR": {
    "catalog": "Color",
    "description": "Recolor a picked color range into a new color, keeping shading",
    "label": "Replace Color",
-   "name": "FBP Replace Color",
+   "name": "Replace Color",
    "role": "effect"
   },
   "RGB_PIXELS": {
    "catalog": "Pixel & Print",
    "description": "Pixel-art mosaic shown through red, green and blue sub-pixels",
    "label": "RGB Pixels",
-   "name": "FBP RGB Pixels",
+   "name": "RGB Pixels",
    "role": "effect"
   },
   "RIM": {
    "catalog": "Light",
    "description": "Colored rim along the alpha edge: inner, outer or both",
    "label": "Rim",
-   "name": "FBP Rim",
+   "name": "Rim",
    "role": "effect"
   },
   "RIPPLE_DISTORTION": {
    "catalog": "Distort",
    "description": "Concentric animated ripples around a center",
    "label": "Ripple",
-   "name": "FBP Ripple",
+   "name": "Ripple",
    "role": "effect"
   },
   "RISO_PRINT": {
    "catalog": "Pixel & Print",
    "description": "Two spot inks on paper, slightly out of register, with rotated screens",
    "label": "Riso Print",
-   "name": "FBP Riso Print",
+   "name": "Riso Print",
    "role": "effect"
   },
   "SHADOW": {
    "catalog": "Light",
    "description": "Soft offset drop shadow behind the image's alpha",
    "label": "Shadow",
-   "name": "FBP Shadow",
+   "name": "Shadow",
    "role": "effect"
   },
   "SLICE_SHIFT": {
    "catalog": "Distort",
    "description": "Cut the image into angled bands and shift each one, for glitch looks",
    "label": "Slice Shift",
-   "name": "FBP Slice Shift",
+   "name": "Slice Shift",
    "role": "effect"
   },
   "SMOOTH_TOON": {
    "catalog": "Creative",
    "description": "Cel-shaded tonal bands with softened transitions",
    "label": "Smooth Toon",
-   "name": "FBP Smooth Toon",
+   "name": "Smooth Toon",
    "role": "effect"
   },
   "SOLARIZE": {
    "catalog": "Creative",
    "description": "Invert the highlights above a luminance threshold",
    "label": "Solarize",
-   "name": "FBP Solarize",
+   "name": "Solarize",
    "role": "effect"
   },
   "SOLID_MASK": {
    "catalog": "Color",
    "description": "Tint the image with a color, multiplied or as a flat recolor",
    "label": "Tint",
-   "name": "FBP Tint",
+   "name": "Tint",
    "role": "effect"
   },
   "SQUARE_MASK": {
    "catalog": "Mask",
    "description": "Rectangle mask with position, size, rotation and feather",
    "label": "Square Mask",
-   "name": "FBP Square Mask",
+   "name": "Square Mask",
    "role": "mask"
   },
   "SWIRL": {
    "catalog": "Distort",
    "description": "Twist the image around a center",
    "label": "Swirl",
-   "name": "FBP Swirl",
+   "name": "Swirl",
    "role": "effect"
   },
   "THRESHOLD": {
    "catalog": "Color",
    "description": "Hard or soft black-and-white threshold on luminance",
    "label": "Threshold",
-   "name": "FBP Threshold",
+   "name": "Threshold",
    "role": "effect"
   },
   "TILT_SHIFT": {
    "catalog": "Camera & Lens Effects",
    "description": "Keep a focus band sharp and blur progressively above and below it",
    "label": "Tilt Shift",
-   "name": "FBP Tilt Shift",
+   "name": "Tilt Shift",
    "role": "effect"
   },
   "TRIANGLE_BLUR": {
    "catalog": "Blur & Sharpen",
    "description": "Fast triangular (tent) blur",
    "label": "Triangle Blur",
-   "name": "FBP Triangle Blur",
+   "name": "Triangle Blur",
    "role": "effect"
   },
   "TRITONE": {
    "catalog": "Color",
    "description": "Map luminance across shadow, midtone and highlight colors",
    "label": "Tritone",
-   "name": "FBP Tritone",
+   "name": "Tritone",
    "role": "effect"
   },
   "UNSHARP_MASK": {
    "catalog": "Blur & Sharpen",
    "description": "Sharpen detail by subtracting a small blur from the image",
    "label": "Sharpness",
-   "name": "FBP Sharpness",
+   "name": "Sharpness",
    "role": "effect"
   },
   "UV_DISTORTION": {
    "catalog": "Distort",
    "description": "Boiling distortion from 4D noise, evolving in steps like hand-drawn animation",
    "label": "Turbulence",
-   "name": "FBP Turbulence",
+   "name": "Turbulence",
    "role": "effect"
   },
   "VIGNETTE": {
    "catalog": "Camera & Lens Effects",
    "description": "Darken the image edges with an adjustable vignette",
    "label": "Vignette",
-   "name": "FBP Vignette",
+   "name": "Vignette",
    "role": "effect"
   },
   "VORONOI_MASK": {
    "catalog": "Mask",
    "description": "Cellular mask from a Voronoi texture",
    "label": "Voronoi Mask",
-   "name": "FBP Voronoi Mask",
+   "name": "Voronoi Mask",
    "role": "mask"
   },
   "WAVE_MASK": {
    "catalog": "Mask",
    "description": "Animatable stripes or rings",
    "label": "Wave Mask",
-   "name": "FBP Wave Mask",
+   "name": "Wave Mask",
    "role": "mask"
   },
   "WAVE_WARP": {
    "catalog": "Distort",
    "description": "Directional sine wave displacement that can travel over time",
    "label": "Wave Warp",
-   "name": "FBP Wave Warp",
+   "name": "Wave Warp",
    "role": "effect"
   },
   "WHITE_BALANCE": {
    "catalog": "Color",
    "description": "Warm or cool the image and correct green or magenta tint, keeping brightness",
    "label": "White Balance",
-   "name": "FBP White Balance",
+   "name": "White Balance",
    "role": "effect"
   }
  },
