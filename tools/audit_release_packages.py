@@ -33,7 +33,8 @@ def runtime_files(source: Path) -> set[str]:
                      if path.is_file() and path.suffix.lower() in suffixes)
     # Generated asset libraries (plane effects, compositor): catalogs and index.
     for folder, index in (("effects_library", "fbp_effects_index.json"),
-                          ("compositor_library", "fbp_compositor_index.json")):
+                          ("compositor_library", "fbp_compositor_index.json"),
+                          ("compositor_effects", "fbp_compositor_effects_index.json")):
         library = source / "assets" / folder
         names.update(path.relative_to(source).as_posix()
                      for path in (library / "blender_assets.cats.txt", library / index)
