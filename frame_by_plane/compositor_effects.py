@@ -150,6 +150,24 @@ def sync_asset_library(enabled=None):
         return False
 
 
+def _drop_library_if_uninstalled():
+    """Timer run after unregister: forget the library once its folder is gone.
+
+    Disabling or updating the add-on keeps the library: Blender only reads a
+    re-added asset library's catalogs after a restart, so removing and adding
+    it again in one session would hide the effects from the menus. Only an
+    uninstall, which deletes the folder, removes it.
+    """
+    try:
+        libraries = bpy.context.preferences.filepaths.asset_libraries
+        for library in [lib for lib in libraries if lib.name == ASSET_LIBRARY_NAME]:
+            if not Path(library.path).is_dir():
+                libraries.remove(library)
+    except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        pass
+    return None
+
+
 def update_native_menus_cb(self, _context):
     sync_asset_library(bool(getattr(self, "compositor_effects_in_blender_menus", True)))
 
@@ -294,6 +312,11 @@ def unregister():
     unregister_service("compositor.sync_effect_library")
     unregister_service("compositor.ensure_effect_group")
     if not bpy.app.background:
-        # Leave no library behind when the add-on is disabled or removed.
-        sync_asset_library(False)
+        # Keep the library through a disable or an update (see
+        # _drop_library_if_uninstalled); drop it once an uninstall removed
+        # the folder.
+        try:
+            bpy.app.timers.register(_drop_library_if_uninstalled, first_interval=2.0)
+        except (AttributeError, RuntimeError, ValueError):
+            pass
     unregister_classes(classes)

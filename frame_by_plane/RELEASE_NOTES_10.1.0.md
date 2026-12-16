@@ -15,7 +15,7 @@ Frame By Plane 10.1.0 brings a **welcome splash** for all four add-ons, **Drawin
 - 🧭 **Interface:** the Frame By Plane sidebar tab works again, camera settings live in Output > Format, each layer setting is shown once in Properties, and Preferences use collapsible sub-panels.
 - 🩺 **Older files** are repaired when opened, and Project Doctor gets **Rebuild Playback** and **Rebuild Scene**.
 - 🔗 **Duplicated and appended layers** get their own animation and ID, and the Clipping Mask follows the scene's camera.
-- 🎚️ **Compositor and Video Sequencer effects (Blender 5.3):** 68 Frame By Plane image effects (Turbulence, Halftone, Riso Print, Ink, Swirl, Shadow, the color effects and masks...) work as Scene Effects and as strip modifiers. They appear in Blender's own Add Scene Effect and Add Modifier folders.
+- 🎚️ **Compositor and Video Sequencer effects (Blender 5.3):** 68 Frame By Plane image effects (Turbulence, Halftone, Riso Print, Ink, Swirl, Shadow, the color effects and masks...) work as Scene Effects and as strip modifiers. They appear in Blender's own Add Scene Effect and Add Modifier folders; the ones named like a Blender preset end in "(custom)". After updating from an earlier 10.1.0 build, restart Blender once to see the folders.
 
 ## ⚡ Faster
 
