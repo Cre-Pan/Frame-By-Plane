@@ -10,6 +10,13 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 - Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
 
+### Compositor and Video Sequencer effects (Blender 5.3)
+
+- **68 Frame By Plane image effects as Scene Effects and strip modifiers:** Turbulence, Halftone, Riso Print, Swirl, Ink, Pencil Sketch, Dither, Shadow, Rim, the color effects, the masks and more are rebuilt as compositor node groups (`tools/build_compositor_effects.py`, library in `assets/compositor_effects`). Each one works in the 5.3 Compositor stack (Add Scene Effect), as a Video Sequencer strip modifier (Add Modifier) and as a group node, with Factor and its own controls; mask effects make the image transparent outside the mask and have Invert and Show Mask.
+- **In Blender's own folders:** the effects sit in Camera & Lens Effects, Creative and Mask next to Blender's presets (named "FBP ..."), plus new Blur & Sharpen, Color, Distort, Light and Pixel & Print folders. This works through a "Frame By Plane Effects" asset library that the add-on registers and removes; it can be turned off in Preferences > Frame By Plane.
+- **Frame By Plane submenu with icons:** Add Scene Effect and Add Modifier get a Frame By Plane entry with the add-on icon, holding the same folders with the custom effect icons. The depth-aware Scene Effects moved to its Depth (3D Scene) submenu.
+- Not included, because they need another layer, an object or a texture atlas: Crop, Extend, Emission, Lattice, Layer Blend, Alpha and Luma Matte, Clipping, Imported and Grease Pencil masks, Ascii, Textellation, Stained Glass, Curves, Gradient Map and Recolor (Tritone covers them), Triangle Mask and the mesh effects.
+
 ### Performance
 
 - **Adaptive subdivision for Mesh Wiggle and Wind:** each Subdivide Mesh now adds only the levels missing from the mesh it receives (`max(0, ceil(level - log4(faces)))`), so Wind before Mesh Wiggle no longer gives 4,096 faces per layer (64 now). The groups are patched in place, so saved files upgrade too. In the 60-layer profile scene a frame went from about 65-85 ms to about 25 ms.

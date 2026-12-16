@@ -22,6 +22,7 @@ TESTS = (
     "gp_mask_undo_stale_pixels_regression.py",
     "gp_mask_crop_regression.py",
     "compositor_opt_in_regression.py",
+    "compositor_effects_regression.py",
     "image_properties_regression.py",
     "plane_material_panel_regression.py",
     "addon_lifecycle_regression.py",

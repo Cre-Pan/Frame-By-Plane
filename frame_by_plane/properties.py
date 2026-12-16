@@ -919,6 +919,12 @@ def update_shortcut_preferences_cb(self, context):
     update_interface_preferences_cb(self, context)
 
 
+def update_compositor_effects_menus_cb(self, context):
+    """Register or remove the Frame By Plane Effects asset library."""
+    from .service_registry import call_service
+    call_service("compositor.sync_effect_library", bool(self.compositor_effects_in_blender_menus))
+
+
 def update_node_view_annotations_cb(self, context):
     """Add or remove the note frames in every generated node view."""
     try:
@@ -972,6 +978,12 @@ class FBP_AddonPreferences(AddonPreferences):
         description="Add short note frames to the node trees Frame By Plane generates for effects (layer materials, effect groups, effect modifiers). Display only: the result is the same either way",
         default=True,
         update=update_node_view_annotations_cb,
+    )
+    compositor_effects_in_blender_menus: BoolProperty(
+        name="Effects in Blender's Compositor Menus",
+        description="List the Frame By Plane image effects inside Blender's own Add Scene Effect and Add Modifier (Video Sequencer) folders, through a \"Frame By Plane Effects\" asset library. The Frame By Plane submenu of those menus is always available. Blender 5.3 or newer",
+        default=True,
+        update=update_compositor_effects_menus_cb,
     )
     show_control_panel_properties: BoolProperty(
         name="Properties > Tool",
@@ -2308,6 +2320,8 @@ class FBP_AddonPreferences(AddonPreferences):
                 row.prop(self, 'show_panel_grease_pencil', text='Grease Pencil', toggle=True, icon='OUTLINER_OB_GREASEPENCIL')
                 row.prop(self, 'show_panel_layer_settings', text='Layer Settings', toggle=True, icon='TOOL_SETTINGS')
                 body.prop(self, 'node_view_annotations', icon='NODETREE')
+                if bpy.app.version >= (5, 3, 0):
+                    body.prop(self, 'compositor_effects_in_blender_menus', icon='NODE_COMPOSITING')
                 if not any_location:
                     hint_row(body, 'Both control-panel locations are disabled. Shift+A, Modifiers, Output and Camera tools remain available.', icon='HIDE_ON')
                 else:
