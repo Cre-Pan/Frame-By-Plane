@@ -10,6 +10,10 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 - Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
 
+### Welcome splash
+
+- **Doodle Music is the fifth tab** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its tab a download page (`url`); the splash `API` is 2, so a new copy draws over older ones.
+
 ### Compositor and Video Sequencer effects (Blender 5.3)
 
 - **68 Frame By Plane image effects as Scene Effects and strip modifiers:** Turbulence, Halftone, Riso Print, Swirl, Ink, Pencil Sketch, Dither, Shadow, Rim, the color effects, the masks and more are rebuilt as compositor node groups (`tools/build_compositor_effects.py`, library in `assets/compositor_effects`). Each one works in the 5.3 Compositor stack (Add Scene Effect), as a Video Sequencer strip modifier (Add Modifier) and as a group node, with Factor and its own controls; mask effects make the image transparent outside the mask and have Invert and Show Mask.

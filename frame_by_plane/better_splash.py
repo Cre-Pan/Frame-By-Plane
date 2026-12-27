@@ -4,7 +4,8 @@
 The card is drawn in the style of Frame By Plane's Live Tutorial (same palette,
 rounded cards, pill buttons, icon tiles and motion) by a ``POST_PIXEL`` handler
 in the largest editor of the window. Tabs at the top switch between Frame By
-Plane, Better Grease Pencil, Better Image Editor and Better Timeline. A tab of
+Plane, Better Grease Pencil, Better Image Editor, Better Timeline and Doodle
+Music. A tab of
 an add-on that is not installed describes it and, when Blender may go online
 (Preferences > System > Allow Online Access), links its download page.
 
@@ -37,14 +38,15 @@ try:
 except ImportError:  # pragma: no cover - always present inside Blender
     blf = gpu = batch_for_shader = None
 
-API = 1
+API = 2  # 2: a fifth tab, Doodle Music, and a download page for each add-on
 _REGISTRY_KEY = "better_addons_splash"
 RELEASES_URL = "https://github.com/Cre-Pan/Frame-By-Plane/releases/latest"
 EXTENSIONS_URL = "https://extensions.blender.org/add-ons/frame-by-plane/"
 SUPPORT_URL = "https://github.com/Cre-Pan/Frame-By-Plane/issues/new"
 _ERRORS = (AttributeError, KeyError, ReferenceError, RuntimeError, TypeError, ValueError, OSError)
 
-TABS = ("frame_by_plane", "better_grease_pencil", "better_image_editor", "better_timeline")
+TABS = ("frame_by_plane", "better_grease_pencil", "better_image_editor", "better_timeline",
+        "grease_pencil_to_music")
 
 
 # -----------------------------------------------------------------------------
@@ -113,7 +115,8 @@ _TEXT = {
     },
 }
 
-# Each tab: name, short tab label, tagline, glyph, tint and six features.
+# Each tab: name, short tab label, tagline, glyph, tint, six features and, for an
+# add-on released on its own, the page its Download button opens.
 _ADDONS = {
     "frame_by_plane": {
         "name": "Frame By Plane",
@@ -227,6 +230,35 @@ _ADDONS = {
             ),
         },
     },
+    "grease_pencil_to_music": {
+        "name": "Doodle Music",
+        "short": "Doodle Music",
+        "glyph": "MUSIC",
+        "tint": (0.20, 0.78, 0.35, 1.0),
+        "url": "https://github.com/Cre-Pan/Grease-Pencil-to-Music/releases/latest",
+        "en": {
+            "tagline": "Draw music with Grease Pencil and let it move your animation.",
+            "features": (
+                ("Draw and Hear", "Time across, pitch up: every stroke plays, its material is the instrument."),
+                ("Node Desk", "Tracks, Mixer, effects, notes and values wired as nodes, like the iPad app."),
+                ("Pilot Node", "Volume, hits, notes and spectrum bands become keyframes and drivers."),
+                ("Geometry Nodes", "A group reads the music inside any Geometry Nodes tree."),
+                ("Follow the Music", "Right click any property to make it move with the music."),
+                (".doodle Projects", "Open and save the iPad app's projects, nodes and sounds included."),
+            ),
+        },
+        "it": {
+            "tagline": "Disegna la musica col Grease Pencil e falle muovere la tua animazione.",
+            "features": (
+                ("Disegna e ascolta", "Il tempo in orizzontale, l'altezza in verticale: ogni tratto suona."),
+                ("Scrivania a nodi", "Tracce, Mixer, effetti, note e valori collegati a nodi, come nell'app iPad."),
+                ("Nodo Pilota", "Volume, colpi, note e bande dello spettro diventano keyframe e driver."),
+                ("Geometry Nodes", "Un gruppo legge la musica dentro qualsiasi albero Geometry Nodes."),
+                ("Segui la musica", "Tasto destro su qualsiasi proprietà e si muove con la musica."),
+                ("Progetti .doodle", "Apri e salva i progetti dell'app iPad, con nodi e suoni."),
+            ),
+        },
+    },
 }
 
 
@@ -281,7 +313,7 @@ def _active():
 
 
 def installed_ids(context=None) -> set[str]:
-    """Add-ons of the four that are enabled now, with or without this splash."""
+    """Add-ons of the splash that are enabled now, with or without this splash."""
     found = set(_providers())
     try:
         prefs = (context or bpy.context).preferences
@@ -741,6 +773,14 @@ def _glyph(kind: str, x: float, y: float, s: float, color, background=None) -> N
         px = x + s * 0.62
         _rect(px - s * 0.025, y + s * 0.2, s * 0.05, s * 0.5, 0.0, color)
         _rect(px - s * 0.09, y + s * 0.66, s * 0.18, s * 0.13, s * 0.03, color)
+    elif kind == "MUSIC":
+        # Two eighth notes under one beam.
+        for cx in (0.3, 0.66):
+            hx, hy = x + s * cx, y + s * 0.3
+            _circle(hx, hy, s * 0.1, color, 20)
+            _rect(hx + s * 0.065, hy, s * 0.05, s * 0.44, 0.0, color)
+        _fill(((x + s * 0.365, y + s * 0.74), (x + s * 0.775, y + s * 0.8),
+               (x + s * 0.775, y + s * 0.68), (x + s * 0.365, y + s * 0.62)), color)
 
 
 def _icon_tile(addon_id: str, x: float, y: float, size: float, palette, tint=None) -> None:
@@ -1332,7 +1372,7 @@ class _SplashModal:
         elif key in {"close", "x"}:
             self._start_close()
         elif key == "download":
-            _open_url(RELEASES_URL)
+            _open_url(_ADDONS.get(state.tab, {}).get("url") or RELEASES_URL)
         elif key == "whats_new":
             _open_url(EXTENSIONS_URL)
         elif key == "report":
