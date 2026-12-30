@@ -4,7 +4,7 @@ All notable public changes to Frame By Plane are documented here.
 
 ## [10.1.0] - Unreleased
 
-Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a tab for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
+Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a card for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
 
 ### Release
 
@@ -12,7 +12,8 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 ### Welcome splash
 
-- **Doodle Music is the fifth tab** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its tab a download page (`url`); the splash `API` is 2, so a new copy draws over older ones.
+- **The splash is now a deck of cards:** one card per add-on with an illustration, what it does and its news. The cards behind peek out above the front one with their name; the arrows, the mouse wheel, the arrow keys or a click on a card behind flip through them, and an X closes everything (Esc and a click outside too). The Frame By Plane card opens the media import, the PSD import and the Live Tutorial. The pictures live in `shared/welcome_art` and `tools/sync_shared.py` copies them next to each `splash.py`; the splash `API` is 3.
+- **Doodle Music is the fifth card** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its card a download page (`url`).
 
 ### Compositor and Video Sequencer effects (Blender 5.3)
 

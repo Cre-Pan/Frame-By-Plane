@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "shared"
 ADDONS = ("better_timeline", "better_grease_pencil", "better_image_editor")
 HEADER = "# Generated copy of shared/ (tools/sync_shared.py). Do not edit.\n"
+# Pictures of the welcome splash, copied next to each copy of splash.py.
+ART = "welcome_art"
 # Single self-contained files that Frame By Plane, which has no ``_shared``
 # package, carries too: shared/<name> -> frame_by_plane/<copy>.
 SINGLE_COPIES = {"splash.py": ROOT / "frame_by_plane" / "better_splash.py"}
@@ -29,6 +31,14 @@ def _source_files():
 
 def _expected(path: Path) -> str:
     return HEADER + path.read_text(encoding="utf-8")
+
+
+def _art_copies():
+    """``(source, copy)`` of each welcome picture, next to every splash copy."""
+    sources = sorted((SOURCE / ART).glob("*.webp"))
+    folders = [ROOT / addon / "_shared" for addon in ADDONS if (ROOT / addon).is_dir()]
+    folders.append(ROOT / "frame_by_plane")
+    return [(source, folder / ART / source.name) for folder in folders for source in sources]
 
 
 def check() -> list[str]:
@@ -50,6 +60,14 @@ def check() -> list[str]:
         source = SOURCE / name
         if not copy.is_file() or copy.read_text(encoding="utf-8") != _expected(source):
             problems.append(f"{copy.relative_to(ROOT)} differs from shared/{name}")
+    copies = _art_copies()
+    for source, copy in copies:
+        if not copy.is_file() or copy.read_bytes() != source.read_bytes():
+            problems.append(f"{copy.relative_to(ROOT)} differs from shared/{ART}/{source.name}")
+    expected = {copy for _source, copy in copies}
+    for folder in sorted({copy.parent for copy in expected}):
+        for extra in sorted(set(folder.glob("*")) - expected):
+            problems.append(f"{extra.relative_to(ROOT)} is not in shared/{ART}")
     return problems
 
 
@@ -68,6 +86,13 @@ def sync() -> None:
     for name, copy in SINGLE_COPIES.items():
         copy.write_text(_expected(SOURCE / name), encoding="utf-8")
         print(f"synced {copy.relative_to(ROOT)}")
+    copies = _art_copies()
+    for folder in {copy.parent for _source, copy in copies}:
+        if folder.is_dir():
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True)
+    for source, copy in copies:
+        shutil.copyfile(source, copy)
 
 
 def main() -> int:

@@ -693,7 +693,7 @@ class FBP_OT_WhatsNewPrompt(Operator):
         # re-invoked once from the middle of the window.
         native_preferences = str(getattr(getattr(context, 'area', None), 'type', '') or '') == 'PREFERENCES'
 
-        # Outside Preferences the release splash is the tabbed welcome card
+        # Outside Preferences the release splash is the welcome deck of cards
         # shared with the Better add-ons (better_splash.py). The native dialog
         # below stays as the fallback when no editor can host it.
         pending = _whats_new_is_pending(prefs)
