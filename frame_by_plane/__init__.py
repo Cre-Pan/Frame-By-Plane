@@ -286,6 +286,15 @@ def unregister():
         # or deleting properties.
         teardown_safe = bool(_quiesce_deferred_runtime()) and teardown_safe
 
+        # Blender crashes if a panel class goes away while a modifier panel is
+        # still opening or closing, for example while an update is installed.
+        try:
+            from . import better_splash
+
+            better_splash.settle_panels()
+        except Exception as exc:
+            _runtime_module.fbp_warn("Could not settle the open panels", exc)
+
         # Leave Grease Pencil/Paint modes before Blender starts freeing Brush
         # data. This remains best-effort but is reflected in lifecycle state.
         try:
