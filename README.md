@@ -14,7 +14,7 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 
 ## 🆕 What's new in 10.1.0
 
-- 👋 **Welcome splash** with a tab for Frame By Plane and each Better add-on.
+- 👋 **Welcome splash:** a deck of cards to flip through, one for Frame By Plane and one per add-on.
 - ✏️ **Drawing Sequence** planes to paint frame by frame, **nested plane groups** and **one Grease Pencil Mask for several layers**.
 - 🪆 **Puppet tool** in Better Grease Pencil 1.1.0; Normal Map, Layer Styles and OpenRaster in Better Image Editor 1.1.0; Insert / Remove Frames in Better Timeline 1.1.0.
 - 🩺 Older, duplicated and appended layers are repaired, and Project Doctor can rebuild the scene.
