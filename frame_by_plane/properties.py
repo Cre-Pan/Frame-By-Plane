@@ -1129,6 +1129,12 @@ class FBP_AddonPreferences(AddonPreferences):
         default=True,
         update=update_shortcut_preferences_cb,
     )
+    shortcut_smooth_fullscreen: BoolProperty(
+        name="Smooth Full Screen",
+        description="Animate the 3D Viewport when Blender's full screen shortcut (Ctrl+Space) enlarges it or returns it to its place",
+        default=True,
+        update=update_shortcut_preferences_cb,
+    )
     pose_mode_auto_lattice: BoolProperty(
         name="Lattice on Pose Mode",
         description="When the Layer Pose shortcut poses a layer that has no Lattice yet, turn Lattice on with one handle per cage point. Off: it poses only layers that already have Lattice",
@@ -2243,6 +2249,8 @@ class FBP_AddonPreferences(AddonPreferences):
                 sub = row.row(align=True)
                 sub.enabled = bool(self.shortcut_layer_pose)
                 sub.prop(self, 'pose_mode_auto_lattice', text='Auto Lattice', toggle=True, icon='MOD_LATTICE')
+                row = _row(body)
+                row.prop(self, 'shortcut_smooth_fullscreen', text='Ctrl+Space · Smooth Full Screen', toggle=True, icon='FULLSCREEN_ENTER')
                 if self.shortcut_viewport_pie:
                     hint_row(
                         body,

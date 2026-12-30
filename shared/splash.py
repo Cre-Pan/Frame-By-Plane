@@ -3,7 +3,8 @@
 A ``POST_PIXEL`` handler draws the deck in the largest editor of the window.
 The front card has an illustration, what the add-on does and its news; the
 cards behind peek out above it with their name. The arrows, the wheel, the
-arrow keys or a click on a card behind flip through the deck; the X closes it.
+arrow keys or a click on a card behind flip through the deck, which ends at its
+last card; the X or a click outside sends the cards left away one by one.
 The card of an add-on that is not installed links its download page when
 Blender may go online (Preferences > System > Allow Online Access).
 
@@ -407,7 +408,8 @@ class _Motion:
 _OPEN_SECONDS = 0.75
 _FLIP_SECONDS = 0.55
 _HOVER_SECONDS = 0.14
-_CLOSE_SECONDS = 0.18
+_CLOSE_SECONDS = 0.18  # a plain fade, before a button opens something else
+_AWAY_SECONDS, _AWAY_STAGGER = 0.42, 0.09  # closing: each card, and the wait before the next
 _FRAME_INTERVAL = 1.0 / 60.0
 
 
@@ -637,12 +639,40 @@ def _luminance(color) -> float:
 _FOLDER = Path(__file__).resolve().parent / "welcome"
 
 
+def _title_font() -> Path:
+    """Arial Rounded MT Bold, the title of the release splashes, from the
+    computer's own fonts: its licence does not let the add-on carry it. macOS
+    has it and so does Office on Windows; elsewhere Nunito, a similar one."""
+    home = Path.home()
+    folders = (
+        Path("/System/Library/Fonts/Supplemental"), Path("/Library/Fonts"), home / "Library/Fonts",
+        Path(os.environ.get("WINDIR") or "C:/Windows") / "Fonts",
+        Path(os.environ.get("LOCALAPPDATA") or home) / "Microsoft/Windows/Fonts",
+        home / ".local/share/fonts", home / ".fonts",
+    )
+    for folder in folders:
+        for name in ("Arial Rounded Bold.ttf", "ARLRDBD.TTF"):
+            try:
+                if (folder / name).is_file():
+                    return folder / name
+            except OSError:
+                continue
+    return _FOLDER / "title.woff2"
+
+
 def _load_fonts() -> None:
     for name in ("title", "bold", "regular"):
-        if name not in _FONTS:
-            path = _FOLDER / f"{name}.woff2"
+        if name in _FONTS:
+            continue
+        paths = [_FOLDER / f"{name}.woff2"]
+        if name == "title":
+            paths.insert(0, _title_font())
+        _FONTS[name] = 0  # Blender's interface font
+        for path in paths:
             font = blf.load(str(path)) if path.is_file() else -1
-            _FONTS[name] = font if font >= 0 else 0  # 0: Blender's interface font
+            if font >= 0:
+                _FONTS[name] = font
+                break
 
 
 def _accent(pixels):
@@ -728,7 +758,7 @@ def _picture(texture, x, y, w, h, radius) -> None:
 
 # -----------------------------------------------------------------------------
 # The deck: one card per add-on. The cards behind peek out above the front one
-# with their name. Flipping slides the front card away and to the back.
+# with their name. Flipping slides the front card away; going back returns it.
 
 _CARD_W, _CARD_H = 800.0, 520.0
 _TAB_H, _ART_H = 34.0, 330.0
@@ -745,12 +775,16 @@ _DECK_H = _CARD_H + _peek(len(TABS) - 1.0)
 
 class _State:
     def __init__(self, tab: str, pending, art=None) -> None:
-        self.position = TABS.index(tab) if tab in TABS else 0
+        # The deck starts from the card that was asked for, the others follow.
+        start = TABS.index(tab) if tab in TABS else 0
+        self.order = TABS[start:] + TABS[:start]
+        self.position = 0
         self.pending = set(pending or ())
         self.hover = ""
         self.hitboxes: dict[str, tuple[float, float, float, float]] = {}
         self.motion = _Motion()
-        self.closing = False
+        self.closing = ""  # "fade" or "deck" while the splash goes away
+        self.close_from = 0.0
         self.art = dict(art or {})
         self.accents = {addon_id: item[3] for addon_id, item in self.art.items()}
         self.textures: dict = {}
@@ -759,19 +793,31 @@ class _State:
 
     @property
     def tab(self) -> str:
-        return TABS[self.position % len(TABS)]
+        return self.order[self.position]
+
+    def can_step(self, amount: int) -> bool:
+        return 0 <= self.position + amount < len(self.order)
+
+    def go_to(self, position: int) -> None:
+        position = max(0, min(len(self.order) - 1, position))
+        distance = abs(position - self.position)
+        if distance:
+            self.position = position
+            self.flip_seconds = _FLIP_SECONDS + 0.12 * (distance - 1)
 
     def step(self, amount: int) -> None:
-        """Flip ``amount`` cards forward, or back when negative."""
-        if amount:
-            self.position += amount
-            self.flip_seconds = _FLIP_SECONDS + 0.12 * (abs(amount) - 1)
+        """Flip ``amount`` cards forward, or back when negative, up to the ends."""
+        self.go_to(self.position + amount)
 
     def set_tab(self, tab: str) -> None:
-        if tab in TABS:
-            count = len(TABS)
-            forward = (TABS.index(tab) - self.position) % count
-            self.step(forward if forward <= count // 2 else forward - count)
+        if tab in self.order:
+            self.go_to(self.order.index(tab))
+
+    def close(self, *, fade: bool) -> None:
+        self.closing = "fade" if fade else "deck"
+        self.close_from = self.motion.value("deck", self.position, self.flip_seconds, _ease_in_out_cubic)
+        left = len(self.order) - 1 - math.floor(self.close_from)
+        self.motion.trigger("close", _CLOSE_SECONDS if fade else _AWAY_SECONDS + _AWAY_STAGGER * left)
 
 
 def _ui_scale(context) -> float:
@@ -985,21 +1031,25 @@ def _draw_controls(state, layout) -> None:
     """The close button and the arrows: they stay in place while cards move."""
     scale, cx = layout["scale"], layout["cx"]
 
-    def control(key, x, y, radius, strokes, fill) -> None:
-        hover = _hover(state, key)
-        state.hitboxes[key] = (x - radius, y - radius, radius * 2.0, radius * 2.0)
+    def control(key, x, y, radius, strokes, fill, enabled=True) -> None:
+        hover = _hover(state, key) if enabled else 0.0
+        if enabled:
+            state.hitboxes[key] = (x - radius, y - radius, radius * 2.0, radius * 2.0)
+        ink = _STRONG if enabled else _mix(fill, _STRONG, 0.18)
         _rect(x - radius, y - radius, radius * 2.0, radius * 2.0, radius, _mix(fill, _WHITE, 0.18 * hover))
         arm = radius * 0.34
         for x1, y1, x2, y2 in strokes:
             _segment(x + x1 * arm, y + y1 * arm, x + x2 * arm, y + y2 * arm, max(1.4, 1.7 * scale),
-                     _mix(_STRONG, _WHITE, hover))
+                     _mix(ink, _WHITE, hover))
 
     control("x", cx + layout["w"] * 0.5 - 20.0 * scale, layout["top"] - _TAB_H * 0.5 * scale, 11.0 * scale,
             ((-1.0, -1.0, 1.0, 1.0), (-1.0, 1.0, 1.0, -1.0)), (0.0, 0.0, 0.0, 0.55))
     y, size = layout["top"] - layout["h"] + 24.0 * scale, layout["small"]
-    control("previous", cx - 40.0 * scale, y, 13.0 * scale, ((0.5, 1.0, -0.5, 0.0), (-0.5, 0.0, 0.5, -1.0)), _DARK)
-    control("next", cx + 40.0 * scale, y, 13.0 * scale, ((-0.5, 1.0, 0.5, 0.0), (0.5, 0.0, -0.5, -1.0)), _DARK)
-    _text(f"{state.position % len(TABS) + 1} / {len(TABS)}", cx, y - size * 0.36, size, _BODY, align="CENTER")
+    control("previous", cx - 40.0 * scale, y, 13.0 * scale, ((0.5, 1.0, -0.5, 0.0), (-0.5, 0.0, 0.5, -1.0)), _DARK,
+            state.can_step(-1))
+    control("next", cx + 40.0 * scale, y, 13.0 * scale, ((-0.5, 1.0, 0.5, 0.0), (0.5, 0.0, -0.5, -1.0)), _DARK,
+            state.can_step(1))
+    _text(f"{state.position + 1} / {len(state.order)}", cx, y - size * 0.36, size, _BODY, align="CENTER")
 
 
 def _draw_card(context, region, state: _State) -> None:
@@ -1007,47 +1057,63 @@ def _draw_card(context, region, state: _State) -> None:
     layout = _compute_layout(context, region)
     state.hitboxes.clear()
     installed = installed_ids(context)
-    count = len(TABS)
+    count = len(state.order)
     opened = state.motion.elapsed("open")
     appear = _ease_out_cubic(opened / 0.3) if opened is not None else 1.0
-    if state.closing:
-        closing = state.motion.elapsed("close")
-        appear = 1.0 - _ease_out_cubic(closing / _CLOSE_SECONDS) if closing is not None else 0.0
+    shown = controls = appear
     position = state.motion.value("deck", state.position, state.flip_seconds, _ease_in_out_cubic)
-    front = math.floor(position + 1e-4)
-    away = max(0.0, position - front)
-    if away < 1e-3:
-        away = 0.0
-    layout["live"] = away == 0.0
+    front = max(0, min(count - 1, math.floor(position + 1e-4)))
+    # How far each card has gone: 0 in the deck, 1 out of it.
+    gone = {front: _clamp01(position - front)}
+    if gone[front] < 1e-3:
+        gone[front] = 0.0
+    if state.closing:
+        elapsed = state.motion.elapsed("close")
+        if state.closing == "fade":
+            shown = controls = appear = 1.0 - _ease_out_cubic(elapsed / _CLOSE_SECONDS) if elapsed is not None else 0.0
+        else:
+            # The cards left go away in turn, as if flipped one after the other.
+            front = max(0, min(count - 1, math.floor(state.close_from + 1e-4)))
+            total = _AWAY_SECONDS + _AWAY_STAGGER * (count - 1 - front)
+            elapsed = total if elapsed is None else elapsed
+            started = _clamp01(state.close_from - front)
+            for index in range(front, count):
+                gone[index] = _ease_in_out_cubic((elapsed - _AWAY_STAGGER * (index - front)) / _AWAY_SECONDS)
+            gone[front] = started + (1.0 - started) * gone[front]
+            shown = 1.0 - _ease_in_out_cubic((elapsed - total + 0.35) / 0.35)
+            controls = 1.0 - _clamp01(elapsed / 0.12)
+    layout["live"] = not state.closing and gone[front] == 0.0
     gpu.state.blend_set("ALPHA")
     try:
-        with _opacity(appear):
+        with _opacity(shown):
             _rect(0.0, 0.0, layout["region_w"], layout["region_h"], 0.0, (0.0, 0.0, 0.0, 0.45))
         with _opacity(appear), _translated(0.0, (appear - 1.0) * 14.0 * layout["scale"]):
             # The controls come first in the hitboxes, so they win the click.
             for key in ("x", "next", "previous"):
                 state.hitboxes[key] = (0.0, 0.0, -1.0, -1.0)
-
-            def rise(depth: float) -> float:
+            depths, depth = {}, 0.0
+            for index in range(front, count):
+                depths[index] = depth
+                depth += 1.0 - gone.get(index, 0.0)
+            for index in range(count - 1, front - 1, -1):
+                away, depth = gone.get(index, 0.0), depths[index]
+                if away >= 1.0:
+                    continue
                 # The deck opens like a fan: the cards behind rise one by one.
-                return 1.0 if opened is None else _ease_out_cubic(_clamp01((opened - 0.12 - 0.05 * depth) / 0.35))
-
-            if away:
-                # The front card on its way to the back shows up there already.
-                _draw_one(state, layout, TABS[front % count], installed, depth=count - away, opacity=away, content=False)
-            for depth in range(count - 1, 0, -1):
-                _draw_one(state, layout, TABS[(front + depth) % count], installed, depth=depth - away,
-                          rise=rise(depth), content=bool(away) and depth == 1)
-            _draw_one(state, layout, TABS[front % count], installed, away=away,
-                      opacity=1.0 - _clamp01((away - 0.35) / 0.5))
-            _draw_controls(state, layout)
+                rise = 1.0 if opened is None else _ease_out_cubic(_clamp01((opened - 0.12 - 0.05 * depth) / 0.35))
+                _draw_one(state, layout, state.order[index], installed, depth=depth, away=away, rise=rise,
+                          opacity=1.0 - _clamp01((away - 0.35) / 0.5),
+                          content=index == front or depth < index - front)
+            if controls > 0.0:
+                with _opacity(controls):
+                    _draw_controls(state, layout)
         left, top = layout["cx"] - layout["w"] * 0.5, layout["top"]
         state.hitboxes["card"] = (left, top - layout["h"], layout["w"], layout["h"])
         if layout["live"]:
-            for depth in range(1, count):
+            for depth in range(1, count - front):
                 scale = 1.0 - _DEPTH_SCALE * depth
                 width, height = layout["w"] * scale, _TAB_H * layout["scale"] * scale
-                state.hitboxes[f"tab:{TABS[(front + depth) % count]}"] = (
+                state.hitboxes[f"tab:{state.order[front + depth]}"] = (
                     layout["cx"] - width * 0.5, top + _peek(depth) * layout["scale"] - height, width, height)
     finally:
         gpu.state.blend_set("NONE")
@@ -1272,11 +1338,10 @@ class _SplashModal:
         pending, self.state.pending = tuple(self.state.pending), set()
         _mark_seen(pending)
 
-    def _start_close(self) -> None:
+    def _start_close(self, *, fade: bool = False) -> None:
         if self.state.closing:
             return
-        self.state.closing = True
-        self.state.motion.trigger("close", _CLOSE_SECONDS)
+        self.state.close(fade=fade)
         self._refresh()
 
     def cancel(self, context) -> None:
@@ -1297,7 +1362,7 @@ class _SplashModal:
         elif key == "report":
             _open_url(SUPPORT_URL)
         elif key in _OPERATORS:
-            self._start_close()
+            self._start_close(fade=True)
             idname = _OPERATORS[key]
             try:
                 bpy.app.timers.register(lambda: _open_operator(idname), first_interval=_CLOSE_SECONDS + 0.05)
