@@ -4,11 +4,16 @@ Every image effect, mask and mesh effect is a Geometry Nodes modifier on the
 layer plane, and its settings are inputs of that modifier. What an input
 cannot be (buttons such as Select Rig, Reset or Crop Alpha, colour ramps and
 curves, lists such as Lattice poses and pins, the effect's own mask) is drawn
-by a header-less child panel of Blender's Geometry Nodes modifier panel, so it
-sits right under the inputs of the effect it belongs to. There is no separate
-Frame By Plane section in the Modifiers tab any more.
+by one panel of the Modifiers tab that follows the active modifier and shows
+only when that effect has such controls.
 
-The child panel reuses the regular effect drawing code. It records that
+It must not be a child of Blender's Geometry Nodes modifier panel. Blender
+keeps the open state of those children in the modifier, closed for a child it
+does not know, while a header-less one always counts as open: it then restarts
+the panel animation on every redraw, on every Geometry Nodes modifier of the
+file, and unregistering any panel class meanwhile crashes Blender (5.3.1).
+
+The panel reuses the regular effect drawing code. It records that
 drawing first and replays only what the modifier does not show already: a
 setting that is a modifier input is left out, and so is a row or a section
 that is left empty by it.
@@ -24,9 +29,6 @@ from bpy.types import Panel
 from .registration import register_classes, unregister_classes
 from .runtime import FBP_DATA_ERRORS, fbp_warn
 
-
-# Blender's panel for every Geometry Nodes modifier ("MOD_PT_" + type name).
-NODES_MODIFIER_PANEL = "MOD_PT_GeometryNodes"
 
 _CONTAINERS = frozenset({"row", "column", "box", "split", "grid_flow", "column_flow"})
 _PANELS = frozenset({"panel", "panel_prop"})
@@ -290,11 +292,11 @@ def _sync_effect_items(geo, rig):
     geo.fbp_schedule_effect_items_sync(rig, [rig])
 
 
-def fbp_draw_native_effect_controls(layout, context, modifier):
-    """Draw what a Frame By Plane modifier cannot show as an input."""
+def _native_effect_ops(context, modifier):
+    """Record what the modifier cannot show as an input, or return None."""
     rig, effect_id, instance_id = _modifier_effect(context, modifier)
     if rig is None:
-        return False
+        return None
     geo = _geo()
     _sync_effect_items(geo, rig)
     recorder = _Recorder(_hidden_test(rig, effect_id, instance_id, _covered_settings(modifier, effect_id)))
@@ -307,7 +309,13 @@ def fbp_draw_native_effect_controls(layout, context, modifier):
         from .mask_stack import draw_mask_source_library_ui
         draw_mask_source_library_ui(recorder, context, [rig])
     ops, has_content, _drop = _prune(recorder)
-    if not has_content:
+    return ops if has_content else None
+
+
+def fbp_draw_native_effect_controls(layout, context, modifier):
+    """Draw what a Frame By Plane modifier cannot show as an input."""
+    ops = _native_effect_ops(context, modifier)
+    if ops is None:
         return False
     column = layout.column(align=False)
     column.use_property_split = False
@@ -316,34 +324,44 @@ def fbp_draw_native_effect_controls(layout, context, modifier):
     return True
 
 
-class FBP_PT_NativeEffectControls(Panel):
-    """Frame By Plane buttons and editors under one effect's modifier inputs."""
+def _active_nodes_modifier(context):
+    modifiers = getattr(getattr(context, "object", None), "modifiers", None)
+    modifier = getattr(modifiers, "active", None)
+    return modifier if getattr(modifier, "type", "") == "NODES" else None
 
-    bl_label = "Frame By Plane"
+
+class FBP_PT_NativeEffectControls(Panel):
+    """Frame By Plane buttons and editors of the active modifier's effect."""
+
+    bl_label = ""
     bl_idname = "FBP_PT_native_effect_controls"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "modifier"
-    bl_parent_id = NODES_MODIFIER_PANEL
-    # Without a header the panel cannot be collapsed: its controls read as
-    # the last rows of the modifier itself.
-    bl_options = {"HIDE_HEADER"}
 
     @classmethod
     def poll(cls, context):
-        # The modifier is only known in draw(): poll filters by object.
-        from .native_modifiers import _layer_plane
-        _rig, plane = _layer_plane(getattr(context, "object", None))
-        return plane is not None and plane == getattr(context, "object", None)
+        modifier = _active_nodes_modifier(context)
+        if modifier is None:
+            return False
+        try:
+            return _native_effect_ops(context, modifier) is not None
+        except (ImportError, *FBP_DATA_ERRORS):
+            return False
+
+    def draw_header(self, context):
+        modifier = _active_nodes_modifier(context)
+        if modifier is not None:
+            self.layout.label(text=modifier.name, icon="MODIFIER", translate=False)
 
     def draw(self, context):
-        modifier = getattr(self, "custom_data", None)
-        if modifier is None or getattr(modifier, "type", "") != "NODES":
+        modifier = _active_nodes_modifier(context)
+        if modifier is None:
             return
         try:
             fbp_draw_native_effect_controls(self.layout, context, modifier)
         except (ImportError, *FBP_DATA_ERRORS) as exc:
-            fbp_warn("Could not draw Frame By Plane controls in a modifier panel", exc)
+            fbp_warn("Could not draw Frame By Plane controls in the Modifiers tab", exc)
 
 
 classes = (FBP_PT_NativeEffectControls,)
@@ -355,9 +373,7 @@ def register():
     try:
         register_classes(classes)
     except (RuntimeError, ValueError) as exc:
-        # A Blender without the Geometry Nodes modifier panel keeps working;
-        # the effects just have no extra buttons.
-        fbp_warn("Could not add Frame By Plane controls to modifier panels", exc)
+        fbp_warn("Could not add Frame By Plane controls to the Modifiers tab", exc)
 
 
 def unregister():

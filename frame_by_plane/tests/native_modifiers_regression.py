@@ -9,6 +9,7 @@ animated inputs, removal and save/reopen).
 import importlib
 import math
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -477,6 +478,15 @@ class _PlaneContext:
         return getattr(bpy.context, name)
 
 
+def test_no_child_of_modifier_panels():
+    """A header-less child of a modifier panel animates it for ever (Blender 5.3.1 crash)."""
+    folder = Path(importlib.import_module(PACKAGE_NAME).__file__).parent
+    for source in folder.glob("*.py"):
+        assert not re.search(r"bl_parent_id\s*=\s*[\"']MOD_PT_", source.read_text(encoding="utf-8")), source.name
+    panel = importlib.import_module(f"{PACKAGE_NAME}.native_effect_panel")
+    assert all(not getattr(cls, "bl_parent_id", "") for cls in panel.classes)
+
+
 def test_native_effect_controls():
     """Each modifier panel draws only what its inputs do not already show."""
     geo, _native, shells = _modules()
@@ -731,7 +741,7 @@ def test_unused_effect_groups_purged():
 TESTS = (
     test_modifier_add_menu, test_native_round_trip, test_mask_panel, test_toggle_foldouts,
     test_add_image_modifier, test_effect_shells, test_shell_value_sync, test_row_effects,
-    test_native_effect_controls, test_depsgraph_handler_only_reads,
+    test_no_child_of_modifier_panels, test_native_effect_controls, test_depsgraph_handler_only_reads,
     test_native_copy_to_selected, test_extend_after_crop_starts_at_crop_edge,
     test_unused_effect_groups_purged,
 )
