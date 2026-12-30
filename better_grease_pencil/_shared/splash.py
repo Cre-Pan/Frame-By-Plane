@@ -1220,6 +1220,7 @@ def _resolve(window_ptr: int, area_ptr: int):
 # strips, and every border goes back to where it was.
 
 _GROW_SECONDS = 0.55
+_HEAVY_SECONDS = 0.08  # a redraw slower than this (12 a second) makes the movement jerky
 _SETTLE_TICKS = 40  # frames to put each border exactly in its place at the end
 _GROWTH = None  # the movement on screen
 _ROOM = None  # a Viewport that has grown, to shrink back later
@@ -1335,9 +1336,11 @@ class _Growth:
                                      thin)
         self.done = None
         self.back = False
-        self.seconds = _GROW_SECONDS
+        self.seconds = 0.0 if window.screen.is_animation_playing else _GROW_SECONDS
         self.started = 0.0
         self.settling = 0
+        self.asked = 0.0  # when the last trial redraw was asked for
+        self.redraws: list = []
 
     def run(self, done, *, back: bool = False) -> None:
         global _GROWTH
@@ -1347,6 +1350,24 @@ class _Growth:
         if not bpy.app.timers.is_registered(_growth_tick):
             # Always from a timer: never while an operator runs in one of the editors.
             bpy.app.timers.register(_growth_tick, first_interval=0.0)
+
+    def _try_out(self, window, now: float) -> bool:
+        """Time a few redraws before moving; whether that is done.
+
+        In a heavy project the borders jump to their place instead of moving.
+        """
+        if self.asked:
+            self.redraws.append(now - self.asked)
+        slow = [seconds for seconds in self.redraws if seconds > _HEAVY_SECONDS]
+        if len(self.redraws) >= 3 or len(slow) >= 2:
+            # One slow redraw is only the first one, which loads what it draws.
+            if len(slow) >= 2:
+                self.seconds = 0.0
+            return True
+        for area in window.screen.areas:
+            area.tag_redraw()
+        self.asked = time.monotonic()
+        return False
 
     def undo(self) -> None:
         """Put the borders back at once, even while the add-on is going away."""
@@ -1395,7 +1416,10 @@ class _Growth:
         if [area.type for area in window.screen.areas] != self.kinds:
             return None
         now = time.monotonic()
-        self.started = self.started or now
+        if not self.started:
+            if not self.back and not self._try_out(window, now):
+                return 0.0
+            self.started = now
         progress = _clamp01((now - self.started) / self.seconds) if self.seconds else 1.0
         amount = _ease_in_out_cubic(1.0 - progress if self.back else progress)
         still = True
