@@ -9,7 +9,7 @@ The card of an add-on that is not installed links its download page when
 Blender may go online (Preferences > System > Allow Online Access).
 
 This file is self-contained (only what Blender ships, plus the pictures in
-``welcome_art`` next to it) because every add-on carries its own copy: ``<better addon>/_shared/splash.py`` and
+``welcome`` next to it) because every add-on carries its own copy: ``<better addon>/_shared/splash.py`` and
 ``frame_by_plane/better_splash.py``, written by ``tools/sync_shared.py``.
 
 Several add-ons can carry it at once, so the copies meet in
@@ -92,10 +92,12 @@ _TEXT = {
         "news": "New in {version}",
         "import": "Import images or video…",
         "psd": "Import PSD…",
-        "tutorial": "Live Tutorial",
-        "all_news": "All the news  ↗",
-        "download": "Download  ↗",
-        "report": "Report a Bug  ↗",
+        "tutorial": "TUTORIAL",
+        "links": "Links",
+        "free": "Free. Works on its own or together with the other add-ons.",
+        "all_news": "All the news",
+        "download": "DOWNLOAD",
+        "report": "Report a Bug",
         "offline": "Turn on online access in Preferences > System to download it.",
         "menu": "Frame By Plane & Better Add-ons",
     },
@@ -106,101 +108,83 @@ _TEXT = {
         "news": "Novità della {version}",
         "import": "Importa immagini o video…",
         "psd": "Importa PSD…",
-        "tutorial": "Tutorial dal vivo",
-        "all_news": "Tutte le novità  ↗",
-        "download": "Scarica  ↗",
-        "report": "Segnala un bug  ↗",
+        "tutorial": "TUTORIAL",
+        "links": "Link",
+        "free": "Gratuito. Funziona da solo o insieme agli altri add-on.",
+        "all_news": "Tutte le novità",
+        "download": "SCARICA",
+        "report": "Segnala un bug",
         "offline": "Attiva l'accesso online in Preferenze > Sistema per scaricarlo.",
         "menu": "Frame By Plane e Better Add-on",
     },
 }
 
-# Each card: name, title on two lines, glyph and tint of its icon, version its
-# news belong to, tagline, what it does, news and, for an add-on released on
-# its own, the page its Download button opens. The illustration is
-# ``welcome_art/<add-on id>.webp``, on black.
+# Each card: name, title, version its news belong to, what the add-on does, its
+# news (first words in bold) and, for an add-on released on its own, the page
+# its Download button opens. The illustration is ``welcome/<add-on id>.webp``:
+# replace the file and the card takes its colours from the new one.
 _ADDONS = {
     "frame_by_plane": {
         "name": "Frame By Plane",
-        "title": ("Frame", "By Plane"),
-        "glyph": "PLANES",
-        "tint": (0.04, 0.46, 0.92, 1.0),
+        "title": "Frame by Plane",
         "news_version": "10.1",
         "en": {
-            "tagline": "Image sequences, Grease Pencil and 2.5D animation.",
             "does": ("Image and video planes", "60+ image effects", "Multiplane depth"),
-            "news": ("68 effects in the Compositor", "Nested plane groups", "Faster playback"),
+            "news": (("68 effects", "in the Compositor"), ("Nested groups", "of planes"), ("Playback", "is faster")),
         },
         "it": {
-            "tagline": "Sequenze di immagini, Grease Pencil e animazione 2.5D.",
             "does": ("Piani da immagini e video", "Oltre 60 effetti immagine", "Profondità multiplane"),
-            "news": ("68 effetti nel Compositor", "Gruppi di piani annidati", "Riproduzione più veloce"),
+            "news": (("68 effetti", "nel Compositor"), ("Gruppi di piani", "annidati"), ("Riproduzione", "più veloce")),
         },
     },
     "better_grease_pencil": {
         "name": "Better Grease Pencil",
-        "title": ("Better", "Grease Pencil"),
-        "glyph": "STROKE",
-        "tint": (0.88, 0.47, 0.06, 1.0),
+        "title": "Better Grease Pencil",
         "news_version": "1.1",
         "en": {
-            "tagline": "Shapes, colors and clipping for better drawing.",
             "does": ("Quick Shape", "Shape tools", "Clipping mask"),
-            "news": ("Puppet tool", "Alpha next to the color", "Last 10 colors used"),
+            "news": (("Puppet:", "bend drawings with pins"), ("Alpha", "next to the color"), ("Last 10 colors", "at hand")),
         },
         "it": {
-            "tagline": "Forme, colori e ritaglio per disegnare meglio.",
             "does": ("Quick Shape", "Strumenti forma", "Maschera di ritaglio"),
-            "news": ("Strumento Puppet", "Alfa accanto al colore", "Ultimi 10 colori usati"),
+            "news": (("Puppet:", "piega i disegni con i pin"), ("Alfa", "accanto al colore"), ("Ultimi 10 colori", "a portata di mano")),
         },
     },
     "better_image_editor": {
         "name": "Better Image Editor",
-        "title": ("Better", "Image Editor"),
-        "glyph": "IMAGE",
-        "tint": (0.15, 0.62, 0.32, 1.0),
+        "title": "Better Image Editor",
         "news_version": "1.1",
         "en": {
-            "tagline": "Layers, filters and text in the Image Editor.",
             "does": ("Paint layers", "Filters and adjustments", "Pixel selection"),
-            "news": ("Normal Map", "Outline and Drop Shadow", "OpenRaster files (.ora)"),
+            "news": (("Normal Map", "from any image"), ("Layer Styles:", "Outline and Shadow"), ("OpenRaster:", "open and save .ora")),
         },
         "it": {
-            "tagline": "Livelli, filtri e testo nell'Image Editor.",
             "does": ("Livelli di pittura", "Filtri e regolazioni", "Selezione di pixel"),
-            "news": ("Normal Map", "Contorno e Ombra", "File OpenRaster (.ora)"),
+            "news": (("Normal Map", "da qualsiasi immagine"), ("Stili livello:", "Contorno e Ombra"), ("OpenRaster:", "apri e salva .ora")),
         },
     },
     "better_timeline": {
         "name": "Better Timeline",
-        "title": ("Better", "Timeline"),
-        "glyph": "TIMELINE",
-        "tint": (0.58, 0.32, 0.84, 1.0),
+        "title": "Better Timeline",
         "news_version": "1.1",
         "en": {
-            "tagline": "Time tools for every project.",
             "does": ("Scrub Bar in the Viewport", "Linked timelines", "Playback buttons"),
-            "news": ("Insert / Remove Frames", "Retime Range"),
+            "news": (("Insert / Remove", "Frames"), ("Retime", "a range of frames")),
         },
         "it": {
-            "tagline": "Strumenti per il tempo, in ogni progetto.",
             "does": ("Scrub Bar nel Viewport", "Timeline collegate", "Pulsanti di riproduzione"),
-            "news": ("Inserisci / Rimuovi frame", "Riscala intervallo"),
+            "news": (("Inserisci / Rimuovi", "frame"), ("Riscala", "un intervallo")),
         },
     },
     "grease_pencil_to_music": {
         "name": "Doodle Music",
-        "title": ("Doodle", "Music"),
-        "glyph": "MUSIC",
-        "tint": (0.20, 0.78, 0.35, 1.0),
+        "title": "Doodle Music",
         "url": "https://github.com/Cre-Pan/Grease-Pencil-to-Music/releases/latest",
         "en": {
-            "tagline": "Draw music and let it move your animation.",
             "does": ("Draw and hear", "Node desk", "Geometry Nodes"),
             "news": (),
         },
         "it": {
-            "tagline": "Disegna la musica e falle muovere l'animazione.",
             "does": ("Disegna e ascolta", "Scrivania a nodi", "Geometry Nodes"),
             "news": (),
         },
@@ -433,7 +417,6 @@ _FRAME_INTERVAL = 1.0 / 60.0
 
 _SHADER = None
 _OPACITY = 1.0
-_UNIT_CIRCLES: dict[int, tuple[tuple[float, float], ...]] = {}
 
 
 def _shader():
@@ -538,20 +521,15 @@ def _rect(x, y, w, h, radius, color) -> None:
     batch.draw(shader)
 
 
-def _unit_circle(segments: int):
-    cached = _UNIT_CIRCLES.get(segments)
-    if cached is None:
-        cached = tuple(
-            (math.cos(math.tau * index / segments), math.sin(math.tau * index / segments))
-            for index in range(segments + 1)
-        )
-        _UNIT_CIRCLES[segments] = cached
-    return cached
-
-
-def _circle(cx, cy, radius, color, segments: int = 24) -> None:
-    if radius > 0.0:
-        _fill(((cx, cy), *((cx + c * radius, cy + s * radius) for c, s in _unit_circle(segments))), color)
+def _shade(x, y, w, h, bottom, top) -> None:
+    """A rectangle that goes from one colour to another, bottom to top."""
+    shader = gpu.shader.from_builtin("SMOOTH_COLOR")
+    batch = batch_for_shader(shader, "TRI_STRIP", {
+        "pos": ((x, y), (x + w, y), (x, y + h), (x + w, y + h)),
+        "color": (_faded(bottom), _faded(bottom), _faded(top), _faded(top)),
+    })
+    shader.bind()
+    batch.draw(shader)
 
 
 def _segment(x1, y1, x2, y2, width, color) -> None:
@@ -561,38 +539,42 @@ def _segment(x1, y1, x2, y2, width, color) -> None:
     _fill(((x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny)), color)
 
 
-def _font(size: int) -> None:
-    blf.size(0, max(6, int(size)))
+_FONTS: dict[str, int] = {}
 
 
-def _text_width(text: str, size: int) -> float:
-    _font(size)
-    return blf.dimensions(0, str(text or ""))[0]
+def _font(size: int, font: str) -> int:
+    font_id = _FONTS.get(font, 0)
+    blf.size(font_id, max(6, int(size)))
+    return font_id
 
 
-def _text(text, x, y, size, color, *, align: str = "LEFT") -> float:
+def _text_width(text: str, size: int, font: str = "regular") -> float:
+    return blf.dimensions(_font(size, font), str(text or ""))[0]
+
+
+def _text(text, x, y, size, color, *, align: str = "LEFT", font: str = "regular") -> float:
     value = str(text or "")
-    _font(size)
-    width = blf.dimensions(0, value)[0]
+    font_id = _font(size, font)
+    width = blf.dimensions(font_id, value)[0]
     if align == "CENTER":
         x -= width * 0.5
     elif align == "RIGHT":
         x -= width
-    blf.color(0, *_faded(color))
-    blf.position(0, x, y, 0)
-    blf.draw(0, value)
+    blf.color(font_id, *_faded(color))
+    blf.position(font_id, x, y, 0)
+    blf.draw(font_id, value)
     gpu.state.blend_set("ALPHA")  # drawing text turns blending off
     return width
 
 
-def _ellipsize(text: str, max_width: float, size: int) -> str:
+def _ellipsize(text: str, max_width: float, size: int, font: str = "regular") -> str:
     value = " ".join(str(text or "").split())
-    if not value or _text_width(value, size) <= max_width:
+    if not value or _text_width(value, size, font) <= max_width:
         return value
     lo, hi = 0, len(value)
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if _text_width(value[:mid].rstrip() + "…", size) <= max_width:
+        if _text_width(value[:mid].rstrip() + "…", size, font) <= max_width:
             lo = mid
         else:
             hi = mid - 1
@@ -618,7 +600,19 @@ def _wrap(text: str, max_width: float, size: int, max_lines: int) -> list[str]:
 
 
 # -----------------------------------------------------------------------------
-# Palette, built on Blender's menu colour
+# Colours of the release splashes (7.1 to 9.0). The accent of each card comes
+# from its illustration.
+
+_WHITE = (1.0, 1.0, 1.0, 1.0)
+_BASE = (0.051, 0.051, 0.051, 1.0)  # 0D0D0D
+_DARK = (0.106, 0.106, 0.106, 1.0)
+_LINE = (0.165, 0.165, 0.165, 1.0)
+_EDGE = (0.45, 0.45, 0.45, 1.0)
+_STRONG = (0.80, 0.80, 0.80, 1.0)
+_BODY = (0.60, 0.60, 0.60, 1.0)
+_MUTED = (0.46, 0.46, 0.46, 1.0)
+_LINK = (0.54, 0.54, 0.54, 1.0)
+_ACCENT = (0.25, 0.50, 0.72, 1.0)  # 407FB7, without an illustration
 
 
 def _mix(a, b, factor: float, *, alpha: float | None = None):
@@ -636,114 +630,59 @@ def _luminance(color) -> float:
     return red * 0.2126 + green * 0.7152 + blue * 0.0722
 
 
-def _contrast(foreground, background, minimum: float):
-    def ratio(a, b):
-        lighter, darker = max(_luminance(a), _luminance(b)), min(_luminance(a), _luminance(b))
-        return (lighter + 0.05) / (darker + 0.05)
-
-    if ratio(foreground, background) >= minimum:
-        return tuple(foreground)
-    light = (0.96, 0.96, 0.96, foreground[3])
-    dark = (0.035, 0.035, 0.035, foreground[3])
-    return light if ratio(light, background) >= ratio(dark, background) else dark
-
-
-def _palette(context) -> dict:
-    surface = (0.11, 0.11, 0.11, 1.0)
-    try:
-        inner = tuple(context.preferences.themes[0].user_interface.wcol_menu.inner)
-        surface = (float(inner[0]), float(inner[1]), float(inner[2]), 1.0)
-    except _ERRORS + (IndexError,):
-        pass
-    if _luminance(surface) > 0.18:
-        surface = (0.15, 0.15, 0.16, 1.0)
-    white, black = (1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.0, 1.0)
-    base = _mix(surface, black, 0.40, alpha=1.0)
-    palette = {
-        "base": base,
-        "tab": _mix(surface, black, 0.12, alpha=1.0),
-        "button": _mix(surface, white, 0.05, alpha=1.0),
-        "button_hover": _mix(surface, white, 0.16, alpha=1.0),
-        "accent": (0.28, 0.45, 0.70, 1.0),
-        "accent_hover": (0.34, 0.53, 0.80, 1.0),
-        "gold": _GOLD,
-    }
-    palette["text"] = _contrast((0.92, 0.92, 0.92, 1.0), base, 7.0)
-    palette["secondary"] = _contrast(_mix(palette["text"], base, 0.35, alpha=1.0), base, 4.5)
-    palette["tertiary"] = _contrast(_mix(palette["text"], base, 0.45, alpha=1.0), base, 3.0)
-    return palette
-
-
 # -----------------------------------------------------------------------------
-# Icons: white glyphs on tinted rounded tiles, like the tutorial's app icons.
+# Illustrations and fonts, in ``welcome`` next to this file. Pictures are read
+# when the splash opens, uploaded at the first draw and dropped with it. No
+# Image datablock is made, so the user's file stays clean.
+
+_FOLDER = Path(__file__).resolve().parent / "welcome"
 
 
-def _glyph(kind: str, x: float, y: float, s: float, color, background=None) -> None:
-    if kind == "PLANES":
-        # Three planes stacked in depth: the multiplane idea. Each one is cut
-        # out of the tile colour so the edges between them stay readable.
-        gap = max(1.0, s * 0.035)
-        for index, alpha in enumerate((0.55, 0.78, 1.0)):
-            off = index * s * 0.14
-            px, py, pw, ph = x + s * 0.14 + off, y + s * 0.42 - off, s * 0.46, s * 0.34
-            if background is not None and index:
-                _rect(px - gap, py - gap, pw + gap * 2.0, ph + gap * 2.0, s * 0.08, background)
-            _rect(px, py, pw, ph, s * 0.06, _mix(background or color, color, alpha, alpha=color[3]))
-    elif kind == "STROKE":
-        # A brush stroke that swells with pressure, ending in a dot.
-        steps = 18
-        for index in range(steps + 1):
-            t = index / steps
-            px = x + s * (0.16 + 0.62 * t)
-            py = y + s * (0.38 + 0.2 * math.sin(t * math.tau * 0.85))
-            _circle(px, py, s * (0.035 + 0.05 * math.sin(math.pi * t)), color, 12)
-        _circle(x + s * 0.8, y + s * 0.7, s * 0.07, color, 16)
-    elif kind == "IMAGE":
-        # A framed picture: border, mountains and a sun.
-        b = s * 0.06
-        fx, fy, fw, fh = x + s * 0.16, y + s * 0.22, s * 0.68, s * 0.56
-        for rx, ry, rw, rh in ((fx, fy, fw, b), (fx, fy + fh - b, fw, b), (fx, fy, b, fh), (fx + fw - b, fy, b, fh)):
-            _rect(rx, ry, rw, rh, 0.0, color)
-        _fill(((fx + b, fy + b), (fx + fw * 0.48, fy + fh * 0.62), (fx + fw * 0.74, fy + b)), color, "TRIS")
-        _fill(((fx + fw * 0.45, fy + b), (fx + fw * 0.7, fy + fh * 0.42), (fx + fw - b, fy + b)), color, "TRIS")
-        _circle(fx + fw * 0.72, fy + fh * 0.7, s * 0.06, color, 16)
-    elif kind == "TIMELINE":
-        # A track with keyframe diamonds and the playhead.
-        cy = y + s * 0.4
-        _rect(x + s * 0.12, cy - s * 0.025, s * 0.76, s * 0.05, s * 0.025, color)
-        for fx in (0.24, 0.5, 0.76):
-            cx, r = x + s * fx, s * 0.075
-            _fill(((cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)), color)
-        px = x + s * 0.62
-        _rect(px - s * 0.025, y + s * 0.2, s * 0.05, s * 0.5, 0.0, color)
-        _rect(px - s * 0.09, y + s * 0.66, s * 0.18, s * 0.13, s * 0.03, color)
-    elif kind == "MUSIC":
-        # Two eighth notes under one beam.
-        for cx in (0.3, 0.66):
-            hx, hy = x + s * cx, y + s * 0.3
-            _circle(hx, hy, s * 0.1, color, 20)
-            _rect(hx + s * 0.065, hy, s * 0.05, s * 0.44, 0.0, color)
-        _fill(((x + s * 0.365, y + s * 0.74), (x + s * 0.775, y + s * 0.8),
-               (x + s * 0.775, y + s * 0.68), (x + s * 0.365, y + s * 0.62)), color)
+def _load_fonts() -> None:
+    for name in ("title", "bold", "regular"):
+        if name not in _FONTS:
+            path = _FOLDER / f"{name}.woff2"
+            font = blf.load(str(path)) if path.is_file() else -1
+            _FONTS[name] = font if font >= 0 else 0  # 0: Blender's interface font
 
 
-def _icon_tile(addon_id: str, x: float, y: float, size: float, palette, tint=None) -> None:
-    data = _ADDONS[addon_id]
-    fill = tint or (*data["tint"][:3], 1.0)
-    _rect(x, y, size, size, size * 0.26, fill)
-    _glyph(data["glyph"], x, y, size, _contrast((1.0, 1.0, 1.0, 1.0), fill, 3.0), fill)
+def _accent(pixels):
+    """The colour that stands out in an illustration, for its card's details."""
+    import numpy
 
-
-# -----------------------------------------------------------------------------
-# Illustrations: read when the splash opens, uploaded at the first draw and
-# dropped with it. No Image datablock is made, so the user's file stays clean.
+    rgb = pixels.reshape(-1, 4)[::7, :3]
+    high, low = rgb.max(axis=1), rgb.min(axis=1)
+    chroma = high - low
+    vivid = (chroma > 0.12) & (high > 0.3)
+    if int(vivid.sum()) < 50:
+        return _ACCENT
+    rgb, high, chroma = rgb[vivid], high[vivid], chroma[vivid]
+    red, green, blue = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+    hue = numpy.where(
+        high == red, ((green - blue) / chroma) % 6.0,
+        numpy.where(high == green, (blue - red) / chroma + 2.0, (red - green) / chroma + 4.0))
+    # The hue with the most vivid pixels wins, counting its neighbours too.
+    slots = (hue * 4.0).astype(int) % 24
+    weight = chroma * chroma * high
+    totals = numpy.bincount(slots, weights=weight, minlength=24)
+    totals = totals + 0.5 * (numpy.roll(totals, 1) + numpy.roll(totals, -1))
+    chosen = slots == int(totals.argmax())
+    color = numpy.average(rgb[chosen], axis=0, weights=weight[chosen])
+    # Same hue, bright enough to read on the card and never neon.
+    color = color / max(1e-4, float(color.max())) * 0.90
+    color = color + (float(color.max()) - color) * 0.18
+    accent = (float(color[0]), float(color[1]), float(color[2]), 1.0)
+    for _step in range(12):
+        if (_luminance(accent) + 0.05) / (_luminance(_BASE) + 0.05) >= 5.0:
+            break
+        accent = _mix(accent, _WHITE, 0.08)
+    return accent
 
 
 def _load_art() -> dict:
     art = {}
-    folder = Path(__file__).resolve().parent / "welcome_art"
     for addon_id in TABS:
-        path = folder / f"{addon_id}.webp"
+        path = _FOLDER / f"{addon_id}.webp"
         if not path.is_file():
             continue
         try:
@@ -756,7 +695,7 @@ def _load_art() -> dict:
                 pixels = numpy.array(buffer, dtype=numpy.float32).ravel() / 255.0
             picture.free()
             if len(pixels) == width * height * 4:
-                art[addon_id] = (width, height, pixels)
+                art[addon_id] = (width, height, pixels, _accent(pixels))
         except (ImportError, *_ERRORS) as exc:
             print(f"[{OWNER}] splash: could not read {path.name}: {exc}")
     return art
@@ -765,19 +704,23 @@ def _load_art() -> dict:
 def _art_texture(state, addon_id: str):
     texture = state.textures.get(addon_id)
     if texture is None and addon_id in state.art:
-        width, height, pixels = state.art.pop(addon_id)
+        width, height, pixels, _color = state.art.pop(addon_id)
         texture = gpu.types.GPUTexture(
             (width, height), format="RGBA16F", data=gpu.types.Buffer("FLOAT", len(pixels), pixels))
         state.textures[addon_id] = texture
     return texture
 
 
-def _picture(texture, x, y, w, h) -> None:
+def _picture(texture, x, y, w, h, radius) -> None:
+    """Fill the rectangle with the picture, cropped to fit, top corners rounded."""
+    points = [(x, y), (x + w, y)]
+    points += [point for point in _round_rect_points(x, y, w, h, radius) if point[1] > y + h * 0.5]
+    scale = max(w / texture.width, h / texture.height)
+    span_u, span_v = w / (texture.width * scale), h / (texture.height * scale)
+    # Too tall a picture loses its bottom, where it fades into the card.
+    coords = [((px - x) / w * span_u + (1.0 - span_u) * 0.5, 1.0 - (y + h - py) / h * span_v) for px, py in points]
     shader = gpu.shader.from_builtin("IMAGE_COLOR")
-    batch = batch_for_shader(shader, "TRI_FAN", {
-        "pos": ((x, y), (x + w, y), (x + w, y + h), (x, y + h)),
-        "texCoord": ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)),
-    })
+    batch = batch_for_shader(shader, "TRI_FAN", {"pos": points, "texCoord": coords})
     shader.bind()
     shader.uniform_sampler("image", texture)
     shader.uniform_float("color", (1.0, 1.0, 1.0, _OPACITY))
@@ -788,10 +731,9 @@ def _picture(texture, x, y, w, h) -> None:
 # The deck: one card per add-on. The cards behind peek out above the front one
 # with their name. Flipping slides the front card away and to the back.
 
-_CARD_W, _CARD_H = 800.0, 478.0
-_TAB_H, _ART_H = 32.0, 270.0
+_CARD_W, _CARD_H = 800.0, 520.0
+_TAB_H, _ART_H = 34.0, 330.0
 _DEPTH_SCALE = 0.045
-_GOLD = (0.96, 0.71, 0.24, 1.0)
 
 
 def _peek(depth: float) -> float:
@@ -811,6 +753,7 @@ class _State:
         self.motion = _Motion()
         self.closing = False
         self.art = dict(art or {})
+        self.accents = {addon_id: item[3] for addon_id, item in self.art.items()}
         self.textures: dict = {}
         self.flip_seconds = _FLIP_SECONDS
         self.motion.trigger("open", _OPEN_SECONDS)
@@ -870,7 +813,7 @@ def _compute_layout(context, region) -> dict:
         "scale": scale, "w": _CARD_W * scale, "h": _CARD_H * scale,
         "cx": region_w * 0.5, "top": bottom + (free_h - _DECK_H * scale) * 0.5 + _CARD_H * scale,
         "region_w": region_w, "region_h": region_h,
-        "heading": max(12, round(38 * scale)), "body": max(6, round(13 * scale)),
+        "heading": max(12, round(50 * scale)), "body": max(6, round(14 * scale)),
         "small": max(6, round(12 * scale)),
     }
 
@@ -897,115 +840,110 @@ class _placed:
         self._context.__exit__(*exc)
 
 
-def _button(state, layout, key, rect, label, *, fill=None, hover_fill, color, align="LEFT") -> None:
-    """A clickable row; ``rect`` is in card space, its hitbox in the region's."""
-    scale = layout["scale"]
-    hover = _hover(state, key)
+def _hit(state, layout, key, x, y, w, h) -> float:
+    """Make a rectangle in card space clickable; returns its hover amount."""
     if layout["live"]:
-        state.hitboxes[key] = (rect[0] + layout["cx"], rect[1] + layout["top"], rect[2], rect[3])
-    if fill is not None:
-        _rect(*rect, 5.0 * scale, _mix(fill, hover_fill, hover))
-    elif hover > 0.0:
-        _rect(*rect, 5.0 * scale, (*hover_fill[:3], hover))
-    size = layout["body"]
-    x = rect[0] + (rect[2] * 0.5 if align == "CENTER" else 10.0 * scale)
-    _text(_ellipsize(label, rect[2] - 16.0 * scale, size), x, rect[1] + rect[3] * 0.5 - size * 0.36, size, color,
-          align=align)
+        state.hitboxes[key] = (x + layout["cx"], y + layout["top"], w, h)
+    return _hover(state, key)
 
 
-def _draw_tab(layout, palette, addon_id, installed, *, front: bool) -> None:
+def _button(state, layout, key, x, y, w, h, label, fill, color, *, outline=None) -> None:
     scale = layout["scale"]
-    x, tab_h, size = -layout["w"] * 0.5, _TAB_H * scale, layout["body"]
-    tile = 18.0 * scale
-    _icon_tile(addon_id, x + 14.0 * scale, -tab_h + (tab_h - tile) * 0.5, tile, palette)
-    base = -tab_h * 0.5 - size * 0.36
-    cursor = x + 41.0 * scale
-    cursor += _text(_ADDONS[addon_id]["name"], cursor, base, size, palette["text"]) + 10.0 * scale
-    note = _installed_version(addon_id) if front and addon_id in installed else ""
-    if addon_id not in installed:
-        note = _t("not_installed")
-    _text(note, cursor, base, layout["small"], palette["tertiary"])
+    hover = _hit(state, layout, key, x, y, w, h)
+    if outline is not None:
+        _rect(x, y, w, h, 6.0 * scale, _mix(outline, _WHITE, 0.12 * hover))
+        edge = max(1.0, 1.2 * scale)
+        x, y, w, h = x + edge, y + edge, w - edge * 2.0, h - edge * 2.0
+    _rect(x, y, w, h, 6.0 * scale, _mix(fill, _WHITE, (0.12 if outline is not None else 0.25) * hover))
+    size = layout["small"]
+    if outline is not None:
+        color = _mix(color, _WHITE, 0.6 * hover)
+    _text(_ellipsize(label, w - 16.0 * scale, size, "bold"), x + w * 0.5, y + h * 0.5 - size * 0.36, size,
+          color, align="CENTER", font="bold")
 
 
-def _draw_content(state, layout, palette, addon_id, installed) -> None:
-    scale = layout["scale"]
+def _link(state, layout, key, x, y, label) -> None:
+    """Underlined text, as *Discover More...* in the release splashes."""
+    scale, size = layout["scale"], layout["body"]
+    width = _text_width(label, size)
+    hover = _hit(state, layout, key, x - 6.0 * scale, y - 8.0 * scale, width + 12.0 * scale, 27.0 * scale)
+    color = _mix(_LINK, _WHITE, 0.7 * hover)
+    _text(label, x, y, size, color)
+    _rect(x, y - 4.0 * scale, width, max(1.0, scale), 0.0, color)
+
+
+def _draw_content(state, layout, addon_id, installed) -> None:
+    scale, size, small = layout["scale"], layout["body"], layout["small"]
     data, text = _ADDONS[addon_id], _addon_text(addon_id)
     x, w = -layout["w"] * 0.5, layout["w"]
-    pad = 28.0 * scale
-    # Illustration on black, with the title over it.
-    art_h = _ART_H * scale
-    art_y = -_TAB_H * scale - art_h
-    _rect(x, art_y, w, art_h, 1.0, (0.0, 0.0, 0.0, 1.0))
-    texture = _art_texture(state, addon_id)
-    if texture is not None:
-        picture_w = art_h * texture.width / max(1, texture.height)
-        _picture(texture, x + w - picture_w, art_y, picture_w, art_h)
-    white, soft = (1.0, 1.0, 1.0, 1.0), (0.74, 0.74, 0.74, 1.0)
-    lines = _wrap(text["tagline"], 270.0 * scale, layout["body"], 3)
-    y = art_y + 28.0 * scale + (len(lines) - 1) * 19.0 * scale
-    line_y = y
-    for line in lines:
-        _text(line, x + pad, line_y, layout["body"], soft)
-        line_y -= 19.0 * scale
-    y += 28.0 * scale
-    for line in reversed(data["title"]):
-        # Blender has no bold for the interface font: two passes thicken it.
-        for shift in (0.0, 0.8 * scale):
-            _text(line, x + pad + shift, y, layout["heading"], white)
-        y += layout["heading"] * 1.04
-
-    # Two columns: what to do (or what it does) and the news.
-    row_h = 28.0 * scale
-    top = art_y - 30.0 * scale
+    pad, row_h = 44.0 * scale, 27.0 * scale
+    accent = state.accents.get(addon_id, _ACCENT)
     is_installed = addon_id in installed
-    left, middle = x + pad, x + pad + 276.0 * scale
     is_home = addon_id == "frame_by_plane" and is_installed
-    _text(_t("start" if is_home else "does"), left, top, layout["small"], palette["secondary"])
-    first = top - 11.0 * scale - row_h
+
+    # Title, with the version its news belong to in the illustration's colour.
+    y = -322.0 * scale
+    width = _text(data["title"], x + pad - 2.0 * scale, y, layout["heading"], _WHITE, font="title")
+    if data.get("news_version"):
+        _text(data["news_version"], x + pad + width + 34.0 * scale, y, layout["heading"], accent, font="title")
+
+    # Three columns: start (or what it does), news, links.
+    top = -368.0 * scale
+    first = top - 30.0 * scale
+    left, middle, right = x + pad, x + 280.0 * scale, x + 592.0 * scale
+    side_w = x + w - pad - right
+
+    _text(_t("start" if is_home else "does"), left, top, small, _MUTED, font="bold")
     if is_home:
         actions = [(key, _t(key)) for key, idname in _ACTIONS if _operator_exists(idname)]
         for index, (key, label) in enumerate(actions):
-            _button(state, layout, key, (left - 10.0 * scale, first - index * row_h, 256.0 * scale, row_h), label,
-                    fill=palette["button"] if index == 0 else None, hover_fill=palette["button_hover"],
-                    color=palette["text"])
+            _button(state, layout, key, left, first - 16.0 * scale - index * 42.0 * scale, 196.0 * scale, 34.0 * scale,
+                    label, _DARK, _STRONG, outline=_LINE)
     else:
         for index, label in enumerate(text["does"]):
-            _text(label, left, first - index * row_h + row_h * 0.5 - layout["body"] * 0.36, layout["body"],
-                  palette["text"])
-    if is_installed:
-        news = text["news"]
-        if news:
-            _text(_t("news").format(version=data["news_version"]), middle, top, layout["small"], palette["secondary"])
-        for index, label in enumerate(news):
-            _text(label, middle, first - index * row_h + row_h * 0.5 - layout["body"] * 0.36, layout["body"],
-                  palette["text"])
-        if is_home and _online():
-            _button(state, layout, "all_news", (middle - 10.0 * scale, first - len(news) * row_h, 190.0 * scale, row_h),
-                    _t("all_news"), hover_fill=palette["button_hover"], color=palette["gold"])
-        if _online():
-            label = _t("report")
-            width = _text_width(label, layout["body"]) + 20.0 * scale
-            _button(state, layout, "report", (x + w - pad + 10.0 * scale - width, top - row_h * 0.35, width, row_h), label,
-                    hover_fill=palette["button_hover"], color=palette["secondary"])
-    else:
-        _text(_t("not_installed"), middle, top, layout["small"], palette["secondary"])
-        if _online():
-            label = _t("download")
-            width = _text_width(label, layout["body"]) + 36.0 * scale
-            _button(state, layout, "download", (middle, first - 6.0 * scale, width, 32.0 * scale), label,
-                    fill=palette["accent"], hover_fill=palette["accent_hover"], color=(1.0, 1.0, 1.0, 1.0), align="CENTER")
-        else:
-            line_y = first + row_h * 0.5 - layout["body"] * 0.36
-            for line in _wrap(_t("offline"), 210.0 * scale, layout["body"], 4):
-                _text(line, middle, line_y, layout["body"], palette["text"])
-                line_y -= 19.0 * scale
+            _text(label, left, first - index * row_h, size, _BODY)
+
+    if is_installed and text["news"]:
+        _text(_t("news").format(version=data["news_version"]), middle, top, small, _MUTED, font="bold")
+        for index, (strong, rest) in enumerate(text["news"]):
+            line_y = first - index * row_h
+            offset = _text(strong, middle, line_y, size, _STRONG, font="bold") + size * 0.3
+            _text(_ellipsize(rest, right - middle - offset - 14.0 * scale, size), middle + offset, line_y, size, _BODY)
+    elif not is_installed:
+        _text(_t("not_installed"), middle, top, small, _MUTED, font="bold")
+        line_y = first
+        for line in _wrap(_t("free" if _online() else "offline"), 270.0 * scale, size, 4):
+            _text(line, middle, line_y, size, _BODY)
+            line_y -= 20.0 * scale
+
+    # Links, then one button on its own.
+    online = _online()
+    links = []
+    if online and is_home:
+        links.append(("all_news", _t("all_news")))
+    if online and is_installed:
+        links.append(("report", _t("report")))
+    if links:
+        _text(_t("links"), right, top, small, _MUTED, font="bold")
+    for index, (key, label) in enumerate(links):
+        _link(state, layout, key, right, first - index * row_h, label)
+    main = ""
+    if is_home and _operator_exists(_TUTORIAL):
+        main = "tutorial"
+    elif not is_installed and online:
+        main = "download"
+    if main:
+        button_y = first - (90.0 if links else 16.0) * scale
+        _button(state, layout, main, right, button_y, side_w, 36.0 * scale, _t(main), accent, _BASE)
 
 
-def _draw_one(state, layout, palette, addon_id, installed, *, depth=0.0, away=0.0, opacity=1.0, rise=1.0,
+def _draw_one(state, layout, addon_id, installed, *, depth=0.0, away=0.0, opacity=1.0, rise=1.0,
               content=True) -> None:
     """One card at ``depth`` in the deck, or leaving it (``away`` 0 to 1)."""
     scale = layout["scale"]
     w, h, radius = layout["w"], layout["h"], 10.0 * scale
+    tab_h, art_h = _TAB_H * scale, _ART_H * scale
+    x, edge = -w * 0.5, max(1.0, 1.2 * scale)
     lift = 5.0 * scale * _hover(state, f"tab:{addon_id}") if depth > 0.5 else 0.0
     placed = _placed(
         layout["cx"] - 430.0 * scale * away,
@@ -1013,54 +951,63 @@ def _draw_one(state, layout, palette, addon_id, installed, *, depth=0.0, away=0.
         1.0 - _DEPTH_SCALE * depth, math.radians(9.0) * away,
     )
     with _opacity(opacity), placed:
-        for spread, alpha in ((14.0, 0.05), (8.0, 0.07), (4.0, 0.10), (1.0, 0.35)):
+        for spread, alpha in ((14.0, 0.05), (8.0, 0.07), (4.0, 0.10)):
             grow = spread * scale
-            _rect(-w * 0.5 - grow, -h - grow * 1.3, w + grow * 2.0, h + grow * 2.0, radius + grow, (0.0, 0.0, 0.0, alpha))
-        _rect(-w * 0.5, -h, w, h, radius, palette["tab"])
+            _rect(x - grow, -h - grow * 1.3, w + grow * 2.0, h + grow * 2.0, radius + grow, (0.0, 0.0, 0.0, alpha))
+        # A thin edge, lighter on top, as in the release splashes.
+        _rect(x - edge, -h - edge, w + edge * 2.0, h + edge * 2.0, radius + edge, _LINE)
+        _rect(x - edge, -radius * 2.0, w + edge * 2.0, radius * 2.0 + edge, radius + edge, _EDGE)
+        _rect(x, -h, w, h, radius, _BASE)
+        texture = _art_texture(state, addon_id)
+        clear = (*_BASE[:3], 0.0)
+        if texture is not None:
+            _picture(texture, x, -art_h, w, art_h, radius)
+            # The illustration fades into the card, under the title.
+            _shade(x, -art_h - 1.0, w, 50.0 * scale, _BASE, (*_BASE[:3], 0.85))
+            _shade(x, -art_h - 1.0 + 50.0 * scale, w, 110.0 * scale, (*_BASE[:3], 0.85), clear)
+            dark = (*_BASE[:3], 0.45)
+            _shade(x, -tab_h - 24.0 * scale, w, tab_h + 24.0 * scale - radius, clear, dark)
+            corners = _round_rect_points(x, -h, w, h, radius)
+            _fill(((x, -radius), (x + w, -radius), *corners[len(corners) // 2:]), dark)
         if content:
-            foot = h - (_TAB_H + _ART_H) * scale
-            _rect(-w * 0.5, -h, w, foot, radius, palette["base"])
-            _rect(-w * 0.5, -h + foot - radius * 2.0, w, radius * 2.0, 1.0, palette["base"])
-            _draw_content(state, layout, palette, addon_id, installed)
-        _draw_tab(layout, palette, addon_id, installed, front=depth < 0.5)
-        shade = min(0.5, depth * 0.13) * (1.0 - 0.5 * _hover(state, f"tab:{addon_id}"))
-        if shade > 0.0:
-            _rect(-w * 0.5, -h, w, h, radius, (0.0, 0.0, 0.0, shade))
+            _draw_content(state, layout, addon_id, installed)
+        size = layout["small"]
+        base = -tab_h * 0.5 - size * 0.36
+        _text(_ADDONS[addon_id]["name"], x + 16.0 * scale, base, size, _WHITE, font="bold")
+        version = _installed_version(addon_id) if addon_id in installed else _t("not_installed")
+        _text(version, x + w - (44.0 if depth < 0.5 else 16.0) * scale, base, size, (1.0, 1.0, 1.0, 0.8),
+              align="RIGHT", font="bold")
+        dim = min(0.6, depth * 0.16) * (1.0 - 0.6 * _hover(state, f"tab:{addon_id}"))
+        if dim > 0.0:
+            _rect(x - edge, -h - edge, w + edge * 2.0, h + edge * 2.0, radius + edge, (0.0, 0.0, 0.0, dim))
 
 
-def _draw_controls(state, layout, palette) -> None:
+def _draw_controls(state, layout) -> None:
     """The close button and the arrows: they stay in place while cards move."""
-    scale = layout["scale"]
-    right, top = layout["cx"] + layout["w"] * 0.5, layout["top"]
+    scale, cx = layout["scale"], layout["cx"]
 
-    def control(key, cx, cy, radius, symbol, fill) -> None:
+    def control(key, x, y, radius, strokes, fill) -> None:
         hover = _hover(state, key)
-        state.hitboxes[key] = (cx - radius, cy - radius, radius * 2.0, radius * 2.0)
-        size = radius * 2.0
-        _rect(cx - radius, cy - radius, size, size, radius, _mix(fill, palette["button_hover"], hover))
-        color = _mix(palette["secondary"], palette["text"], hover) if key == "x" else palette["text"]
+        state.hitboxes[key] = (x - radius, y - radius, radius * 2.0, radius * 2.0)
+        _rect(x - radius, y - radius, radius * 2.0, radius * 2.0, radius, _mix(fill, _WHITE, 0.18 * hover))
         arm = radius * 0.34
-        if symbol == "x":
-            strokes = (((-arm, -arm), (arm, arm)), ((-arm, arm), (arm, -arm)))
-        else:
-            side = -1.0 if symbol == "<" else 1.0
-            strokes = (((-arm * 0.5 * side, arm), (arm * 0.5 * side, 0.0)), ((arm * 0.5 * side, 0.0), (-arm * 0.5 * side, -arm)))
-        for (x1, y1), (x2, y2) in strokes:
-            _segment(cx + x1, cy + y1, cx + x2, cy + y2, max(1.4, 1.7 * scale), color)
+        for x1, y1, x2, y2 in strokes:
+            _segment(x + x1 * arm, y + y1 * arm, x + x2 * arm, y + y2 * arm, max(1.4, 1.7 * scale),
+                     _mix(_STRONG, _WHITE, hover))
 
-    control("x", right - 18.0 * scale, top - _TAB_H * 0.5 * scale, 11.0 * scale, "x", palette["button"])
-    y = top - layout["h"] + 34.0 * scale
-    control("next", right - 44.0 * scale, y, 16.0 * scale, ">", palette["button"])
-    control("previous", right - 124.0 * scale, y, 16.0 * scale, "<", palette["button"])
-    _text(f"{state.position % len(TABS) + 1} / {len(TABS)}", right - 84.0 * scale, y - layout["body"] * 0.36,
-          layout["body"], palette["secondary"], align="CENTER")
+    control("x", cx + layout["w"] * 0.5 - 20.0 * scale, layout["top"] - _TAB_H * 0.5 * scale, 11.0 * scale,
+            ((-1.0, -1.0, 1.0, 1.0), (-1.0, 1.0, 1.0, -1.0)), (0.0, 0.0, 0.0, 0.55))
+    y, size = layout["top"] - layout["h"] + 24.0 * scale, layout["small"]
+    control("previous", cx - 40.0 * scale, y, 13.0 * scale, ((0.5, 1.0, -0.5, 0.0), (-0.5, 0.0, 0.5, -1.0)), _DARK)
+    control("next", cx + 40.0 * scale, y, 13.0 * scale, ((-0.5, 1.0, 0.5, 0.0), (0.5, 0.0, -0.5, -1.0)), _DARK)
+    _text(f"{state.position % len(TABS) + 1} / {len(TABS)}", cx, y - size * 0.36, size, _BODY, align="CENTER")
 
 
 def _draw_card(context, region, state: _State) -> None:
+    _load_fonts()
     layout = _compute_layout(context, region)
     state.hitboxes.clear()
     installed = installed_ids(context)
-    palette = _palette(context)
     count = len(TABS)
     opened = state.motion.elapsed("open")
     appear = _ease_out_cubic(opened / 0.3) if opened is not None else 1.0
@@ -1079,8 +1026,7 @@ def _draw_card(context, region, state: _State) -> None:
             _rect(0.0, 0.0, layout["region_w"], layout["region_h"], 0.0, (0.0, 0.0, 0.0, 0.45))
         with _opacity(appear), _translated(0.0, (appear - 1.0) * 14.0 * layout["scale"]):
             # The controls come first in the hitboxes, so they win the click.
-            _reserve = ("x", "next", "previous")
-            for key in _reserve:
+            for key in ("x", "next", "previous"):
                 state.hitboxes[key] = (0.0, 0.0, -1.0, -1.0)
 
             def rise(depth: float) -> float:
@@ -1089,14 +1035,13 @@ def _draw_card(context, region, state: _State) -> None:
 
             if away:
                 # The front card on its way to the back shows up there already.
-                _draw_one(state, layout, palette, TABS[front % count], installed, depth=count - away, opacity=away,
-                          content=False)
+                _draw_one(state, layout, TABS[front % count], installed, depth=count - away, opacity=away, content=False)
             for depth in range(count - 1, 0, -1):
-                _draw_one(state, layout, palette, TABS[(front + depth) % count], installed, depth=depth - away,
+                _draw_one(state, layout, TABS[(front + depth) % count], installed, depth=depth - away,
                           rise=rise(depth), content=bool(away) and depth == 1)
-            _draw_one(state, layout, palette, TABS[front % count], installed, away=away,
+            _draw_one(state, layout, TABS[front % count], installed, away=away,
                       opacity=1.0 - _clamp01((away - 0.35) / 0.5))
-            _draw_controls(state, layout, palette)
+            _draw_controls(state, layout)
         left, top = layout["cx"] - layout["w"] * 0.5, layout["top"]
         state.hitboxes["card"] = (left, top - layout["h"], layout["w"], layout["h"])
         if layout["live"]:
@@ -1109,12 +1054,13 @@ def _draw_card(context, region, state: _State) -> None:
         gpu.state.blend_set("NONE")
 
 
-# Actions of the Frame By Plane card, with the operator each one opens.
+# Buttons of the Frame By Plane card, with the operator each one opens.
 _ACTIONS = (
     ("import", "fbp.import_sequence"),
     ("psd", "fbp.import_psd"),
-    ("tutorial", "fbp.live_tutorial"),
 )
+_TUTORIAL = "fbp.live_tutorial"
+_OPERATORS = {**dict(_ACTIONS), "tutorial": _TUTORIAL}
 
 
 def _operator_exists(idname: str) -> bool:
@@ -1351,9 +1297,9 @@ class _SplashModal:
             _open_url(EXTENSIONS_URL)
         elif key == "report":
             _open_url(SUPPORT_URL)
-        elif key in dict(_ACTIONS):
+        elif key in _OPERATORS:
             self._start_close()
-            idname = dict(_ACTIONS)[key]
+            idname = _OPERATORS[key]
             try:
                 bpy.app.timers.register(lambda: _open_operator(idname), first_interval=_CLOSE_SECONDS + 0.05)
             except _ERRORS:

@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "shared"
 ADDONS = ("better_timeline", "better_grease_pencil", "better_image_editor")
 HEADER = "# Generated copy of shared/ (tools/sync_shared.py). Do not edit.\n"
-# Pictures of the welcome splash, copied next to each copy of splash.py.
-ART = "welcome_art"
+# Pictures and fonts of the welcome splash, copied next to each copy of splash.py.
+ART = "welcome"
 # Single self-contained files that Frame By Plane, which has no ``_shared``
 # package, carries too: shared/<name> -> frame_by_plane/<copy>.
 SINGLE_COPIES = {"splash.py": ROOT / "frame_by_plane" / "better_splash.py"}
@@ -34,8 +34,8 @@ def _expected(path: Path) -> str:
 
 
 def _art_copies():
-    """``(source, copy)`` of each welcome picture, next to every splash copy."""
-    sources = sorted((SOURCE / ART).glob("*.webp"))
+    """``(source, copy)`` of each picture and font of the splash, next to every splash copy."""
+    sources = sorted((SOURCE / ART).iterdir())
     folders = [ROOT / addon / "_shared" for addon in ADDONS if (ROOT / addon).is_dir()]
     folders.append(ROOT / "frame_by_plane")
     return [(source, folder / ART / source.name) for folder in folders for source in sources]

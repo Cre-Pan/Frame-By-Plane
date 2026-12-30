@@ -21,7 +21,7 @@ Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with
 
 ### Welcome splash
 
-- **The splash is now a deck of cards:** one card per add-on with an illustration, what it does and its news. The cards behind peek out above the front one with their name; the arrows, the mouse wheel, the arrow keys or a click on a card behind flip through them, and an X closes everything (Esc and a click outside too). The Frame By Plane card opens the media import, the PSD import and the Live Tutorial. The pictures live in `shared/welcome_art` and `tools/sync_shared.py` copies them next to each `splash.py`; the splash `API` is 3.
+- **The splash is now a deck of cards:** one card per add-on in the style of the 7.1 to 9.0 release splashes, with an illustration, the news in the middle and the links and the Tutorial button on the right. Version number and button take their colour from the illustration. The cards behind peek out above the front one with their name; the arrows, the mouse wheel, the arrow keys or a click on a card behind flip through them, and an X closes everything (Esc and a click outside too). Pictures and fonts (Nunito and Arimo, OFL) live in `shared/welcome` and `tools/sync_shared.py` copies them next to each `splash.py`; the splash `API` is 3.
 - **Doodle Music is the fifth card** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its card a download page (`url`).
 
 ### Compositor and Video Sequencer effects (Blender 5.3)
