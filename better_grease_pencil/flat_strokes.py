@@ -1308,38 +1308,27 @@ def draw_materials(layout, obj):
         layout.prop(scene.cycles, "transparent_max_bounces", text="Cycles Transparent Bounces")
 
 
-def _flat_modifier_of(context, panel):
-    """The Flat Strokes modifier a child panel of a Geometry Nodes modifier panel belongs to."""
-    mod = getattr(panel, "custom_data", None)
-    obj = _gp_object(context)
-    if obj is None or mod is None or getattr(mod, "type", "") != 'NODES':
-        return None, None
-    tree = getattr(mod, "node_group", None)
-    if mod.name != MOD_NAME and not (tree is not None and tree.get(_TREE_KEY)):
-        return None, None
-    return obj, mod
-
-
 class BGP_PT_GPFlatModifier(Panel):
-    """Influence of Flat Strokes, under the inputs of its own modifier in the Modifiers tab."""
+    """Influence of Flat Strokes, in the Modifiers tab of its Grease Pencil object.
+
+    Not a child of Blender's Geometry Nodes modifier panel: a header-less one
+    keeps the panel animation of every such modifier running for ever, and
+    Blender 5.3.1 crashes when a panel class is unregistered meanwhile.
+    """
 
     bl_label = "Flat Strokes"
     bl_idname = "BGP_PT_gp_flat_modifier"
     bl_space_type = "PROPERTIES"
     bl_region_type = "WINDOW"
     bl_context = "modifier"
-    bl_parent_id = "MOD_PT_GeometryNodes"
-    # No header: the rows read as the last ones of the modifier itself.
-    bl_options = {"HIDE_HEADER"}
 
     @classmethod
     def poll(cls, context):
-        # The modifier is only known in draw(): poll filters by object.
         obj = _gp_object(context)
         return obj is not None and modifier(obj) is not None
 
     def draw(self, context):
-        obj, mod = _flat_modifier_of(context, self)
+        obj = _gp_object(context)
         if obj is None:
             return
         layout = self.layout

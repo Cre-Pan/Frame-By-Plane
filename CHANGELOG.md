@@ -6,7 +6,7 @@ All notable public changes to Frame By Plane are documented here.
 
 ### Fixes
 
-- **Blender no longer crashes when an add-on is updated or disabled while a panel is opening:** Blender 5.3.1 rebuilds the modifier and constraint panels whenever a panel class is removed and crashes if one of them is still opening, closing or being dragged. Frame By Plane and the Better add-ons now end those animations first. The version being replaced runs its own code, so this protects the updates after this one.
+- **Blender no longer crashes when an add-on is installed, updated or disabled with the Modifiers tab open:** Frame By Plane and Better Grease Pencil each added a header-less child panel to Blender's Geometry Nodes modifier panel. Blender 5.3.1 then animated the modifier panels without end, on every object with a Geometry Nodes modifier, and crashed when any add-on removed a panel meanwhile. The controls an effect cannot show as modifier inputs (curves, colour ramps, Crop buttons, the effect's mask) are now in one panel at the top of the Modifiers tab that follows the active modifier; Flat Strokes has its own panel there. This also stops the constant redraw of the Properties editor. Before they unregister, the add-ons also end any panel animation still running.
 
 ### Performance
 
