@@ -6,7 +6,7 @@
   one, carries its own token and values, and an edited shell is never copied.
 * Mesh Wiggle gets its held step before Blender evaluates the frame: the W
   input is right on every frame, including after edits, with Animate on and
-  with keyed settings.
+  with keyed settings. Animate on other mesh effects works the same way.
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
@@ -152,7 +152,7 @@ def check_wiggle(rig):
     pre = bpy.app.handlers.frame_change_pre
     post = bpy.app.handlers.frame_change_post
     names = [getattr(item, "__name__", "") for item in pre]
-    assert names.count("fbp_effect_wiggle_frame_change_pre") == 1
+    assert names.count("fbp_effect_early_frame_change_pre") == 1
     assert geo.fbp_add_effect(rig, "MESH_WIGGLE")
     rig.fbp_mesh_wiggle_speed = 1.0
     rig.fbp_mesh_wiggle_hold = 3
@@ -210,6 +210,45 @@ def check_wiggle(rig):
     assert [getattr(item, "__name__", "") for item in post].count("fbp_effect_evolve_frame_change") == 1
 
 
+def check_animate(rig, effect_id):
+    """Animate of a mesh effect: right on every frame, before evaluation."""
+    geo = module("geometry_nodes")
+    inputs = module("effect_modifier_inputs")
+    scene = bpy.context.scene
+    definition = geo.fbp_effect_definition(effect_id)
+    prop = definition["evolve_property"]
+    assert geo.fbp_add_effect(rig, effect_id)
+    setattr(rig, dict(geo.FBP_EVOLVE_EFFECT_PROPERTIES)[effect_id], True)
+    bpy.context.view_layer.update()
+    modifier = geo.fbp_find_effect_modifier(rig, effect_id)
+
+    def current():
+        identifier = geo._fbp_interface_socket_for_name(
+            geo._fbp_interface_inputs(modifier.node_group), definition["property_map"][prop]
+        )
+        return float(inputs._fbp_modifier_input_get(modifier, identifier))
+
+    seen = []
+
+    def before_evaluation(_scene, *_args):
+        seen.append(current())
+
+    bpy.app.handlers.frame_change_pre.append(before_evaluation)
+    try:
+        values = set()
+        for frame in (1, 2, 6, 10, 9, 30, 1):
+            scene.frame_set(frame)
+            expected = float(geo._fbp_cast_effect_value(prop, geo._fbp_effect_runtime_value(
+                rig, effect_id, prop, getattr(rig, prop), scene=scene
+            )))
+            assert abs(current() - expected) < 1e-3, (effect_id, frame, current(), expected)
+            assert abs(seen[-1] - expected) < 1e-3, (effect_id, frame, seen[-1], expected)
+            values.add(round(expected, 3))
+        assert len(values) > 2, (effect_id, values)
+    finally:
+        bpy.app.handlers.frame_change_pre.remove(before_evaluation)
+
+
 def main():
     operator_class = module("operator_import").FBP_OT_ImportSequence
     if not getattr(operator_class, "is_registered", False):
@@ -222,6 +261,8 @@ def main():
         for rig in layers:
             check_blur(rig)
         check_wiggle(layers[0])
+        for effect_id in ("WIND_BENDER", "SCULPT_WAVES"):
+            check_animate(layers[1], effect_id)
     print("FBP effect speed regression: PASS")
 
 

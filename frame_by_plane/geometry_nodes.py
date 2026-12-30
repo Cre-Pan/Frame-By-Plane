@@ -2752,54 +2752,73 @@ def _fbp_effect_frame_writes_blocked():
     return bool(fbp_render_mutation_blocked(include_guard=False))
 
 
-def _fbp_wiggle_pushed_early(profile):
-    """True when Mesh Wiggle can be written before Blender evaluates a frame.
+def _fbp_early_frame_effects(rig, profile):
+    """Mesh effects whose frame values can be written before evaluation.
 
-    Its W input depends only on the frame number and on settings; keyed or
-    driven settings are not evaluated yet at that point, so those layers wait
-    for the regular handler.
+    Mesh Wiggle steps and the Animate section of mesh effects depend only on
+    the frame number and on settings. Keyed or driven settings are not
+    evaluated yet at that point and camera inputs follow the evaluated camera,
+    so those effects wait for the regular handler.
     """
-    return bool(
+    animated = profile.get("animated_effect_properties", {}) or {}
+    result = []
+    if (
         FBP_EFFECT_MESH_WIGGLE in (profile.get("procedural_frame_effects", ()) or ())
-        and FBP_EFFECT_MESH_WIGGLE not in (profile.get("animated_effect_properties", {}) or {})
-    )
+        and FBP_EFFECT_MESH_WIGGLE not in animated
+    ):
+        result.append(FBP_EFFECT_MESH_WIGGLE)
+    for effect_id, property_key in profile.get("evolve_pairs", ()) or ():
+        if effect_id in animated or effect_id in result:
+            continue
+        definition = fbp_effect_definition(effect_id)
+        if (
+            definition.get("kind") == "GEOMETRY"
+            and not definition.get("camera_aware")
+            and not definition.get("procedural_frame_sync")
+            and bool(getattr(rig, property_key, False))
+            and _fbp_effect_evolution_is_visible(rig, effect_id)
+        ):
+            result.append(effect_id)
+    return tuple(result)
 
 
-def _fbp_push_wiggle_frame(push):
-    """Write one layer's Mesh Wiggle input unless this held step already has it."""
+def _fbp_push_early_frame_effect(push, effect_id):
+    """Write one effect's frame value unless this held step already has it."""
     rig = push.rig
-    signature = _fbp_effect_procedural_frame_signature(
-        rig, (FBP_EFFECT_MESH_WIGGLE,), push.scene
+    signature = (
+        _fbp_effect_procedural_frame_signature(rig, (effect_id,), push.scene)
+        if effect_id == FBP_EFFECT_MESH_WIGGLE
+        else (getattr(rig, str(fbp_effect_definition(effect_id).get("evolve_property", "")), None),)
     )
     # Animate adds its own steps to the same input.
     evolve_pairs = tuple(
-        (effect_id, property_key)
-        for effect_id, property_key in push.profile.get("evolve_pairs", ()) or ()
-        if effect_id == FBP_EFFECT_MESH_WIGGLE and bool(getattr(rig, property_key, False))
+        pair for pair in push.profile.get("evolve_pairs", ()) or ()
+        if pair[0] == effect_id and bool(getattr(rig, pair[1], False))
     )
     evolve = _fbp_effect_evolve_step_signature(rig, evolve_pairs, push.scene) if evolve_pairs else ()
     stamp = _fbp_private_source_scene_stamp()
     state = (signature, evolve, stamp)
+    pushed = push.profile.setdefault("early_pushed", {})
     if (
         signature is not None and evolve is not None and stamp is not None
-        and push.profile.get("wiggle_pushed") == state
+        and pushed.get(effect_id) == state
     ):
         return True
     if not push.effect(
-        FBP_EFFECT_MESH_WIGGLE,
-        _fbp_evolve_property_names(FBP_EFFECT_MESH_WIGGLE, with_speed=False) or None,
+        effect_id,
+        _fbp_evolve_property_names(effect_id, with_speed=False) or None,
         geometry_only=True,
     ):
         return False
-    push.profile["wiggle_pushed"] = state
+    pushed[effect_id] = state
     return True
 
 
 @persistent
-def fbp_effect_wiggle_frame_change_pre(scene, depsgraph=None):
-    """Move Mesh Wiggle to its next held step before Blender evaluates the frame.
+def fbp_effect_early_frame_change_pre(scene, depsgraph=None):
+    """Move mesh effects to their next held step before Blender evaluates the frame.
 
-    Writing it afterwards made Blender evaluate every wiggling layer, and all
+    Writing them afterwards made Blender evaluate every such layer, and all
     the modifiers above it, a second time on each step.
     """
     del depsgraph
@@ -2810,13 +2829,12 @@ def fbp_effect_wiggle_frame_change_pre(scene, depsgraph=None):
     try:
         for rig in _fbp_scene_effect_runtime_rigs(scene):
             try:
-                if FBP_EFFECT_MESH_WIGGLE not in _fbp_runtime_effect_ids(rig):
+                if FBP_GEOMETRY_EFFECT_ID_SET.isdisjoint(_fbp_runtime_effect_ids(rig)):
                     continue
                 profile = _fbp_effect_runtime_profile(rig)
-                if _fbp_wiggle_pushed_early(profile):
-                    _fbp_push_wiggle_frame(_FrameEffectPush(
-                        rig, scene, profile, _fbp_effect_profile_enabled()
-                    ))
+                push = _FrameEffectPush(rig, scene, profile, _fbp_effect_profile_enabled())
+                for effect_id in _fbp_early_frame_effects(rig, profile):
+                    _fbp_push_early_frame_effect(push, effect_id)
             except FBP_DATA_ERRORS:
                 _fbp_invalidate_effect_runtime_profile(rig)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
@@ -3086,6 +3104,12 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
                 push.instance(effect_id, instance_id)
 
             updated_effect_ids = set()
+            # Normally written before the frame was evaluated: this only
+            # catches steps the early handler could not see.
+            for effect_id in _fbp_early_frame_effects(rig, runtime_profile):
+                if effect_id in active_effect_ids:
+                    _fbp_push_early_frame_effect(push, effect_id)
+                    updated_effect_ids.add(effect_id)
             for animated_effect_id, animated_properties in animated_effect_properties.items():
                 if animated_effect_id not in active_effect_ids:
                     continue
@@ -3106,11 +3130,6 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
 
             for effect_id in (procedural_frame_effects or ()):
                 if effect_id in active_effect_ids and effect_id not in updated_effect_ids:
-                    if effect_id == FBP_EFFECT_MESH_WIGGLE and _fbp_wiggle_pushed_early(runtime_profile):
-                        # Normally written before the frame was evaluated.
-                        if _fbp_push_wiggle_frame(push):
-                            updated_effect_ids.add(effect_id)
-                        continue
                     if push.effect(
                         effect_id,
                         _fbp_evolve_property_names(effect_id, with_speed=False) or None,
@@ -13226,7 +13245,7 @@ def _fbp_remove_named_handler(collection, function):
 
 
 def _fbp_remove_evolve_handlers():
-    _fbp_remove_named_handler(bpy.app.handlers.frame_change_pre, fbp_effect_wiggle_frame_change_pre)
+    _fbp_remove_named_handler(bpy.app.handlers.frame_change_pre, fbp_effect_early_frame_change_pre)
     _fbp_remove_named_handler(bpy.app.handlers.frame_change_pre, fbp_effect_evolve_frame_change)
     _fbp_remove_named_handler(bpy.app.handlers.frame_change_post, fbp_effect_evolve_frame_change)
     _fbp_remove_named_handler(bpy.app.handlers.animation_playback_pre, fbp_effect_playback_pre)
@@ -13378,10 +13397,10 @@ def register():
             raise RuntimeError("Could not register the effect evolution handler")
         if not append_handler_once(
             bpy.app.handlers.frame_change_pre,
-            fbp_effect_wiggle_frame_change_pre,
+            fbp_effect_early_frame_change_pre,
             module_suffix="geometry_nodes",
         ):
-            raise RuntimeError("Could not register the Mesh Wiggle frame handler")
+            raise RuntimeError("Could not register the early effect frame handler")
         if not append_handler_once(
             bpy.app.handlers.depsgraph_update_post,
             fbp_frame_stack_depsgraph_update,
