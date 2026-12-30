@@ -4,6 +4,10 @@ All notable public changes to Frame By Plane are documented here.
 
 ## [Unreleased]
 
+### Fixes
+
+- **Blender no longer crashes when an add-on is updated or disabled while a panel is opening:** Blender 5.3.1 rebuilds the modifier and constraint panels whenever a panel class is removed and crashes if one of them is still opening, closing or being dragged. Frame By Plane and the Better add-ons now end those animations first. The version being replaced runs its own code, so this protects the updates after this one.
+
 ### Performance
 
 - **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.

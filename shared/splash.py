@@ -2020,10 +2020,37 @@ def register(*, version: str | None = None, pending=None, mark_seen=None, auto: 
         schedule_auto(1.0)
 
 
+def settle_panels() -> None:
+    """Finish the panel animations of every open Properties editor.
+
+    Blender rebuilds the modifier and constraint panels whenever any panel
+    class goes away, and crashes if one of them is still opening, closing or
+    being dragged (its handler reads the freed panel on the next timer tick,
+    seen on 5.3.1). Leaving the editor for another one and back ends those
+    animations the regular way, so call this before unregistering panels.
+    """
+    if bool(getattr(bpy.app, "background", False)):
+        return
+    manager = getattr(bpy.context, "window_manager", None)
+    for window in getattr(manager, "windows", ()):
+        for area in window.screen.areas:
+            if area.type != 'PROPERTIES':
+                continue
+            try:
+                with bpy.context.temp_override(window=window, area=area):
+                    try:
+                        area.type = 'INFO'
+                    finally:
+                        area.type = 'PROPERTIES'
+            except _ERRORS:
+                continue
+
+
 def unregister() -> None:
     global _OPERATOR
     if bool(getattr(bpy.app, "background", False)):
         return
+    settle_panels()
     active = _active()
     if active is not None and active.get("owner") == OWNER:
         operator = _OPERATOR
