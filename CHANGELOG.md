@@ -2,6 +2,13 @@
 
 All notable public changes to Frame By Plane are documented here.
 
+## [Unreleased]
+
+### Performance
+
+- **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.
+- **Smoother timeline with Mesh Wiggle:** Wiggle moves to its next step before Blender evaluates the frame, so stepped frames are no longer evaluated twice. Image sources and material animation are re-checked per layer only after an edit (and every 2-3 seconds). In the same scene a frame takes about 16 ms instead of 21 and the slow ones about 20 ms instead of 36.
+
 ## [10.1.0] - Unreleased
 
 Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a tab for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
