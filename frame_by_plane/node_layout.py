@@ -8,6 +8,7 @@ tree gets the same readable left-to-right structure.
 from __future__ import annotations
 
 from collections import defaultdict, deque
+import hashlib
 import time
 
 
@@ -765,7 +766,10 @@ def _tree_signature(tree):
         )
     except _DATA_ERRORS:
         return ""
-    return str(hash((NODE_VIEW_VERSION, tuple(names), tuple(links))))
+    # Not hash(): Python salts it per process, so a saved stamp never matched
+    # after a restart and every group was laid out again.
+    text = "\x1d".join((str(NODE_VIEW_VERSION), *names, "\x1c", *links))
+    return hashlib.sha1(text.encode("utf-8", errors="replace")).hexdigest()[:20]
 
 
 def node_view_is_current(tree, *, annotate=None):

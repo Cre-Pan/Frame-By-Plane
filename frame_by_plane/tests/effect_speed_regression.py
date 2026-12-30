@@ -7,6 +7,9 @@
 * Mesh Wiggle gets its held step before Blender evaluates the frame: the W
   input is right on every frame, including after edits, with Animate on and
   with keyed settings. Animate on other mesh effects works the same way.
+* The bundled effects library holds groups ready for their first use, equal to
+  what the add-on makes from the original sources. A failure here means the
+  library must be rebuilt with tools/build_effects_library.py.
 
 Run with Blender 5.2 or 5.3:
     blender -b --factory-startup --python-exit-code 1 \
@@ -249,10 +252,94 @@ def check_animate(rig, effect_id):
         bpy.app.handlers.frame_change_pre.remove(before_evaluation)
 
 
+def group_contents(group):
+    """Return what a group computes: panel inputs, nodes and links."""
+    inputs = []
+    for item in group.interface.items_tree:
+        inputs.append((
+            item.item_type, item.name, str(getattr(item, "identifier", "")),
+            str(getattr(item, "socket_type", "")), str(getattr(item, "in_out", "")),
+            tuple(
+                repr(tuple(value)) if hasattr(value, "__len__") and not isinstance(value, str) else repr(value)
+                for value in (
+                    getattr(item, key, None)
+                    for key in ("default_value", "min_value", "max_value", "hide_in_modifier")
+                )
+            ),
+        ))
+    nodes = sorted(
+        (node.bl_idname, node.name, bool(node.mute))
+        for node in group.nodes if node.bl_idname not in {"NodeFrame", "NodeReroute", "NodeComment"}
+    )
+    links = sorted(
+        (link.from_node.name, link.from_socket.identifier, link.to_node.name, link.to_socket.identifier)
+        for link in group.links
+    )
+    return {"inputs": inputs, "nodes": nodes, "links": links}
+
+
+def check_prepared_library():
+    """The library holds what the first use of each effect would write."""
+    geo = module("geometry_nodes")
+    assets = module("effect_assets")
+    shells = module("effect_shells")
+    subdivision = module("adaptive_subdivision")
+    registry = module("effects_registry").FBP_EFFECT_REGISTRY
+    asset_ids = [str(item.get("asset_id", "") or "") for item in registry.values()]
+    append = assets._fbp_append_builtin_from_effects_library
+    geometry_count = shader_count = 0
+    for effect_id, definition in registry.items():
+        asset_id = str(definition.get("asset_id", "") or "")
+        if definition.get("custom") or assets._fbp_effects_library_file(
+                str(definition.get("canonical_name", "") or "") or "-") is None:
+            continue
+        shared = asset_ids.count(asset_id) > 1
+        if definition.get("kind") == "GEOMETRY":
+            if shared:
+                continue
+            baked = append(effect_id, definition, definition["canonical_name"], asset_id)
+            assert baked is not None, effect_id
+            assert not shells.fbp_extend_geometry_group(baked, effect_id), (effect_id, "panel inputs")
+            contents = group_contents(baked)
+            geo._fbp_remove_node_group(baked)
+            geo._FBP_EFFECT_GROUP_CACHE.clear()
+            assets._fbp_append_builtin_from_effects_library = lambda *_args: None
+            try:
+                source = assets._fbp_load_effect_group(effect_id)
+            finally:
+                assets._fbp_append_builtin_from_effects_library = append
+            assert source is not None, effect_id
+            if effect_id in subdivision.ADAPTIVE_SUBDIVISION_EFFECTS:
+                subdivision.patch_adaptive_subdivision(source)
+            shells.fbp_extend_geometry_group(source, effect_id)
+            expected = group_contents(source)
+            for key, value in expected.items():
+                assert contents[key] == value, (
+                    effect_id, key, [item for item in value if item not in contents[key]][:3],
+                    [item for item in contents[key] if item not in value][:3],
+                )
+            geo._fbp_remove_node_group(source)
+            geo._FBP_EFFECT_GROUP_CACHE.clear()
+            geometry_count += 1
+        elif definition.get("image_aware"):
+            baked = append(effect_id, definition, definition["canonical_name"], asset_id)
+            assert baked is not None, effect_id
+            for node in geo._fbp_matrix_source_image_nodes(baked):
+                user = node.image_user
+                timing = (user.frame_start, user.frame_duration, user.frame_offset)
+                # A sequence in a new file: frames 1-250 and the hold margin.
+                assert timing == (-499, 1250, -500), (effect_id, timing)
+                assert user.use_auto_refresh and not user.use_cyclic, effect_id
+            geo._fbp_remove_node_group(baked)
+            shader_count += 1
+    assert geometry_count > 15 and shader_count > 10, (geometry_count, shader_count)
+
+
 def main():
     operator_class = module("operator_import").FBP_OT_ImportSequence
     if not getattr(operator_class, "is_registered", False):
         bpy.utils.register_class(operator_class)
+    check_prepared_library()
     with tempfile.TemporaryDirectory(prefix="fbp_effect_speed_") as directory:
         work = Path(directory)
         # Different lengths, so the template timing has to change between layers.

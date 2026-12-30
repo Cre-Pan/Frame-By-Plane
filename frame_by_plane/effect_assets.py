@@ -590,7 +590,7 @@ def _fbp_prepare_canonical_effect_group(effect_id, node_group):
 
 
 def _fbp_append_builtin_from_effects_library(effect_id, definition, canonical_name, asset_id):
-    """Append a built-in group from the generated library, or None to build it.
+    """Append a group from the generated library, or None to use its source.
 
     The library is optional. A group is accepted only when its tagged asset
     revision is the one the registry expects and it passes the same complete
@@ -735,6 +735,15 @@ def _fbp_load_effect_group(effect_id):
                 pass
             return _fbp_store_effect_group_cache(effect_id, node_group)
 
+    # The generated library reads faster than the hand-made one (small files)
+    # and its groups are already prepared. Anything unexpected in it falls
+    # through to the original source below.
+    node_group = _fbp_append_builtin_from_effects_library(
+        effect_id, definition, canonical_name, asset_id
+    )
+    if node_group is not None:
+        return _fbp_store_effect_group_cache(effect_id, node_group)
+
     if bool(definition.get("prebundled", False)):
         node_group = _fbp_append_effect_group_from_library(
             effect_id, definition, canonical_name, source_names, asset_id, warn=False
@@ -751,11 +760,6 @@ def _fbp_load_effect_group(effect_id):
                 pass
 
     if bool(definition.get("builtin", False)):
-        node_group = _fbp_append_builtin_from_effects_library(
-            effect_id, definition, canonical_name, asset_id
-        )
-        if node_group is not None:
-            return _fbp_store_effect_group_cache(effect_id, node_group)
         try:
             node_group = create_builtin_effect_group(
                 effect_id,

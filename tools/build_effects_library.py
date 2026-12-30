@@ -40,6 +40,8 @@ CHUNK_NODE_BUDGET = 700
 CATALOG_FILENAME = "blender_assets.cats.txt"
 CATALOG_NAMESPACE = uuid.UUID("5f0b2a8e-7c1d-4e6a-9b3f-0fb9a11e0001")
 
+SHARED_GROUP_EFFECTS = set()
+
 CATALOGS = {
     "EFFECTS": "Frame by Plane/Plane/Effects",
     "MASKS": "Frame by Plane/Plane/Masks",
@@ -118,6 +120,42 @@ def mark_asset(group, effect_id, definition, registry, key):
         group.is_modifier = True
 
 
+def prepare_for_first_use(group, effect_id, definition):
+    """Store what the add-on would otherwise write on a group's first use.
+
+    Each write re-evaluates the whole group in the user's session, so it is
+    done here once. The add-on's own functions do the work and leave their
+    version marks: if the add-on expects something newer, it updates the group
+    as before.
+    """
+    geometry = sys.modules[f"{PACKAGE}.geometry_nodes"]
+    shells = sys.modules[f"{PACKAGE}.effect_shells"]
+    subdivision = sys.modules[f"{PACKAGE}.adaptive_subdivision"]
+    if definition.get("kind") == "GEOMETRY":
+        if effect_id in subdivision.ADAPTIVE_SUBDIVISION_EFFECTS:
+            subdivision.patch_adaptive_subdivision(group)
+        if effect_id not in SHARED_GROUP_EFFECTS:
+            shells.fbp_extend_geometry_group(group, effect_id)
+    elif definition.get("image_aware"):
+        native = sys.modules[f"{PACKAGE}.native_backend"]
+        # Timing of an image sequence in a scene with Blender's default range.
+        start, end, _animation_out = native._native_hold_bounds(1, scene=bpy.context.scene)
+        for node in geometry._fbp_matrix_source_image_nodes(group):
+            user = node.image_user
+            user.frame_start = start
+            user.frame_duration = max(1, end - start + 1)
+            user.frame_offset = start - 1
+            user.use_auto_refresh = True
+            user.use_cyclic = False
+        prop = geometry._fbp_definition_samples_property(definition)
+        rna = bpy.types.Object.bl_rna.properties.get(prop) if prop else None
+        if rna is not None:
+            geometry._fbp_index_sample_taps(group)
+            geometry._fbp_set_sample_tap_mutes(group, float(rna.default))
+    # Lay out the final nodes, so the saved view stamp matches them.
+    geometry.fbp_tidy_effect_group(group, effect_id)
+
+
 def main() -> int:
     args = parse_args()
     source = args.source.resolve()
@@ -130,6 +168,13 @@ def main() -> int:
     load_addon(source)
     registry = sys.modules[f"{PACKAGE}.effects_registry"]
     geometry = sys.modules[f"{PACKAGE}.geometry_nodes"]
+    # Effects that share one node group need different panel inputs on it.
+    owners = {}
+    for effect_id, definition in registry.FBP_EFFECT_REGISTRY.items():
+        owners.setdefault(str(definition.get("asset_id", "") or effect_id), []).append(effect_id)
+    SHARED_GROUP_EFFECTS.update(
+        effect_id for sharing in owners.values() if len(sharing) > 1 for effect_id in sharing
+    )
     # Always build from the Python builders, never from a previous library.
     assets = sys.modules[f"{PACKAGE}.effect_assets"]
     assets.fbp_effects_library_folder = lambda: output / "__no_library__"
@@ -157,6 +202,7 @@ def main() -> int:
         if group is None:
             report["failed"].append({"effect_id": effect_id, "error": "no group"})
             continue
+        prepare_for_first_use(group, effect_id, definition)
         mark_asset(group, effect_id, definition, registry, key)
         groups.append(group)
         report["effects"].append({
