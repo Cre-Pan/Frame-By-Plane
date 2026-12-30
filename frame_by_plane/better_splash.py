@@ -1068,8 +1068,19 @@ def _text(text, x, y, size, color, *, align: str = "LEFT", font: str = "regular"
     elif align == "RIGHT":
         x -= width
     blf.color(font_id, *_faded(color))
-    blf.position(font_id, x, y, 0)
-    blf.draw(font_id, value)
+    # Between two pixels, Blender cuts the top row of every letter: a card at rest
+    # gets its text on whole pixels, at its real size. Moving cards stay smooth.
+    matrix = gpu.matrix.get_model_view_matrix()
+    scale, steps = matrix[0][0], (1.0 - matrix[0][0]) / _DEPTH_SCALE
+    if abs(matrix[0][1]) < 1e-6 and abs(steps - round(steps)) < 1e-3:
+        with gpu.matrix.push_pop():
+            gpu.matrix.load_matrix(Matrix.Translation((0.0, 0.0, matrix[2][3])))
+            blf.size(font_id, max(6, int(size)) * scale)
+            blf.position(font_id, round(matrix[0][3] + x * scale), round(matrix[1][3] + y * scale), 0)
+            blf.draw(font_id, value)
+    else:
+        blf.position(font_id, x, y, 0)
+        blf.draw(font_id, value)
     gpu.state.blend_set("ALPHA")  # drawing text turns blending off
     return width
 

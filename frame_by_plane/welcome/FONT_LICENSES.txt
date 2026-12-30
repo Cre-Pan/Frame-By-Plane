@@ -1,4 +1,5 @@
 title.woff2 is Nunito ExtraBold; regular.woff2 and bold.woff2 are Arimo (Latin subsets from Fontsource).
+bold.woff2 is modified: the dots of i and j are 100 units higher, so they stay apart at small sizes.
 
 == Nunito ==
 Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
