@@ -48,6 +48,7 @@ TESTS = (
     "edge_pixel_crop_regression.py",
     "append_reconcile_regression.py",
     "wind_adaptive_subdivision_regression.py",
+    "effect_speed_regression.py",
 )
 
 

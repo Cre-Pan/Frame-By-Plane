@@ -279,13 +279,14 @@ def _fbp_shader_effect_id(node):
         return ""
 
 
-def _fbp_shader_effect_nodes(material, effect_id=None, stage=None, instance_id=""):
+def _fbp_shader_effect_nodes(material, effect_id=None, stage=None, instance_id="", nodes=None):
+    """Tagged effect nodes of a material; ``nodes`` narrows an earlier scan."""
     if not material or not material.node_tree:
         return []
     effect_id = fbp_normalize_effect_id(effect_id) if effect_id else ""
     instance_id = str(instance_id or "")
     result = []
-    for node in material.node_tree.nodes:
+    for node in material.node_tree.nodes if nodes is None else nodes:
         node_effect_id = _fbp_shader_effect_id(node)
         if not node_effect_id:
             continue
@@ -345,7 +346,7 @@ def _fbp_canonical_shader_order_token(token):
     return effect_id
 
 
-def _fbp_stage_node_tokens(material, stage):
+def _fbp_stage_node_tokens(material, stage, nodes=None):
     """Scan one material stage once for its concrete node tokens.
 
     Returns ``(node_by_token, tokens_by_effect, node_tokens)`` where
@@ -355,7 +356,7 @@ def _fbp_stage_node_tokens(material, stage):
     node_by_token = {}
     tokens_by_effect = {}
     node_tokens = []
-    for node in _fbp_shader_effect_nodes(material, stage=stage):
+    for node in _fbp_shader_effect_nodes(material, stage=stage, nodes=nodes):
         token = _fbp_shader_node_token(node)
         if not token:
             continue
@@ -404,10 +405,11 @@ def _fbp_set_rig_shader_stage_order(rig, stage, order):
     return normalized
 
 
-def _fbp_get_shader_stage_order(material, stage):
+def _fbp_get_shader_stage_order(material, stage, *, nodes=None, stage_tokens=None):
+    """Stack order of one stage; the keywords reuse a scan the caller made."""
     stage = str(stage or "")
-    active_by_token, tokens_by_effect, node_tokens = _fbp_stage_node_tokens(
-        material, stage
+    active_by_token, tokens_by_effect, node_tokens = (
+        stage_tokens or _fbp_stage_node_tokens(material, stage, nodes)
     )
     raw = ""
     try:
@@ -458,11 +460,14 @@ def _fbp_set_shader_stage_order(material, stage, order):
     return normalized
 
 
-def _fbp_stage_effect_nodes(material, stage):
-    nodes_by_token = _fbp_stage_node_tokens(material, stage)[0]
+def _fbp_stage_effect_nodes(material, stage, nodes=None):
+    stage_tokens = _fbp_stage_node_tokens(material, stage, nodes)
+    nodes_by_token = stage_tokens[0]
     return [
         nodes_by_token[token]
-        for token in _fbp_get_shader_stage_order(material, stage)
+        for token in _fbp_get_shader_stage_order(
+            material, stage, stage_tokens=stage_tokens
+        )
         if token in nodes_by_token
     ]
 

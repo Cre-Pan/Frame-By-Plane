@@ -2741,29 +2741,147 @@ class _FrameEffectPush:
             return self._failed()
 
 
+def _fbp_effect_frame_writes_blocked():
+    """True while a frame change must not touch effect data."""
+    if _FBP_EVOLVE_HANDLER_ACTIVE or fbp_undo_guard_active():
+        return True
+    if bool(fbp_runtime_get("fbp_render_guard_active", False)):
+        return not bool(fbp_runtime_get("fbp_render_needs_effect_frame_sync", False))
+    # Do not update node trees when an external render is active or Blender
+    # cannot confirm its job state. Managed renders are handled above.
+    return bool(fbp_render_mutation_blocked(include_guard=False))
+
+
+def _fbp_early_frame_effects(rig, profile):
+    """Mesh effects whose frame values can be written before evaluation.
+
+    Mesh Wiggle steps and the Animate section of mesh effects depend only on
+    the frame number and on settings. Keyed or driven settings are not
+    evaluated yet at that point and camera inputs follow the evaluated camera,
+    so those effects wait for the regular handler.
+    """
+    animated = profile.get("animated_effect_properties", {}) or {}
+    result = []
+    if (
+        FBP_EFFECT_MESH_WIGGLE in (profile.get("procedural_frame_effects", ()) or ())
+        and FBP_EFFECT_MESH_WIGGLE not in animated
+    ):
+        result.append(FBP_EFFECT_MESH_WIGGLE)
+    for effect_id, property_key in profile.get("evolve_pairs", ()) or ():
+        if effect_id in animated or effect_id in result:
+            continue
+        definition = fbp_effect_definition(effect_id)
+        if (
+            definition.get("kind") == "GEOMETRY"
+            and not definition.get("camera_aware")
+            and not definition.get("procedural_frame_sync")
+            and bool(getattr(rig, property_key, False))
+            and _fbp_effect_evolution_is_visible(rig, effect_id)
+        ):
+            result.append(effect_id)
+    return tuple(result)
+
+
+def _fbp_push_early_frame_effect(push, effect_id):
+    """Write one effect's frame value unless this held step already has it."""
+    rig = push.rig
+    signature = (
+        _fbp_effect_procedural_frame_signature(rig, (effect_id,), push.scene)
+        if effect_id == FBP_EFFECT_MESH_WIGGLE
+        else (getattr(rig, str(fbp_effect_definition(effect_id).get("evolve_property", "")), None),)
+    )
+    # Animate adds its own steps to the same input.
+    evolve_pairs = tuple(
+        pair for pair in push.profile.get("evolve_pairs", ()) or ()
+        if pair[0] == effect_id and bool(getattr(rig, pair[1], False))
+    )
+    evolve = _fbp_effect_evolve_step_signature(rig, evolve_pairs, push.scene) if evolve_pairs else ()
+    stamp = _fbp_private_source_scene_stamp()
+    state = (signature, evolve, stamp)
+    pushed = push.profile.setdefault("early_pushed", {})
+    if (
+        signature is not None and evolve is not None and stamp is not None
+        and pushed.get(effect_id) == state
+    ):
+        return True
+    if not push.effect(
+        effect_id,
+        _fbp_evolve_property_names(effect_id, with_speed=False) or None,
+        geometry_only=True,
+    ):
+        return False
+    pushed[effect_id] = state
+    return True
+
+
+@persistent
+def fbp_effect_early_frame_change_pre(scene, depsgraph=None):
+    """Move mesh effects to their next held step before Blender evaluates the frame.
+
+    Writing them afterwards made Blender evaluate every such layer, and all
+    the modifiers above it, a second time on each step.
+    """
+    del depsgraph
+    global _FBP_EVOLVE_HANDLER_ACTIVE
+    if _fbp_effect_frame_writes_blocked():
+        return
+    _FBP_EVOLVE_HANDLER_ACTIVE = True
+    try:
+        for rig in _fbp_scene_effect_runtime_rigs(scene):
+            try:
+                if FBP_GEOMETRY_EFFECT_ID_SET.isdisjoint(_fbp_runtime_effect_ids(rig)):
+                    continue
+                profile = _fbp_effect_runtime_profile(rig)
+                push = _FrameEffectPush(rig, scene, profile, _fbp_effect_profile_enabled())
+                for effect_id in _fbp_early_frame_effects(rig, profile):
+                    _fbp_push_early_frame_effect(push, effect_id)
+            except FBP_DATA_ERRORS:
+                _fbp_invalidate_effect_runtime_profile(rig)
+    except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+        return
+    finally:
+        _FBP_EVOLVE_HANDLER_ACTIVE = False
+
+
+def _fbp_static_shader_sources(targets):
+    """False when a target's image source or focus can move with the frame."""
+    return not any(
+        effect_id == FBP_EFFECT_DEPTH_BLUR
+        or bool(fbp_effect_definition(effect_id).get("mask_source_aware", False))
+        for _material, _node, effect_id in targets
+    )
+
+
+def _fbp_static_check_is_fresh(profile, key):
+    """True while a per-layer check made on an earlier frame still holds.
+
+    Scrubbing does not move the scene stamp, so while it stays put nothing was
+    edited; the check is repeated every two to three seconds anyway, spread
+    over the layers so they do not all fall on the same frame.
+    """
+    stamp = _fbp_private_source_scene_stamp()
+    state = profile.get(key)
+    now = time.monotonic()
+    if (
+        state is not None and stamp is not None
+        and state[0] == stamp
+        and now - state[1] < _fbp_private_source_window(profile.get("plane_key"))
+    ):
+        return True
+    profile[key] = (stamp, now)
+    return False
+
+
 @persistent
 def fbp_effect_evolve_frame_change(scene, depsgraph=None):
     """Refresh animated effect values after Blender commits the new frame."""
     del depsgraph
     global _FBP_EVOLVE_HANDLER_ACTIVE
-    if _FBP_EVOLVE_HANDLER_ACTIVE or fbp_undo_guard_active():
+    if _fbp_effect_frame_writes_blocked():
         if _fbp_effect_profile_enabled():
             _fbp_effect_stat_add("handler_guard_skips")
         return
     render_guard_active = bool(fbp_runtime_get("fbp_render_guard_active", False))
-    if (
-        render_guard_active
-        and not bool(fbp_runtime_get("fbp_render_needs_effect_frame_sync", False))
-    ):
-        if _fbp_effect_profile_enabled():
-            _fbp_effect_stat_add("handler_guard_skips")
-        return
-    if not render_guard_active and fbp_render_mutation_blocked(include_guard=False):
-        # Do not update node trees when an external render is active or Blender
-        # cannot confirm its job state. Managed renders are handled above.
-        if _fbp_effect_profile_enabled():
-            _fbp_effect_stat_add("handler_guard_skips")
-        return
     profile_enabled = _fbp_effect_profile_enabled()
     profile_started = time.perf_counter() if profile_enabled else 0.0
     _FBP_EVOLVE_HANDLER_ACTIVE = True
@@ -2928,12 +3046,18 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
                 if shader_source_sync:
                     if profile_enabled:
                         _fbp_effect_stat_add("shader_source_updates")
-                    _fbp_sync_shader_image_sources(
-                        rig,
-                        active_effect_ids,
-                        target_nodes=runtime_profile.get("frame_shader_targets", ()),
-                        scene=scene,
-                    )
+                    shader_targets = runtime_profile.get("frame_shader_targets", ())
+                    if (
+                        render_guard_active
+                        or not _fbp_static_shader_sources(shader_targets)
+                        or not _fbp_static_check_is_fresh(runtime_profile, "shader_source_check")
+                    ):
+                        _fbp_sync_shader_image_sources(
+                            rig,
+                            active_effect_ids,
+                            target_nodes=shader_targets,
+                            scene=scene,
+                        )
                 if geometry_source_sync or shader_source_sync:
                     # Composite materials mirror static socket values of the
                     # layer material; sequence timing inside them is native
@@ -2950,7 +3074,7 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
                     if (
                         render_guard_active
                         or has_animated_effects
-                        or _fbp_layer_material_frame_dependent(rig)
+                        or _fbp_profile_material_frame_dependent(rig, runtime_profile)
                     ):
                         _fbp_refresh_geometry_source_materials(rig)
                     elif not _FBP_EFFECT_PLAYBACK_ACTIVE:
@@ -2980,6 +3104,12 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
                 push.instance(effect_id, instance_id)
 
             updated_effect_ids = set()
+            # Normally written before the frame was evaluated: this only
+            # catches steps the early handler could not see.
+            for effect_id in _fbp_early_frame_effects(rig, runtime_profile):
+                if effect_id in active_effect_ids:
+                    _fbp_push_early_frame_effect(push, effect_id)
+                    updated_effect_ids.add(effect_id)
             for animated_effect_id, animated_properties in animated_effect_properties.items():
                 if animated_effect_id not in active_effect_ids:
                     continue
@@ -3037,6 +3167,14 @@ def fbp_effect_evolve_frame_change(scene, depsgraph=None):
 _FBP_NATIVE_TIMING_PATHS = (
     "image_user.frame_offset", "image_user.frame_start", "image_user.frame_duration",
 )
+
+
+def _fbp_profile_material_frame_dependent(rig, profile):
+    if _fbp_static_check_is_fresh(profile, "material_frame_check"):
+        return bool(profile.get("material_frame_dependent", True))
+    dependent = _fbp_layer_material_frame_dependent(rig)
+    profile["material_frame_dependent"] = dependent
+    return dependent
 
 
 def _fbp_layer_material_frame_dependent(rig):
@@ -4789,6 +4927,25 @@ def _fbp_copy_shader_image_user(source_node, target_node):
     return changed
 
 
+def _fbp_prime_template_image_users(source_node, template_group):
+    """Give a canonical group the sequence timing its next copy needs.
+
+    Every ImageUser write makes Blender re-evaluate the whole node group (about
+    a millisecond for a blur) and a blur has 25 samples with four values each.
+    Frame By Plane sequences nearly always share the same timing, so writing it
+    once on the template lets each private copy start with the right values.
+    The template samples hold no image, so their timing is never displayed.
+    """
+    try:
+        if getattr(template_group, "library", None) is not None:
+            return
+        for image_node in _fbp_matrix_source_image_nodes(template_group):
+            if getattr(image_node, "image", None) is None:
+                _fbp_copy_shader_image_user(source_node, image_node)
+    except FBP_DATA_ERRORS:
+        return
+
+
 _FBP_PRIVATE_OFFSET_ANIM_KEY = "fbp_private_offset_anim_signature"
 
 
@@ -5407,6 +5564,23 @@ def _fbp_sync_runtime_mutes(rig, effect_id, node):
     return changed
 
 
+def _fbp_prime_template_sample_taps(rig, definition, template_group):
+    """Mute the taps the next copy of a canonical group will not need.
+
+    Like the sequence timing, each mute re-evaluates the whole group, so a copy
+    that starts with the right taps muted skips a dozen of them.
+    """
+    prop_name = _fbp_definition_samples_property(definition)
+    try:
+        if not prop_name or getattr(template_group, "library", None) is not None:
+            return
+        samples = float(getattr(rig, prop_name))
+    except (TypeError, ValueError, *FBP_DATA_ERRORS):
+        return
+    _fbp_index_sample_taps(template_group)
+    _fbp_set_sample_tap_mutes(template_group, samples)
+
+
 def _fbp_sync_sample_tap_mutes(rig, effect_id, node, definition=None):
     """Mute the image taps that the current ``Samples`` value already weights to zero."""
     node_tree = getattr(node, "node_tree", None)
@@ -5427,6 +5601,12 @@ def _fbp_sync_sample_tap_mutes(rig, effect_id, node, definition=None):
     except FBP_DATA_ERRORS:
         keep_all = True
         samples = 0.0
+    return _fbp_set_sample_tap_mutes(node_tree, None if keep_all else samples)
+
+
+def _fbp_set_sample_tap_mutes(node_tree, samples):
+    """Mute the taps above ``samples``; None keeps every tap."""
+    keep_all = samples is None
     state = "ALL" if keep_all else f"{samples:g}"
     try:
         if str(node_tree.get(_FBP_SAMPLE_TAP_STATE_KEY, "")) == state:
@@ -5665,6 +5845,9 @@ def _fbp_owned_shader_group(rig, material, effect_id, source_group, current=None
             )
             return candidate
 
+    if bool(definition.get("image_aware", False)):
+        _fbp_prime_template_image_users(source_node, source_group)
+        _fbp_prime_template_sample_taps(rig, definition, source_group)
     try:
         private = source_group.copy()
         private.name = desired_name
@@ -8108,7 +8291,7 @@ def fbp_effect_ids_for_rig(rig, *, refresh_custom=False):
     for material, tagged_nodes in material_nodes:
         tagged_ids = {_fbp_shader_effect_id(node) for node in tagged_nodes}
         for stage in ("UV", "COLOR", "MASK"):
-            for effect_id in _fbp_get_shader_stage_order(material, stage):
+            for effect_id in _fbp_get_shader_stage_order(material, stage, nodes=tagged_nodes):
                 if effect_id in tagged_ids:
                     append_once(effect_id)
         # Keep the UI recoverable if a tagged effect node exists but its stored
@@ -8890,8 +9073,9 @@ def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True):
     materials = _fbp_plane_materials(rig)
     source_material = materials[0] if materials else None
     if source_material is not None:
+        tagged_nodes = _fbp_shader_effect_nodes(source_material)
         for stage in ("UV", "COLOR", "MASK"):
-            for node in _fbp_stage_effect_nodes(source_material, stage):
+            for node in _fbp_stage_effect_nodes(source_material, stage, tagged_nodes):
                 effect_id = _fbp_shader_effect_id(node)
                 if not effect_id or (allowed and effect_id not in allowed):
                     continue
@@ -13061,6 +13245,7 @@ def _fbp_remove_named_handler(collection, function):
 
 
 def _fbp_remove_evolve_handlers():
+    _fbp_remove_named_handler(bpy.app.handlers.frame_change_pre, fbp_effect_early_frame_change_pre)
     _fbp_remove_named_handler(bpy.app.handlers.frame_change_pre, fbp_effect_evolve_frame_change)
     _fbp_remove_named_handler(bpy.app.handlers.frame_change_post, fbp_effect_evolve_frame_change)
     _fbp_remove_named_handler(bpy.app.handlers.animation_playback_pre, fbp_effect_playback_pre)
@@ -13210,6 +13395,12 @@ def register():
             module_suffix="geometry_nodes",
         ):
             raise RuntimeError("Could not register the effect evolution handler")
+        if not append_handler_once(
+            bpy.app.handlers.frame_change_pre,
+            fbp_effect_early_frame_change_pre,
+            module_suffix="geometry_nodes",
+        ):
+            raise RuntimeError("Could not register the early effect frame handler")
         if not append_handler_once(
             bpy.app.handlers.depsgraph_update_post,
             fbp_frame_stack_depsgraph_update,

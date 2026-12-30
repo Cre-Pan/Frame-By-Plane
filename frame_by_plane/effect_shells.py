@@ -237,11 +237,83 @@ def _new_input(interface, rna, name, panel=None):
     return socket
 
 
+# Layout of an effect -> (name, session uid, fingerprint, ID property names) of
+# the last shell built for it this session.
+_SHELL_TEMPLATES = {}
+
+
+def _shell_layout_key(effect_id):
+    from .node_layout import node_view_annotations_enabled
+    return (
+        effect_id,
+        _SHELL_UI_VERSION,
+        node_view_annotations_enabled(),
+        tuple(entry[:2] + entry[3:] for entry in _shell_layout_entries(effect_id)),
+    )
+
+
+def _shell_fingerprint(group):
+    """What an artist could have edited in a shell's node group."""
+    from .node_layout import _tree_signature
+    interface = []
+    for item in group.interface.items_tree:
+        value = getattr(item, "default_value", None)
+        interface.append((
+            str(getattr(item, "item_type", "")),
+            str(getattr(item, "identifier", "")),
+            str(item.name),
+            str(getattr(item, "socket_type", "")),
+            str(item.description),
+            getattr(item, "min_value", None),
+            getattr(item, "max_value", None),
+            repr(_comparable(value)),
+        ))
+    return _tree_signature(group), tuple(interface)
+
+
+def _copy_shell_template(key, name):
+    """Copy an untouched shell of the same effect, or return None.
+
+    Building a shell adds dozens of inputs and nodes one by one, and Blender
+    re-evaluates the group after each; a copy is a single step.
+    """
+    template = _SHELL_TEMPLATES.get(key)
+    if template is None:
+        return None
+    source_name, session_uid, fingerprint, properties = template
+    source = bpy.data.node_groups.get(source_name)
+    try:
+        if (
+            source is None
+            or source.library is not None
+            or int(source.session_uid) != session_uid
+            or _shell_fingerprint(source) != fingerprint
+        ):
+            _SHELL_TEMPLATES.pop(key, None)
+            return None
+        group = source.copy()
+        group.name = name
+        for prop_name in tuple(group.keys()):
+            # Values synced for the other layer do not belong to this one.
+            if prop_name not in properties:
+                del group[prop_name]
+        return group
+    except FBP_DATA_ERRORS:
+        _SHELL_TEMPLATES.pop(key, None)
+        return None
+
+
 def _build_shell_group(rig, effect_id, token):
     geo = _geo()
     definition = geo.fbp_effect_definition(effect_id)
     label = str(definition.get("label", effect_id) or effect_id)
-    group = bpy.data.node_groups.new(f"FBP Shell • {getattr(rig, 'name', '')} • {label}", "GeometryNodeTree")
+    name = f"FBP Shell • {getattr(rig, 'name', '')} • {label}"
+    key = _shell_layout_key(effect_id)
+    group = _copy_shell_template(key, name)
+    if group is not None:
+        group[_SHELL_TOKEN_KEY] = token
+        return group
+    group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     group.is_modifier = True
     group[_SHELL_GROUP_KEY] = True
     group[_SHELL_TOKEN_KEY] = token
@@ -254,6 +326,12 @@ def _build_shell_group(rig, effect_id, token):
     except FBP_DATA_ERRORS:
         pass
     _populate_shell_group(group, effect_id)
+    try:
+        _SHELL_TEMPLATES[key] = (
+            group.name, int(group.session_uid), _shell_fingerprint(group), frozenset(group.keys()),
+        )
+    except FBP_DATA_ERRORS:
+        _SHELL_TEMPLATES.pop(key, None)
     return group
 
 
