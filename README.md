@@ -12,15 +12,14 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 
 ---
 
-## 🆕 What's new in 10.1.0
+## 🆕 What's new in 10.1.1
 
+- 🩺 **Crash fix:** Blender no longer crashes when an add-on is installed or updated with a project open. For this one update, install from a new, empty file.
+- ⚡ **Faster effects:** adding one takes about a third of the time, and the timeline is smoother with Mesh Wiggle and animated mesh effects.
 - 👋 **Welcome splash:** a deck of cards to flip through, one for Frame By Plane and one per add-on.
-- ✏️ **Drawing Sequence** planes to paint frame by frame, **nested plane groups** and **one Grease Pencil Mask for several layers**.
-- 🪆 **Puppet tool** in Better Grease Pencil 1.1.0; Normal Map, Layer Styles and OpenRaster in Better Image Editor 1.1.0; Insert / Remove Frames in Better Timeline 1.1.0.
-- 🩺 Older, duplicated and appended layers are repaired, and Project Doctor can rebuild the scene.
-- ⚡ **Faster playback with effects:** Mesh Wiggle and Wind no longer multiply each other's subdivision, and image effects skip their per-frame checks while nothing changes.
+- 🎛️ Curves, color ramps, Crop buttons and masks of an effect are in one panel at the top of the Modifiers tab.
 
-Full notes: [10.1.0 release notes](release-notes/10.1.0.md) · [10.0.0 release notes](release-notes/10.0.0.md).
+Full notes: [10.1.1 release notes](release-notes/10.1.1.md) · [10.1.0 release notes](release-notes/10.1.0.md) · [10.0.0 release notes](release-notes/10.0.0.md).
 
 ---
 
@@ -122,12 +121,12 @@ Requires **Blender 5.2.x LTS or 5.3.x** on Windows (x64, ARM64), macOS (Apple Si
 
 | Computer | Frame By Plane |
 |---|---|
-| Most Windows PCs | `frame_by_plane-10.1.0-windows_x64.zip` |
-| Windows on ARM | `frame_by_plane-10.1.0-windows_arm64.zip` |
-| Apple Silicon Mac | `frame_by_plane-10.1.0-macos_arm64.zip` |
-| Intel Mac | `frame_by_plane-10.1.0-macos_x64.zip` |
-| 64-bit Linux | `frame_by_plane-10.1.0-linux_x64.zip` |
-| Any (Better add-ons) | `better_timeline-1.1.0.zip` · `better_grease_pencil-1.1.0.zip` · `better_image_editor-1.1.0.zip` |
+| Most Windows PCs | `frame_by_plane-10.1.1-windows_x64.zip` |
+| Windows on ARM | `frame_by_plane-10.1.1-windows_arm64.zip` |
+| Apple Silicon Mac | `frame_by_plane-10.1.1-macos_arm64.zip` |
+| Intel Mac | `frame_by_plane-10.1.1-macos_x64.zip` |
+| 64-bit Linux | `frame_by_plane-10.1.1-linux_x64.zip` |
+| Any (Better add-ons) | `better_timeline-1.1.1.zip` · `better_grease_pencil-1.1.1.zip` · `better_image_editor-1.1.1.zip` |
 
 > [!IMPORTANT]
 > Don't install GitHub's **Source code (zip)**: use the release assets above. Checksums are in `SHA256SUMS.txt`.
