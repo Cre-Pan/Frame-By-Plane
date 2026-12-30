@@ -7,7 +7,8 @@ largest editor of the window. A ``POST_PIXEL`` handler draws it.
 The front card has an illustration, what the add-on does and its news; the
 cards behind peek out above it with their name. The arrows, the wheel, the
 arrow keys or a click on a card behind flip through the deck, which ends at its
-last card; the X or a click outside sends the cards left away one by one.
+last card; the X or a click outside sends the cards left away one by one. The
+info button (or I) lays a short description of the add-on over its illustration.
 The card of an add-on that is not installed links its download page when
 Blender may go online (Preferences > System > Allow Online Access).
 
@@ -41,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - always present inside Blender
     blf = gpu = batch_for_shader = Matrix = None
 
-API = 3  # 2: Doodle Music and a download page for each add-on. 3: the deck of cards
+API = 4  # 2: Doodle Music and a download page for each add-on. 3: the deck of cards. 4: the info button
 _REGISTRY_KEY = "better_addons_splash"
 RELEASES_URL = "https://github.com/Cre-Pan/Frame-By-Plane/releases/latest"
 EXTENSIONS_URL = "https://extensions.blender.org/add-ons/frame-by-plane/"
@@ -122,8 +123,8 @@ _TEXT = {
     },
 }
 
-# Each card: name, title, version its news belong to, what the add-on does, its
-# news (first words in bold) and, for an add-on released on its own, the page
+# Each card: name, title, version its news belong to, what the add-on does, the
+# description behind the info button, its news (first words in bold, four at most) and, for an add-on released on its own, the page
 # its Download button opens. The illustration is ``welcome/<add-on id>.webp``:
 # replace the file and the card takes its colours from the new one.
 _ADDONS = {
@@ -133,11 +134,33 @@ _ADDONS = {
         "news_version": "10.1",
         "en": {
             "does": ("Image and video planes", "60+ image effects", "Multiplane depth"),
-            "news": (("68 effects", "in the Compositor"), ("Nested groups", "of planes"), ("Playback", "is faster")),
+            "about": (
+                "Turns images, sequences, videos and PSD files into planes to animate in 3D space, like the "
+                "layers of a multiplane camera. Each layer keeps its own timing, masks, deformations and "
+                "effects, all non-destructive. For 2D and 2.5D animation, cut-out, "
+                "parallax and animated backgrounds."
+            ),
+            "news": (
+                ("68 effects", "in Compositor and Sequencer"),
+                ("Drawing Sequence:", "paint frame by frame"),
+                ("Groups", "inside other groups"),
+                ("One mask", "for several layers"),
+            ),
         },
         "it": {
             "does": ("Piani da immagini e video", "Oltre 60 effetti immagine", "Profondità multiplane"),
-            "news": (("68 effetti", "nel Compositor"), ("Gruppi di piani", "annidati"), ("Riproduzione", "più veloce")),
+            "about": (
+                "Trasforma immagini, sequenze, video e file PSD in piani da animare nello spazio 3D, come i "
+                "livelli di una macchina multiplane. Ogni livello ha tempi, maschere, deformazioni ed effetti "
+                "propri, tutto in modo non distruttivo. Per animazione 2D e 2.5D, cut-out, "
+                "parallasse e fondali animati."
+            ),
+            "news": (
+                ("68 effetti", "in Compositor e Sequencer"),
+                ("Drawing Sequence:", "dipingi frame per frame"),
+                ("Gruppi", "dentro altri gruppi"),
+                ("Una maschera", "per più livelli"),
+            ),
         },
     },
     "better_grease_pencil": {
@@ -146,11 +169,31 @@ _ADDONS = {
         "news_version": "1.1",
         "en": {
             "does": ("Quick Shape", "Shape tools", "Clipping mask"),
-            "news": (("Puppet:", "bend drawings with pins"), ("Alpha", "next to the color"), ("Last 10 colors", "at hand")),
+            "about": (
+                "Makes drawing with Grease Pencil quicker. Hold the pen still at the end of a stroke and it "
+                "becomes a clean shape; draw lines, polygons and stars you can edit afterwards; bend a "
+                "drawing with pins, round its corners and pick separate stroke and fill colors."
+            ),
+            "news": (
+                ("Puppet:", "bend drawings with pins"),
+                ("In-betweens", "from one pose to the next"),
+                ("Alpha and last 10 colors", "at hand"),
+                ("Pen", "faster on big drawings"),
+            ),
         },
         "it": {
             "does": ("Quick Shape", "Strumenti forma", "Maschera di ritaglio"),
-            "news": (("Puppet:", "piega i disegni con i pin"), ("Alfa", "accanto al colore"), ("Ultimi 10 colori", "a portata di mano")),
+            "about": (
+                "Rende più veloce disegnare con Grease Pencil. Tieni ferma la penna a fine tratto e diventa "
+                "una forma pulita; disegna linee, poligoni e stelle modificabili anche dopo; piega un disegno "
+                "con i pin, arrotonda gli angoli e scegli colori separati per tratto e riempimento."
+            ),
+            "news": (
+                ("Puppet:", "piega i disegni con i pin"),
+                ("Intercalazioni", "da una posa all'altra"),
+                ("Alfa e ultimi 10 colori", "a portata di mano"),
+                ("Penna", "più veloce sui disegni grandi"),
+            ),
         },
     },
     "better_image_editor": {
@@ -159,11 +202,32 @@ _ADDONS = {
         "news_version": "1.1",
         "en": {
             "does": ("Paint layers", "Filters and adjustments", "Pixel selection"),
-            "news": (("Normal Map", "from any image"), ("Layer Styles:", "Outline and Shadow"), ("OpenRaster:", "open and save .ora")),
+            "about": (
+                "Turns Blender's Image Editor into a small painting program: layers with groups, masks and "
+                "blend modes, editable text, pixel selections, filters and color adjustments with a live "
+                "preview. Textures and materials follow while you paint, without leaving Blender."
+            ),
+            "news": (
+                ("Normal Map", "and PBR maps from an image"),
+                ("Layer Styles:", "Outline and Shadow"),
+                ("OpenRaster:", "open and save .ora"),
+                ("Filters", "up to 3 times faster"),
+            ),
         },
         "it": {
             "does": ("Livelli di pittura", "Filtri e regolazioni", "Selezione di pixel"),
-            "news": (("Normal Map", "da qualsiasi immagine"), ("Stili livello:", "Contorno e Ombra"), ("OpenRaster:", "apri e salva .ora")),
+            "about": (
+                "Trasforma l'Image Editor di Blender in un piccolo programma di pittura: livelli con gruppi, "
+                "maschere e metodi di fusione, testo modificabile, selezioni di pixel, filtri e regolazioni "
+                "colore con anteprima. Texture e materiali si aggiornano mentre dipingi, senza uscire da "
+                "Blender."
+            ),
+            "news": (
+                ("Normal Map", "e mappe PBR da un'immagine"),
+                ("Stili livello:", "Contorno e Ombra"),
+                ("OpenRaster:", "apri e salva .ora"),
+                ("Filtri", "fino a 3 volte più veloci"),
+            ),
         },
     },
     "better_timeline": {
@@ -172,11 +236,29 @@ _ADDONS = {
         "news_version": "1.1",
         "en": {
             "does": ("Scrub Bar in the Viewport", "Linked timelines", "Playback buttons"),
-            "news": (("Insert / Remove", "Frames"), ("Retime", "a range of frames")),
+            "about": (
+                "Helps you move through time. Hold < over the 3D Viewport to scrub the animation and find "
+                "your Grease Pencil keys there; keep Timeline, Dope Sheet, Graph Editor and Sequencer lined "
+                "up on the same frame; make room or change the length of a whole part in one step."
+            ),
+            "news": (
+                ("Insert / Remove", "frames at any point"),
+                ("Retime", "a part to a new length"),
+                ("Markers and scene end", "follow along"),
+            ),
         },
         "it": {
             "does": ("Scrub Bar nel Viewport", "Timeline collegate", "Pulsanti di riproduzione"),
-            "news": (("Inserisci / Rimuovi", "frame"), ("Riscala", "un intervallo")),
+            "about": (
+                "Ti aiuta a muoverti nel tempo. Tieni premuto < sul Viewport 3D per scorrere l'animazione e "
+                "trovare lì le chiavi Grease Pencil; tieni Timeline, Dope Sheet, Graph Editor e Sequencer "
+                "allineati sullo stesso frame; fai spazio o cambia durata a un intero pezzo in un colpo solo."
+            ),
+            "news": (
+                ("Inserisci / Rimuovi", "frame in ogni punto"),
+                ("Riscala", "un pezzo a una nuova durata"),
+                ("Marcatori e fine scena", "seguono da soli"),
+            ),
         },
     },
     "grease_pencil_to_music": {
@@ -185,10 +267,18 @@ _ADDONS = {
         "url": "https://github.com/Cre-Pan/Grease-Pencil-to-Music/releases/latest",
         "en": {
             "does": ("Draw and hear", "Node desk", "Geometry Nodes"),
+            "about": (
+                "Draw with Grease Pencil and listen to it: the strokes become music, and the music can drive "
+                "the animation in turn, with keyframes, nodes and Geometry Nodes."
+            ),
             "news": (),
         },
         "it": {
             "does": ("Disegna e ascolta", "Scrivania a nodi", "Geometry Nodes"),
+            "about": (
+                "Disegna con Grease Pencil e ascolta: i tratti diventano musica, e la musica può a sua volta "
+                "guidare l'animazione, con keyframe, nodi e Geometry Nodes."
+            ),
             "news": (),
         },
     },
@@ -411,6 +501,7 @@ class _Motion:
 _OPEN_SECONDS = 0.75
 _FLIP_SECONDS = 0.55
 _HOVER_SECONDS = 0.14
+_INFO_SECONDS = 0.22
 _CLOSE_SECONDS = 0.18  # a plain fade, before a button opens something else
 _AWAY_SECONDS, _AWAY_STAGGER = 0.42, 0.09  # closing: each card, and the wait before the next
 _FRAME_INTERVAL = 1.0 / 60.0
@@ -786,6 +877,7 @@ class _State:
         self.hover = ""
         self.hitboxes: dict[str, tuple[float, float, float, float]] = {}
         self.motion = _Motion()
+        self.info = ""  # the card whose description is open
         self.closing = ""  # "fade" or "deck" while the splash goes away
         self.close_from = 0.0
         self.art = dict(art or {})
@@ -805,6 +897,7 @@ class _State:
         position = max(0, min(len(self.order) - 1, position))
         distance = abs(position - self.position)
         if distance:
+            self.info = ""
             self.position = position
             self.flip_seconds = _FLIP_SECONDS + 0.12 * (distance - 1)
 
@@ -815,6 +908,9 @@ class _State:
     def set_tab(self, tab: str) -> None:
         if tab in self.order:
             self.go_to(self.order.index(tab))
+
+    def toggle_info(self) -> None:
+        self.info = "" if self.info else self.tab
 
     def close(self, *, fade: bool) -> None:
         self.closing = "fade" if fade else "deck"
@@ -920,6 +1016,44 @@ def _link(state, layout, key, x, y, label) -> None:
     _rect(x, y - 4.0 * scale, width, max(1.0, scale), 0.0, color)
 
 
+def _draw_info(state, layout, addon_id, about, accent) -> None:
+    """The info button beside the title, and the description it opens over the illustration."""
+    if not about:
+        return
+    scale = layout["scale"]
+    x, w = -layout["w"] * 0.5, layout["w"]
+    shown = state.motion.value(f"info:{addon_id}", 1.0 if state.info == addon_id else 0.0, _INFO_SECONDS)
+    radius, cx, cy = 13.0 * scale, x + w - 57.0 * scale, -305.0 * scale
+    hover = _hit(state, layout, "info", cx - radius, cy - radius, radius * 2.0, radius * 2.0)
+    edge = max(1.0, 1.3 * scale)
+    _rect(cx - radius, cy - radius, radius * 2.0, radius * 2.0, radius, _mix(_mix(_LINK, _WHITE, 0.7 * hover), accent, shown))
+    inner = radius - edge
+    _rect(cx - inner, cy - inner, inner * 2.0, inner * 2.0, inner, _mix(_mix(_BASE, _WHITE, 0.12 * hover), accent, shown))
+    ink = _mix(_mix(_STRONG, _WHITE, hover), _BASE, shown)
+    thick = 2.4 * scale
+    _rect(cx - thick * 0.5, cy - 6.0 * scale, thick, 8.0 * scale, 0.0, ink)
+    _rect(cx - thick * 0.5, cy + 4.0 * scale, thick, thick, 0.0, ink)
+    if shown <= 0.0:
+        return
+    top, bottom = -_TAB_H * scale, -262.0 * scale
+    if state.info == addon_id:
+        _hit(state, layout, "info_close", x, bottom, w, top - bottom)
+    with _opacity(shown):
+        # A veil over the whole illustration, without an edge under the text.
+        veil, corner = (*_BASE[:3], 0.90), 10.0 * scale
+        corners = _round_rect_points(x, -layout["h"], w, layout["h"], corner)
+        _fill(((x, -corner), (x + w, -corner), *corners[len(corners) // 2:]), veil)
+        _rect(x, bottom, w, -corner - bottom, 0.0, veil)
+        _shade(x, -_ART_H * scale, w, _ART_H * scale + bottom, (*_BASE[:3], 0.0), veil)
+        size = max(7, round(17 * scale))
+        line_h = 27.0 * scale
+        lines = _wrap(about, w - 176.0 * scale, size, 7)
+        y = (top + bottom) * 0.5 + (len(lines) - 1) * line_h * 0.5 - size * 0.36 - 8.0 * scale * (1.0 - shown)
+        for line in lines:
+            _text(line, x + 88.0 * scale, y, size, _STRONG)
+            y -= line_h
+
+
 def _draw_content(state, layout, addon_id, installed) -> None:
     scale, size, small = layout["scale"], layout["body"], layout["small"]
     data, text = _ADDONS[addon_id], _addon_text(addon_id)
@@ -928,6 +1062,8 @@ def _draw_content(state, layout, addon_id, installed) -> None:
     accent = state.accents.get(addon_id, _ACCENT)
     is_installed = addon_id in installed
     is_home = addon_id == "frame_by_plane" and is_installed
+
+    _draw_info(state, layout, addon_id, text.get("about", ""), accent)
 
     # Title, with the version its news belong to in the illustration's colour.
     y = -322.0 * scale
@@ -954,7 +1090,7 @@ def _draw_content(state, layout, addon_id, installed) -> None:
     if is_installed and text["news"]:
         _text(_t("news").format(version=data["news_version"]), middle, top, small, _MUTED, font="bold")
         for index, (strong, rest) in enumerate(text["news"]):
-            line_y = first - index * row_h
+            line_y = first - index * 24.0 * scale
             offset = _text(strong, middle, line_y, size, _STRONG, font="bold") + size * 0.3
             _text(_ellipsize(rest, right - middle - offset - 14.0 * scale, size), middle + offset, line_y, size, _BODY)
     elif not is_installed:
@@ -1686,6 +1822,10 @@ class _SplashModal:
             state.set_tab(key[4:])
         elif key in {"next", "previous"}:
             state.step(1 if key == "next" else -1)
+        elif key == "info":
+            state.toggle_info()
+        elif key == "info_close":
+            state.info = ""
         elif key == "x":
             self._start_close()
         elif key == "download":
@@ -1753,6 +1893,10 @@ class _SplashModal:
             return {"PASS_THROUGH"}
         if event.type in {"WINDOW_DEACTIVATE", "TIMER_REPORT", "NDOF_MOTION"}:
             return {"PASS_THROUGH"}
+        if event.value == "PRESS" and (event.type == "I" or (event.type == "ESC" and state.info)):
+            state.toggle_info()
+            self._refresh()
+            return {"RUNNING_MODAL"}
         if event.value == "PRESS" and event.type in {"ESC", "RET", "NUMPAD_ENTER", "SPACE"}:
             self._start_close()
             return {"RUNNING_MODAL"}
