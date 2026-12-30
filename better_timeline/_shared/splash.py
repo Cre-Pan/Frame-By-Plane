@@ -1,8 +1,8 @@
 # Generated copy of shared/ (tools/sync_shared.py). Do not edit.
 """Welcome splash: a deck of cards, one for Frame By Plane and one per add-on.
 
-The 3D Viewport grows to full screen, the cards appear on it, and once they are
-gone it shrinks back to its place. Without a Viewport the deck is drawn in the
+The 3D Viewport grows and pushes the other editors aside, the cards appear on
+it, and once they are gone every border goes back to its place. Without a Viewport the deck is drawn in the
 largest editor of the window. A ``POST_PIXEL`` handler draws it.
 The front card has an illustration, what the add-on does and its news; the
 cards behind peek out above it with their name. The arrows, the wheel, the
@@ -1187,7 +1187,7 @@ def _target(context):
             continue
         if not areas:
             continue
-        # A 3D Viewport of any size, as it grows to full screen; then an Image
+        # A 3D Viewport of any size, as it grows for the cards; then an Image
         # Editor when it is large enough.
         largest = max(area.width * area.height for area in areas)
         preferred = [area for area in areas if area.type == "VIEW_3D"] or [
@@ -1214,198 +1214,200 @@ def _resolve(window_ptr: int, area_ptr: int):
 
 
 # -----------------------------------------------------------------------------
-# Room for the cards: the 3D Viewport grows to full screen before they appear
-# and shrinks back to its place after they are gone. Blender swaps the layout
-# itself (as with Ctrl+Space), so it comes back exactly as it was; a picture of
-# the Viewport drawn over the editors shows the movement.
+# Room for the cards: the 3D Viewport grows before they appear and shrinks back
+# to its place after they are gone. The borders between the editors really move,
+# a step per frame, as if someone dragged them: the other editors end up as thin
+# strips, and every border goes back to where it was.
 
-_GROW_SECONDS = 0.5
-_PICTURE_SECONDS = 0.6  # give up on the picture after this long
-_PICTURE_MAX = 2560
-_PICTURE_SHADER = None
-_GROWTH = None
-
-
-def _picture_shader():
-    global _PICTURE_SHADER
-    if _PICTURE_SHADER is None:
-        info = gpu.types.GPUShaderCreateInfo()
-        info.push_constant("MAT4", "ModelViewProjectionMatrix")
-        info.push_constant("FLOAT", "exponent")
-        info.push_constant("FLOAT", "alpha")
-        info.sampler(0, "FLOAT_2D", "image")
-        info.vertex_in(0, "VEC2", "pos")
-        info.vertex_in(1, "VEC2", "texCoord")
-        interface = gpu.types.GPUStageInterfaceInfo(f"{OWNER}_splash_growth")
-        interface.smooth("VEC2", "uv")
-        info.vertex_out(interface)
-        info.fragment_out(0, "VEC4", "fragColor")
-        info.vertex_source(
-            "void main() { uv = texCoord; gl_Position = ModelViewProjectionMatrix * vec4(pos, 0.0, 1.0); }")
-        info.fragment_source(
-            "void main() { fragColor = vec4(pow(max(texture(image, uv).rgb, vec3(0.0)), vec3(exponent)), alpha); }")
-        _PICTURE_SHADER = gpu.shader.create_from_info(info)
-    return _PICTURE_SHADER
+_GROW_SECONDS = 0.55
+_SETTLE_TICKS = 40  # frames to put each border exactly in its place at the end
+_GROWTH = None  # the movement on screen
+_ROOM = None  # a Viewport that has grown, to shrink back later
 
 
-def _area_rect(area):
-    return (area.x, area.y, area.width, area.height)
+class _Border:
+    """A border that moves as one: the editors' sides that lie on it."""
+
+    __slots__ = ("axis", "side", "across", "start", "end", "depth")
+
+    def __init__(self, axis, side, across, start, end, depth) -> None:
+        self.axis = axis  # 0: a vertical border, moves along x
+        self.side = side  # (editor index, 0 low or 1 high): where to read its position
+        self.across = across  # index of an editor along it: where to take hold of it
+        self.start, self.end, self.depth = start, end, depth
 
 
-def _main_region(area):
-    return next((region for region in area.regions if region.type == "WINDOW"), None)
+def _rects(screen):
+    return [(area.x, area.y, area.x + area.width, area.y + area.height) for area in screen.areas]
 
 
-def _can_grow(window, area) -> bool:
-    try:
-        return (area.type == "VIEW_3D" and not window.screen.show_fullscreen and len(window.screen.areas) > 1
-                and not area.spaces.active.region_quadviews)
-    except _ERRORS:
-        return False
+def _find_borders(rects, main: int, thin: int) -> list:
+    """The borders to move so that the editor ``main`` pushes the others aside."""
+    borders = []
+    touch = 8  # editors are a few pixels apart
+    for axis in (0, 1):
+        other = 1 - axis
+        sides = [(index, high) for index in range(len(rects)) for high in (0, 1)]
+        parent = {side: side for side in sides}
+
+        def place(side, axis=axis):
+            return rects[side[0]][axis + 2 * side[1]]
+
+        def group(side, parent=parent):
+            while parent[side] != side:
+                side = parent[side]
+            return side
+
+        for number, side in enumerate(sides):
+            for mate in sides[number + 1:]:
+                a, b = rects[side[0]], rects[mate[0]]
+                if (abs(place(side) - place(mate)) <= touch
+                        and min(a[other + 2], b[other + 2]) - max(a[other], b[other]) >= -touch):
+                    parent[group(side)] = group(mate)
+        members: dict = {}
+        for side in sides:
+            members.setdefault(group(side), []).append(side)
+
+        for high in (1, 0):  # towards the right or the top, then the left or the bottom
+            limit = max(rect[axis + 2] for rect in rects) if high else min(rect[axis] for rect in rects)
+            depths: dict = {}
+
+            def depth(key, high=high, limit=limit, depths=depths, members=members, group=group, place=place,
+                      axis=axis) -> int:
+                """Room that the editors beyond a border need when they are thin."""
+                if key not in depths:
+                    depths[key] = 0
+                    needed = 0
+                    for index, side_high in members[key]:
+                        if side_high == high:
+                            continue
+                        size = min(thin, rects[index][axis + 2] - rects[index][axis])
+                        beyond = (index, high)
+                        if abs(place(beyond) - limit) > touch:
+                            size += 3 + depth(group(beyond))
+                        needed = max(needed, size)
+                    depths[key] = needed
+                return depths[key]
+
+            if abs(place((main, high)) - limit) <= touch:
+                continue
+            depth(group((main, high)))
+            for key, needed in depths.items():
+                side = members[key][0]
+                start = place(side)
+                end = limit - needed if high else limit + needed
+                if (end - start) * (1 if high else -1) > 0:
+                    across = max((item[0] for item in members[key]),
+                                 key=lambda index: rects[index][other + 2] - rects[index][other])
+                    borders.append(_Border(axis, side, across, start, end, needed))
+    return borders
+
+
+def _hold_borders(window) -> bool:
+    """Let ``screen.area_move`` run wherever the pointer is.
+
+    Blender allows it only when no region is under the pointer. Entering and
+    leaving the full screen clears that, and nothing is drawn in between.
+    """
+    def allowed() -> bool:
+        with bpy.context.temp_override(window=window, screen=window.screen):
+            return bpy.ops.screen.area_move.poll()
+
+    if allowed():
+        return True
+    for _step in range(2):
+        area = max(window.screen.areas, key=lambda item: item.width * item.height)
+        region = next(item for item in area.regions if item.type == "WINDOW")
+        with bpy.context.temp_override(window=window, screen=window.screen, area=area, region=region):
+            bpy.ops.screen.screen_full_area()
+    return allowed()
 
 
 class _Growth:
-    """The Viewport on its way to full screen, or back when it is there."""
+    def __init__(self, window, area) -> None:
+        rects = _rects(window.screen)
+        thin = round(30.0 * max(0.5, float(bpy.context.preferences.system.ui_scale)))
+        # Editors are looked up again at each step: only names and numbers are kept.
+        self.window_ptr = window.as_pointer()
+        self.screen = window.screen.name
+        self.kinds = [item.type for item in window.screen.areas]
+        self.borders = _find_borders(rects, rects.index((area.x, area.y, area.x + area.width, area.y + area.height)),
+                                     thin)
+        self.done = None
+        self.back = False
+        self.seconds = _GROW_SECONDS
+        self.started = 0.0
+        self.settling = 0
 
-    def __init__(self, window, area, done) -> None:
-        self.window, self.area, self.done = window, area, done
-        self.region = _main_region(area)
-        self.space_ptr = area.spaces.active.as_pointer()
-        self.back = bool(window.screen.show_fullscreen)
-        self.small = self.big = _area_rect(area)
-        if not self.back:
-            areas = tuple(window.screen.areas)
-            left, bottom = min(item.x for item in areas), min(item.y for item in areas)
-            self.big = (left, bottom, max(item.x + item.width for item in areas) - left,
-                        max(item.y + item.height for item in areas) - bottom)
-        self.picture = None
-        # Cycles would start its render again just for the picture.
-        self.failed = area.spaces.active.shading.type == "RENDERED" and bpy.context.engine == "CYCLES"
-        self.swapped = False
-        self.asked, self.started = time.monotonic(), 0.0
-        space = bpy.types.SpaceView3D
-        self.handlers = [(space, space.draw_handler_add(self._take_picture, (), "WINDOW", "POST_PIXEL"), "WINDOW")]
-        area.tag_redraw()
+    def run(self, done, *, back: bool = False) -> None:
+        global _GROWTH
+        self.done, self.back = done, back
+        self.started, self.settling = 0.0, 0
+        _GROWTH = self
+        if not bpy.app.timers.is_registered(_growth_tick):
+            # Always from a timer: never while an operator runs in one of the editors.
+            bpy.app.timers.register(_growth_tick, first_interval=0.0)
 
-    def _swap(self) -> None:
-        with bpy.context.temp_override(window=self.window, screen=self.window.screen, area=self.area,
-                                       region=_main_region(self.area)):
-            bpy.ops.screen.screen_full_area()
-        self.swapped = True
+    def undo(self) -> None:
+        """Put the borders back at once, even while the add-on is going away."""
+        self.back, self.seconds, self.settling = True, 0.0, 0
 
-    # -- drawing --------------------------------------------------------------
-    def _take_picture(self) -> None:
-        context = bpy.context
-        if self.picture is not None or self.failed or context.region != self.region:
-            return
-        try:
-            # A square picture has what the Viewport shows at every proportion:
-            # Blender fits the view to the longer side of the editor.
-            region, view = context.region, context.region_data
-            longest = max(region.width, region.height)
-            size = min(_PICTURE_MAX, max(self.big[2], self.big[3]))
-            window_matrix = Matrix.Diagonal((region.width / longest, region.height / longest, 1.0, 1.0)) \
-                @ view.window_matrix
-            picture = gpu.types.GPUOffScreen(size, size)
-            picture.draw_view3d(context.scene, context.view_layer, context.space_data, region,
-                                view.view_matrix, window_matrix, do_color_management=True)
-            self.picture = picture
-        except Exception as exc:
-            self.failed = True
-            print(f"[{OWNER}] splash: could not animate the Viewport: {exc}")
+        def tick():
+            try:
+                return self.step()
+            except Exception as exc:
+                print(f"[{OWNER}] splash: could not move the editors: {exc}")
+                return None
 
-    def _draw(self) -> None:
-        elapsed = time.monotonic() - self.started
-        if self.picture is None or not self.started or elapsed > _GROW_SECONDS + 1.0:
-            return
-        context = bpy.context
-        area, region = context.area, context.region
-        if context.window != self.window or area is None or region is None:
-            return
-        progress = _clamp01(elapsed / _GROW_SECONDS)
-        progress = 1.0 - progress if self.back else progress
-        amount = _ease_in_out_cubic(progress)
-        x, y, w, h = (a + (b - a) * amount for a, b in zip(self.small, self.big, strict=True))
-        x, y = x - region.x, y - region.y
-        if x >= region.width or y >= region.height or x + w <= 0.0 or y + h <= 0.0:
-            return
-        in_view = area.type == "VIEW_3D" and region.type == "WINDOW"
-        # The Viewport's own header and toolbar fade out as it leaves its place.
-        alpha = _clamp01(progress / 0.3) if area == self.area and not in_view else 1.0
-        u, v = w / max(w, h) * 0.5, h / max(w, h) * 0.5
-        shader = _picture_shader()
-        batch = batch_for_shader(shader, "TRI_FAN", {
-            "pos": ((x, y), (x + w, y), (x + w, y + h), (x, y + h)),
-            "texCoord": ((0.5 - u, 0.5 - v), (0.5 + u, 0.5 - v), (0.5 + u, 0.5 + v), (0.5 - u, 0.5 + v)),
-        })
-        gpu.state.blend_set("ALPHA" if alpha < 1.0 else "NONE")
-        shader.bind()
-        shader.uniform_sampler("image", self.picture.texture_color)
-        # A 3D View converts what is drawn over it for the display, the others do not.
-        shader.uniform_float("exponent", 2.2 if in_view else 1.0)
-        shader.uniform_float("alpha", alpha)
-        batch.draw(shader)
-        gpu.state.blend_set("NONE")
+        bpy.app.timers.register(tick, first_interval=0.0)
 
-    def _redraw(self) -> None:
-        for area in self.window.screen.areas:
-            for region in area.regions:
-                region.tag_redraw()
-
-    # -- clock ------------------------------------------------------------------
-    def _start(self) -> bool:
-        if self.back:
-            self._swap()
-            self.area = next((area for area in self.window.screen.areas
-                              if area.type == "VIEW_3D" and area.spaces.active.as_pointer() == self.space_ptr), None)
-            if self.area is None:
-                return False  # the layout is back; there is no place to shrink to
-            self.small = _area_rect(self.area)
-        seen = set()
-        for area in self.window.screen.areas:
-            space = type(area.spaces.active)
-            for kind in {region.type for region in area.regions}:
-                if (space, kind) in seen:
-                    continue
-                seen.add((space, kind))
-                try:
-                    self.handlers.append((space, space.draw_handler_add(self._draw, (), kind, "POST_PIXEL"), kind))
-                except _ERRORS:
-                    continue  # an editor that cannot be drawn over is covered at the end
-        self.started = time.monotonic()
-        self._redraw()
-        return True
+    def _move(self, window, border, rects, goal: int) -> bool:
+        """Bring a border to ``goal``; whether it was already there."""
+        axis, other = border.axis, 1 - border.axis
+        place = rects[border.side[0]][axis + 2 * border.side[1]]
+        # Two borders that meet would become one for Blender.
+        taken = {rect[axis + 2 * high] + shift for index, rect in enumerate(rects) for high in (0, 1)
+                 for shift in range(-4, 5) if abs(rect[axis + 2 * high] - place) > 8}
+        if goal != border.start:
+            step = 1 if place > goal else -1
+            while goal in taken and goal != place:
+                goal += step
+        if goal == place:
+            return True
+        along = (rects[border.across][other] + rects[border.across][other + 2]) // 2
+        # The border itself lies in the gap beside the editor.
+        point = (place - 1 + 2 * border.side[1], along)
+        if axis:
+            point = (along, place - 1 + 2 * border.side[1])
+        if _hold_borders(window):
+            with bpy.context.temp_override(window=window, screen=window.screen):
+                bpy.ops.screen.area_move(x=point[0], y=point[1], delta=goal - place)
+        return False
 
     def step(self):
-        """One tick: seconds until the next one, ``None`` at the end."""
-        now = time.monotonic()
-        if not self.started:
-            if self.failed or now - self.asked > _PICTURE_SECONDS:
-                self._swap()
-                return None
-            if self.picture is None:
-                self.area.tag_redraw()
-                return 0.005
-            return 0.005 if self._start() else None
-        if now - self.started >= _GROW_SECONDS:
-            if not self.back:
-                self._swap()
+        """One frame: seconds until the next one, ``None`` at the end."""
+        window = next((item for item in bpy.context.window_manager.windows if item.as_pointer() == self.window_ptr),
+                      None)
+        if window is None:
             return None
-        self._redraw()
-        return 0.005
-
-    def clear(self) -> None:
-        for space, handler, kind in self.handlers:
-            try:
-                space.draw_handler_remove(handler, kind)
-            except _ERRORS:
-                pass
-        self.handlers.clear()
-        self.picture = None
-        try:
-            self._redraw()
-        except _ERRORS:
-            pass
+        if window.screen.name != self.screen:
+            return 0.25  # another workspace or a full screen: go on when it is back
+        if [area.type for area in window.screen.areas] != self.kinds:
+            return None
+        now = time.monotonic()
+        self.started = self.started or now
+        progress = _clamp01((now - self.started) / self.seconds) if self.seconds else 1.0
+        amount = _ease_in_out_cubic(1.0 - progress if self.back else progress)
+        still = True
+        # Growing, the outer borders make room first; shrinking, the inner ones do.
+        for border in sorted(self.borders, key=lambda item: item.depth, reverse=self.back):
+            goal = round(border.start + (border.end - border.start) * amount)
+            still = self._move(window, border, _rects(window.screen), goal) and still
+        if progress >= 1.0:
+            self.settling += 1
+            if still or self.settling > (_SETTLE_TICKS if self.back else 2):
+                return None
+        return 0.004
 
 
 def _growth_tick():
@@ -1416,46 +1418,47 @@ def _growth_tick():
     try:
         delay = growth.step()
     except Exception as exc:  # for example the window was closed meanwhile
-        print(f"[{OWNER}] splash: could not animate the Viewport: {exc}")
+        print(f"[{OWNER}] splash: could not move the editors: {exc}")
         delay = None
-    if delay is None:
+    if delay is None and _GROWTH is growth:
         _GROWTH = None
-        growth.clear()
-        growth.done()
+        done, growth.done = growth.done, None
+        if done is not None:
+            done()
+        return 0.0 if _GROWTH is not None else None
     return delay
 
 
-def _grow(window, area, done) -> None:
-    """Move the Viewport to or from full screen, then call ``done``."""
-    global _GROWTH
-    _GROWTH = _Growth(window, area, done)
-    # Persistent: opening a file meanwhile must still end the movement.
-    bpy.app.timers.register(_growth_tick, first_interval=0.0, persistent=True)
+def _make_growth(window, area):
+    """The movement that gives the cards room, ``None`` when there is none to make."""
+    try:
+        if area.type != "VIEW_3D" or window.screen.show_fullscreen:
+            return None
+        growth = _Growth(window, area)
+    except _ERRORS:
+        return None
+    return growth if growth.borders else None
 
 
-def _cancel_growth() -> None:
-    """End a movement at once: always with the layout as it was."""
-    global _GROWTH
-    growth, _GROWTH = _GROWTH, None
-    if growth is None:
-        return
-    growth.clear()
-    # Reached only when the add-on is turned off or another copy closes this one.
-    if growth.back and not growth.swapped:
-        _swap_soon(growth)
+def _shrink_back(done=None, *, animate: bool = True) -> None:
+    global _GROWTH, _ROOM
+    room, _ROOM = _ROOM, None
+    if not animate:
+        room = room or _GROWTH  # it may be on its way back already
+        _GROWTH = None
+        if room is not None:
+            room.undo()
+    elif room is not None:
+        room.run(done, back=True)
+    elif done is not None:
+        done()
 
 
-def _swap_soon(growth) -> None:
-    growth.clear()
-
-    def swap():
-        try:
-            growth._swap()
-        except _ERRORS as exc:
-            print(f"[{OWNER}] splash: could not leave the full screen: {exc}")
-
-    # Never from inside an operator or a draw: it frees the editor they run in.
-    bpy.app.timers.register(swap, first_interval=0.0)
+@bpy.app.handlers.persistent
+def _drop_growth(*_args) -> None:
+    """A file was opened: its editors are other ones."""
+    global _GROWTH, _ROOM
+    _GROWTH = _ROOM = None
 
 
 # -----------------------------------------------------------------------------
@@ -1507,18 +1510,20 @@ class _SplashModal:
         if target is None or blf is None:
             return {"CANCELLED"}
         window, area, region = target
-        if _GROWTH is not None:
+        if _GROWTH is not None and _GROWTH.screen == window.screen.name:
             # Still shrinking back from the last time: open again after that.
             before, auto = _GROWTH.done, bool(self.auto)
 
             def done() -> None:
-                before()
+                if before is not None:
+                    before()
                 open_splash(None, tab or None, auto=auto)
 
             _GROWTH.done = done
             return {"FINISHED"}
-        if not self.grown and _can_grow(window, area):
-            self._make_room(window, area, tab, bool(self.auto))
+        growth = None if self.grown or _GROWTH is not None else _make_growth(window, area)
+        if growth is not None:
+            self._make_room(growth, window, tab, bool(self.auto))
             return {"FINISHED"}
         pending = tuple(_pending_ids()) if self.auto else ()
         if not tab:
@@ -1543,7 +1548,7 @@ class _SplashModal:
         return {"RUNNING_MODAL"}
 
     @staticmethod
-    def _make_room(window, area, tab, auto) -> None:
+    def _make_room(growth, window, tab, auto) -> None:
         """Grow the Viewport, then open the splash on it."""
         asked = {"tab": tab, "auto": auto}
 
@@ -1553,21 +1558,24 @@ class _SplashModal:
 
         def close() -> None:
             _registry()["active"] = None
-            _cancel_growth()
+            _shrink_back(animate=False)
 
         def done() -> None:
             _registry()["active"] = None
             try:
-                full = bool(window.screen.show_fullscreen)
                 target = _target(bpy.context)
                 category, name = SPLASH_IDNAME.split(".", 1)
                 with bpy.context.temp_override(window=window, area=target[1], region=target[2]):
-                    getattr(getattr(bpy.ops, category), name)("INVOKE_DEFAULT", grown=full, **asked)
+                    getattr(getattr(bpy.ops, category), name)("INVOKE_DEFAULT", grown=True, **asked)
             except _ERRORS as exc:
                 print(f"[{OWNER}] could not open the splash: {exc}")
+            if _OPERATOR is None:
+                _shrink_back()
 
+        global _ROOM
+        _ROOM = growth
         _registry()["active"] = {"owner": OWNER, "api": API, "show": show, "close": close}
-        _grow(window, area, done)
+        growth.run(done)
 
     # -- called by other copies through the registry --------------------
     def _show(self, tab, pending=()) -> None:
@@ -1637,17 +1645,7 @@ class _SplashModal:
             if idname:
                 bpy.app.timers.register(lambda: _open_operator(idname), first_interval=0.05)
 
-        resolved = _resolve(self.window_ptr, self.area_ptr) if self.grown else None
-        self.grown = False
-        try:
-            if resolved is None or not resolved[0].screen.show_fullscreen:
-                after()
-            elif animate:
-                _grow(resolved[0], resolved[1], after)
-            else:
-                _swap_soon(_Growth(resolved[0], resolved[1], after))
-        except _ERRORS as exc:
-            print(f"[{OWNER}] splash: could not leave the full screen: {exc}")
+        _shrink_back(after, animate=animate)
 
     def _start_close(self, *, fade: bool = False) -> None:
         if self.state.closing:
@@ -1985,8 +1983,9 @@ def register(*, version: str | None = None, pending=None, mark_seen=None, auto: 
         "mark_seen": mark_seen or _file_mark_seen,
     })
     _join()
-    if _join not in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.append(_join)
+    for handler in (_join, _drop_growth):
+        if handler not in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.append(handler)
     menu = getattr(bpy.types, "TOPBAR_MT_blender", None)
     if menu is not None:
         try:
@@ -2013,12 +2012,13 @@ def unregister() -> None:
         except _ERRORS:
             pass
         _registry()["active"] = None
-    _cancel_growth()
+    _shrink_back(animate=False)
     _OPERATOR = None
     _providers().pop(OWNER, None)
     _JOINED.clear()
-    if _join in bpy.app.handlers.load_post:
-        bpy.app.handlers.load_post.remove(_join)
+    for handler in (_join, _drop_growth):
+        if handler in bpy.app.handlers.load_post:
+            bpy.app.handlers.load_post.remove(handler)
     try:
         if bpy.app.timers.is_registered(_auto_tick):
             bpy.app.timers.unregister(_auto_tick)
