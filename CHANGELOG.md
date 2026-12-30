@@ -8,6 +8,7 @@ All notable public changes to Frame By Plane are documented here.
 
 - **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.
 - **Smoother timeline with Mesh Wiggle:** Wiggle moves to its next step before Blender evaluates the frame, so stepped frames are no longer evaluated twice. Image sources and material animation are re-checked per layer only after an edit (and every 2-3 seconds). In the same scene a frame takes about 16 ms instead of 21 and the slow ones about 20 ms instead of 36.
+- **Smoother timeline with Animate on mesh effects:** Wind, Sculpt Waves, Paper Shards and the other mesh effects with Animate also take their next step before Blender evaluates the frame. With 30 layers and animated Wind and Sculpt Waves on every third one, stepped frames take about 17-22 ms instead of 31-34.
 
 ## [10.1.0] - Unreleased
 
