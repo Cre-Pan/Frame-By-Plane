@@ -1,6 +1,8 @@
 """Welcome splash: a deck of cards, one for Frame By Plane and one per add-on.
 
-A ``POST_PIXEL`` handler draws the deck in the largest editor of the window.
+The 3D Viewport grows to full screen, the cards appear on it, and once they are
+gone it shrinks back to its place. Without a Viewport the deck is drawn in the
+largest editor of the window. A ``POST_PIXEL`` handler draws it.
 The front card has an illustration, what the add-on does and its news; the
 cards behind peek out above it with their name. The arrows, the wheel, the
 arrow keys or a click on a card behind flip through the deck, which ends at its
@@ -1184,10 +1186,11 @@ def _target(context):
             continue
         if not areas:
             continue
-        # A 3D View or an Image Editor is preferred when it is large enough.
+        # A 3D Viewport of any size, as it grows to full screen; then an Image
+        # Editor when it is large enough.
         largest = max(area.width * area.height for area in areas)
-        preferred = [area for area in areas if area.type in {"VIEW_3D", "IMAGE_EDITOR"}
-                     and area.width * area.height >= largest * 0.45]
+        preferred = [area for area in areas if area.type == "VIEW_3D"] or [
+            area for area in areas if area.type == "IMAGE_EDITOR" and area.width * area.height >= largest * 0.45]
         area = max(preferred or areas, key=lambda item: item.width * item.height)
         region = next((item for item in area.regions if item.type == "WINDOW"), None)
         if region is not None:
@@ -1207,6 +1210,251 @@ def _resolve(window_ptr: int, area_ptr: int):
     except _ERRORS:
         pass
     return None
+
+
+# -----------------------------------------------------------------------------
+# Room for the cards: the 3D Viewport grows to full screen before they appear
+# and shrinks back to its place after they are gone. Blender swaps the layout
+# itself (as with Ctrl+Space), so it comes back exactly as it was; a picture of
+# the Viewport drawn over the editors shows the movement.
+
+_GROW_SECONDS = 0.5
+_PICTURE_SECONDS = 0.6  # give up on the picture after this long
+_PICTURE_MAX = 2560
+_PICTURE_SHADER = None
+_GROWTH = None
+
+
+def _picture_shader():
+    global _PICTURE_SHADER
+    if _PICTURE_SHADER is None:
+        info = gpu.types.GPUShaderCreateInfo()
+        info.push_constant("MAT4", "ModelViewProjectionMatrix")
+        info.push_constant("FLOAT", "exponent")
+        info.push_constant("FLOAT", "alpha")
+        info.sampler(0, "FLOAT_2D", "image")
+        info.vertex_in(0, "VEC2", "pos")
+        info.vertex_in(1, "VEC2", "texCoord")
+        interface = gpu.types.GPUStageInterfaceInfo(f"{OWNER}_splash_growth")
+        interface.smooth("VEC2", "uv")
+        info.vertex_out(interface)
+        info.fragment_out(0, "VEC4", "fragColor")
+        info.vertex_source(
+            "void main() { uv = texCoord; gl_Position = ModelViewProjectionMatrix * vec4(pos, 0.0, 1.0); }")
+        info.fragment_source(
+            "void main() { fragColor = vec4(pow(max(texture(image, uv).rgb, vec3(0.0)), vec3(exponent)), alpha); }")
+        _PICTURE_SHADER = gpu.shader.create_from_info(info)
+    return _PICTURE_SHADER
+
+
+def _area_rect(area):
+    return (area.x, area.y, area.width, area.height)
+
+
+def _main_region(area):
+    return next((region for region in area.regions if region.type == "WINDOW"), None)
+
+
+def _can_grow(window, area) -> bool:
+    try:
+        return (area.type == "VIEW_3D" and not window.screen.show_fullscreen and len(window.screen.areas) > 1
+                and not area.spaces.active.region_quadviews)
+    except _ERRORS:
+        return False
+
+
+class _Growth:
+    """The Viewport on its way to full screen, or back when it is there."""
+
+    def __init__(self, window, area, done) -> None:
+        self.window, self.area, self.done = window, area, done
+        self.region = _main_region(area)
+        self.space_ptr = area.spaces.active.as_pointer()
+        self.back = bool(window.screen.show_fullscreen)
+        self.small = self.big = _area_rect(area)
+        if not self.back:
+            areas = tuple(window.screen.areas)
+            left, bottom = min(item.x for item in areas), min(item.y for item in areas)
+            self.big = (left, bottom, max(item.x + item.width for item in areas) - left,
+                        max(item.y + item.height for item in areas) - bottom)
+        self.picture = None
+        # Cycles would start its render again just for the picture.
+        self.failed = area.spaces.active.shading.type == "RENDERED" and bpy.context.engine == "CYCLES"
+        self.swapped = False
+        self.asked, self.started = time.monotonic(), 0.0
+        space = bpy.types.SpaceView3D
+        self.handlers = [(space, space.draw_handler_add(self._take_picture, (), "WINDOW", "POST_PIXEL"), "WINDOW")]
+        area.tag_redraw()
+
+    def _swap(self) -> None:
+        with bpy.context.temp_override(window=self.window, screen=self.window.screen, area=self.area,
+                                       region=_main_region(self.area)):
+            bpy.ops.screen.screen_full_area()
+        self.swapped = True
+
+    # -- drawing --------------------------------------------------------------
+    def _take_picture(self) -> None:
+        context = bpy.context
+        if self.picture is not None or self.failed or context.region != self.region:
+            return
+        try:
+            # A square picture has what the Viewport shows at every proportion:
+            # Blender fits the view to the longer side of the editor.
+            region, view = context.region, context.region_data
+            longest = max(region.width, region.height)
+            size = min(_PICTURE_MAX, max(self.big[2], self.big[3]))
+            window_matrix = Matrix.Diagonal((region.width / longest, region.height / longest, 1.0, 1.0)) \
+                @ view.window_matrix
+            picture = gpu.types.GPUOffScreen(size, size)
+            picture.draw_view3d(context.scene, context.view_layer, context.space_data, region,
+                                view.view_matrix, window_matrix, do_color_management=True)
+            self.picture = picture
+        except Exception as exc:
+            self.failed = True
+            print(f"[{OWNER}] splash: could not animate the Viewport: {exc}")
+
+    def _draw(self) -> None:
+        elapsed = time.monotonic() - self.started
+        if self.picture is None or not self.started or elapsed > _GROW_SECONDS + 1.0:
+            return
+        context = bpy.context
+        area, region = context.area, context.region
+        if context.window != self.window or area is None or region is None:
+            return
+        progress = _clamp01(elapsed / _GROW_SECONDS)
+        progress = 1.0 - progress if self.back else progress
+        amount = _ease_in_out_cubic(progress)
+        x, y, w, h = (a + (b - a) * amount for a, b in zip(self.small, self.big, strict=True))
+        x, y = x - region.x, y - region.y
+        if x >= region.width or y >= region.height or x + w <= 0.0 or y + h <= 0.0:
+            return
+        in_view = area.type == "VIEW_3D" and region.type == "WINDOW"
+        # The Viewport's own header and toolbar fade out as it leaves its place.
+        alpha = _clamp01(progress / 0.3) if area == self.area and not in_view else 1.0
+        u, v = w / max(w, h) * 0.5, h / max(w, h) * 0.5
+        shader = _picture_shader()
+        batch = batch_for_shader(shader, "TRI_FAN", {
+            "pos": ((x, y), (x + w, y), (x + w, y + h), (x, y + h)),
+            "texCoord": ((0.5 - u, 0.5 - v), (0.5 + u, 0.5 - v), (0.5 + u, 0.5 + v), (0.5 - u, 0.5 + v)),
+        })
+        gpu.state.blend_set("ALPHA" if alpha < 1.0 else "NONE")
+        shader.bind()
+        shader.uniform_sampler("image", self.picture.texture_color)
+        # A 3D View converts what is drawn over it for the display, the others do not.
+        shader.uniform_float("exponent", 2.2 if in_view else 1.0)
+        shader.uniform_float("alpha", alpha)
+        batch.draw(shader)
+        gpu.state.blend_set("NONE")
+
+    def _redraw(self) -> None:
+        for area in self.window.screen.areas:
+            for region in area.regions:
+                region.tag_redraw()
+
+    # -- clock ------------------------------------------------------------------
+    def _start(self) -> bool:
+        if self.back:
+            self._swap()
+            self.area = next((area for area in self.window.screen.areas
+                              if area.type == "VIEW_3D" and area.spaces.active.as_pointer() == self.space_ptr), None)
+            if self.area is None:
+                return False  # the layout is back; there is no place to shrink to
+            self.small = _area_rect(self.area)
+        seen = set()
+        for area in self.window.screen.areas:
+            space = type(area.spaces.active)
+            for kind in {region.type for region in area.regions}:
+                if (space, kind) in seen:
+                    continue
+                seen.add((space, kind))
+                try:
+                    self.handlers.append((space, space.draw_handler_add(self._draw, (), kind, "POST_PIXEL"), kind))
+                except _ERRORS:
+                    continue  # an editor that cannot be drawn over is covered at the end
+        self.started = time.monotonic()
+        self._redraw()
+        return True
+
+    def step(self):
+        """One tick: seconds until the next one, ``None`` at the end."""
+        now = time.monotonic()
+        if not self.started:
+            if self.failed or now - self.asked > _PICTURE_SECONDS:
+                self._swap()
+                return None
+            if self.picture is None:
+                self.area.tag_redraw()
+                return 0.005
+            return 0.005 if self._start() else None
+        if now - self.started >= _GROW_SECONDS:
+            if not self.back:
+                self._swap()
+            return None
+        self._redraw()
+        return 0.005
+
+    def clear(self) -> None:
+        for space, handler, kind in self.handlers:
+            try:
+                space.draw_handler_remove(handler, kind)
+            except _ERRORS:
+                pass
+        self.handlers.clear()
+        self.picture = None
+        try:
+            self._redraw()
+        except _ERRORS:
+            pass
+
+
+def _growth_tick():
+    global _GROWTH
+    growth = _GROWTH
+    if growth is None:
+        return None
+    try:
+        delay = growth.step()
+    except Exception as exc:  # for example the window was closed meanwhile
+        print(f"[{OWNER}] splash: could not animate the Viewport: {exc}")
+        delay = None
+    if delay is None:
+        _GROWTH = None
+        growth.clear()
+        growth.done()
+    return delay
+
+
+def _grow(window, area, done) -> None:
+    """Move the Viewport to or from full screen, then call ``done``."""
+    global _GROWTH
+    _GROWTH = _Growth(window, area, done)
+    # Persistent: opening a file meanwhile must still end the movement.
+    bpy.app.timers.register(_growth_tick, first_interval=0.0, persistent=True)
+
+
+def _cancel_growth() -> None:
+    """End a movement at once: always with the layout as it was."""
+    global _GROWTH
+    growth, _GROWTH = _GROWTH, None
+    if growth is None:
+        return
+    growth.clear()
+    # Reached only when the add-on is turned off or another copy closes this one.
+    if growth.back and not growth.swapped:
+        _swap_soon(growth)
+
+
+def _swap_soon(growth) -> None:
+    growth.clear()
+
+    def swap():
+        try:
+            growth._swap()
+        except _ERRORS as exc:
+            print(f"[{OWNER}] splash: could not leave the full screen: {exc}")
+
+    # Never from inside an operator or a draw: it frees the editor they run in.
+    bpy.app.timers.register(swap, first_interval=0.0)
 
 
 # -----------------------------------------------------------------------------
@@ -1258,6 +1506,19 @@ class _SplashModal:
         if target is None or blf is None:
             return {"CANCELLED"}
         window, area, region = target
+        if _GROWTH is not None:
+            # Still shrinking back from the last time: open again after that.
+            before, auto = _GROWTH.done, bool(self.auto)
+
+            def done() -> None:
+                before()
+                open_splash(None, tab or None, auto=auto)
+
+            _GROWTH.done = done
+            return {"FINISHED"}
+        if not self.grown and _can_grow(window, area):
+            self._make_room(window, area, tab, bool(self.auto))
+            return {"FINISHED"}
         pending = tuple(_pending_ids()) if self.auto else ()
         if not tab:
             tab = pending[0] if pending else (OWNER if OWNER in TABS else TABS[0])
@@ -1268,6 +1529,7 @@ class _SplashModal:
         self.pan = self.pan_time = self.scroll_time = 0.0
         self.frame_timer = None
         self.window = window
+        self.then = ""  # operator to open once the splash is gone
         space = getattr(bpy.types, _SPACES.get(area.type, ""), None)
         if space is None:
             return {"CANCELLED"}
@@ -1278,6 +1540,33 @@ class _SplashModal:
         _registry()["active"] = {"owner": OWNER, "api": API, "show": self._show, "close": self._close_now}
         self._refresh()
         return {"RUNNING_MODAL"}
+
+    @staticmethod
+    def _make_room(window, area, tab, auto) -> None:
+        """Grow the Viewport, then open the splash on it."""
+        asked = {"tab": tab, "auto": auto}
+
+        def show(other, pending=()) -> None:
+            asked["tab"] = other or asked["tab"]
+            asked["auto"] = asked["auto"] or bool(pending)
+
+        def close() -> None:
+            _registry()["active"] = None
+            _cancel_growth()
+
+        def done() -> None:
+            _registry()["active"] = None
+            try:
+                full = bool(window.screen.show_fullscreen)
+                target = _target(bpy.context)
+                category, name = SPLASH_IDNAME.split(".", 1)
+                with bpy.context.temp_override(window=window, area=target[1], region=target[2]):
+                    getattr(getattr(bpy.ops, category), name)("INVOKE_DEFAULT", grown=full, **asked)
+            except _ERRORS as exc:
+                print(f"[{OWNER}] could not open the splash: {exc}")
+
+        _registry()["active"] = {"owner": OWNER, "api": API, "show": show, "close": close}
+        _grow(window, area, done)
 
     # -- called by other copies through the registry --------------------
     def _show(self, tab, pending=()) -> None:
@@ -1315,9 +1604,10 @@ class _SplashModal:
                 pass
             self.frame_timer = None
 
-    def _finish(self, context) -> None:
+    def _finish(self, context, *, animate: bool = True) -> None:
         global _OPERATOR
         del context
+        self._give_back(animate)
         if getattr(self, "handle", None) is not None:
             try:
                 self.space.draw_handler_remove(self.handle, "WINDOW")
@@ -1337,6 +1627,26 @@ class _SplashModal:
             _OPERATOR = None
         pending, self.state.pending = tuple(self.state.pending), set()
         _mark_seen(pending)
+
+    def _give_back(self, animate: bool) -> None:
+        """Return the Viewport to its place, then open what a button asked for."""
+        idname, self.then = getattr(self, "then", ""), ""
+
+        def after() -> None:
+            if idname:
+                bpy.app.timers.register(lambda: _open_operator(idname), first_interval=0.05)
+
+        resolved = _resolve(self.window_ptr, self.area_ptr) if self.grown else None
+        self.grown = False
+        try:
+            if resolved is None or not resolved[0].screen.show_fullscreen:
+                after()
+            elif animate:
+                _grow(resolved[0], resolved[1], after)
+            else:
+                _swap_soon(_Growth(resolved[0], resolved[1], after))
+        except _ERRORS as exc:
+            print(f"[{OWNER}] splash: could not leave the full screen: {exc}")
 
     def _start_close(self, *, fade: bool = False) -> None:
         if self.state.closing:
@@ -1362,12 +1672,8 @@ class _SplashModal:
         elif key == "report":
             _open_url(SUPPORT_URL)
         elif key in _OPERATORS:
+            self.then = _OPERATORS[key]
             self._start_close(fade=True)
-            idname = _OPERATORS[key]
-            try:
-                bpy.app.timers.register(lambda: _open_operator(idname), first_interval=_CLOSE_SECONDS + 0.05)
-            except _ERRORS:
-                pass
         self._refresh()
 
     def _scroll(self, event) -> None:
@@ -1488,6 +1794,7 @@ def _classes():
             "__annotations__": {
                 "tab": StringProperty(name="Tab", default="", options={"SKIP_SAVE", "HIDDEN"}),
                 "auto": BoolProperty(name="After Update", default=False, options={"SKIP_SAVE", "HIDDEN"}),
+                "grown": BoolProperty(name="Viewport Grown", default=False, options={"SKIP_SAVE", "HIDDEN"}),
             },
         },
     )
@@ -1609,7 +1916,8 @@ def schedule_auto(delay: float = 1.0) -> bool:
     _AUTO["deadline"] = time.monotonic() + _AUTO_WINDOW_SECONDS + delay
     _AUTO["scheduled"] = True
     try:
-        bpy.app.timers.register(_auto_tick, first_interval=max(0.0, float(delay)))
+        # Persistent: Blender may be starting with a file to open.
+        bpy.app.timers.register(_auto_tick, first_interval=max(0.0, float(delay)), persistent=True)
     except _ERRORS:
         _AUTO["scheduled"] = False
         return False
@@ -1642,6 +1950,15 @@ def _menu_draw(self, context):
 # -----------------------------------------------------------------------------
 # Registration
 
+_JOINED: dict = {}
+
+
+@bpy.app.handlers.persistent
+def _join(*_args) -> None:
+    """Join the shared registry, again after each file: Blender empties it."""
+    if _JOINED:
+        _providers()[OWNER] = _JOINED
+
 
 def register(*, version: str | None = None, pending=None, mark_seen=None, auto: bool = True) -> None:
     """Register this add-on's splash operator and join the shared registry.
@@ -1658,14 +1975,17 @@ def register(*, version: str | None = None, pending=None, mark_seen=None, auto: 
         except ValueError:
             bpy.utils.unregister_class(getattr(bpy.types, cls.__name__))
             bpy.utils.register_class(cls)
-    _providers()[OWNER] = {
+    _JOINED.update({
         "id": OWNER,
         "api": API,
         "version": str(version or OWNER_VERSION),
         "idname": SPLASH_IDNAME,
         "pending": pending or _file_pending,
         "mark_seen": mark_seen or _file_mark_seen,
-    }
+    })
+    _join()
+    if _join not in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.append(_join)
     menu = getattr(bpy.types, "TOPBAR_MT_blender", None)
     if menu is not None:
         try:
@@ -1688,12 +2008,16 @@ def unregister() -> None:
             if operator is not None:
                 # Close without marking: an update reloads us and shows it again.
                 operator.state.pending = set()
-                operator._finish(None)
+                operator._finish(None, animate=False)
         except _ERRORS:
             pass
         _registry()["active"] = None
+    _cancel_growth()
     _OPERATOR = None
     _providers().pop(OWNER, None)
+    _JOINED.clear()
+    if _join in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_join)
     try:
         if bpy.app.timers.is_registered(_auto_tick):
             bpy.app.timers.unregister(_auto_tick)
