@@ -23,8 +23,9 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 ### Welcome splash
 
-- **A description behind an info button:** each card has an info button beside its title (or the I key) that lays a short description of the add-on over the illustration; a click on it, Esc or another card closes it.
-- **More news on each card:** up to four lines about the version of that add-on, in English and Italian. The splash `API` is 4.
+- **A description behind an info button:** the info button beside the title (or the I key) smoothly raises the title and fades in a short description of the add-on below it; a click on it, Esc or another card puts everything back the same way.
+- **More news on each card:** up to four lines about the version of that add-on.
+- **The cards speak seven languages:** English, Italian, Spanish, French, German, Japanese and Simplified Chinese, from Blender's language setting. The splash `API` is 4.
 - **The splash is now a deck of cards:** one card per add-on in the style of the 7.1 to 9.0 release splashes, with an illustration, the news in the middle and the links and the Tutorial button on the right. Version number and button take their colour from the illustration. The cards behind peek out above the front one with their name; the arrows, the mouse wheel, the arrow keys or a click on a card behind flip through them up to the last one; the X, Esc or a click outside sends the cards left away one after the other. Titles use Arial Rounded MT Bold when the computer has it (macOS, Windows with Office), otherwise Nunito. The 3D Viewport, whatever its size, smoothly pushes the other editors aside before the cards appear, and every border goes back to its place after they are gone (in a project that takes more than 80 ms to redraw they jump there instead), also from Blender menu > Frame By Plane: Welcome. Pictures and fonts (Nunito and Arimo, OFL) live in `shared/welcome` and `tools/sync_shared.py` copies them next to each `splash.py`; the splash `API` is 3.
 - **Doodle Music is the fifth card** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its card a download page (`url`).
 

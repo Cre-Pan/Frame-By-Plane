@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 from pathlib import Path
 
@@ -85,8 +86,8 @@ OWNER_PACKAGE = _PACKAGE
 
 
 # -----------------------------------------------------------------------------
-# Content. English and Italian are written here, so the splash speaks the
-# user's language even for an add-on that is not installed.
+# Content. Every language is written here, so the splash speaks the user's
+# language even for an add-on that is not installed.
 
 _TEXT = {
     "en": {
@@ -120,6 +121,86 @@ _TEXT = {
         "report": "Segnala un bug",
         "offline": "Attiva l'accesso online in Preferenze > Sistema per scaricarlo.",
         "menu": "Frame By Plane e Better Add-on",
+    },
+    "es": {
+        "not_installed": "No instalado",
+        "start": "Empezar",
+        "does": "Qué hace",
+        "news": "Novedades de la {version}",
+        "import": "Importar imágenes o vídeo…",
+        "psd": "Importar PSD…",
+        "tutorial": "TUTORIAL",
+        "links": "Enlaces",
+        "free": "Gratis. Funciona solo o junto con los otros add-ons.",
+        "all_news": "Todas las novedades",
+        "download": "DESCARGAR",
+        "report": "Informar de un error",
+        "offline": "Activa el acceso en línea en Preferencias > Sistema para descargarlo.",
+        "menu": "Frame By Plane y Better Add-ons",
+    },
+    "fr": {
+        "not_installed": "Non installé",
+        "start": "Commencer",
+        "does": "À quoi il sert",
+        "news": "Nouveautés de la {version}",
+        "import": "Importer images ou vidéo…",
+        "psd": "Importer un PSD…",
+        "tutorial": "TUTORIEL",
+        "links": "Liens",
+        "free": "Gratuit. Fonctionne seul ou avec les autres add-ons.",
+        "all_news": "Toutes les nouveautés",
+        "download": "TÉLÉCHARGER",
+        "report": "Signaler un bug",
+        "offline": "Activez l'accès en ligne dans Préférences > Système pour le télécharger.",
+        "menu": "Frame By Plane et Better Add-ons",
+    },
+    "de": {
+        "not_installed": "Nicht installiert",
+        "start": "Loslegen",
+        "does": "Was es kann",
+        "news": "Neu in {version}",
+        "import": "Bilder/Video importieren…",
+        "psd": "PSD importieren…",
+        "tutorial": "TUTORIAL",
+        "links": "Links",
+        "free": "Kostenlos. Läuft allein oder zusammen mit den anderen Add-ons.",
+        "all_news": "Alle Neuheiten",
+        "download": "HERUNTERLADEN",
+        "report": "Fehler melden",
+        "offline": "Zum Herunterladen den Online-Zugriff unter Einstellungen > System aktivieren.",
+        "menu": "Frame By Plane & Better Add-ons",
+    },
+    "ja": {
+        "not_installed": "未インストール",
+        "start": "はじめる",
+        "does": "できること",
+        "news": "{version} の新機能",
+        "import": "画像・動画をインポート…",
+        "psd": "PSD をインポート…",
+        "tutorial": "チュートリアル",
+        "links": "リンク",
+        "free": "無料。単体でも、ほかのアドオンと一緒でも使えます。",
+        "all_news": "すべての新機能",
+        "download": "ダウンロード",
+        "report": "バグを報告",
+        "offline": "ダウンロードするには、プリファレンス > システムでオンラインアクセスを有効にしてください。",
+        "menu": "Frame By Plane と Better アドオン",
+    },
+    "zh": {
+        "not_installed": "未安装",
+        "start": "开始",
+        "does": "功能",
+        "news": "{version} 新功能",
+        "import": "导入图像或视频…",
+        "psd": "导入 PSD…",
+        "tutorial": "教程",
+        "links": "链接",
+        "free": "免费。可单独使用，也可与其他插件配合使用。",
+        "all_news": "全部新功能",
+        "download": "下载",
+        "report": "报告错误",
+        "offline": "要下载，请在 偏好设置 > 系统 中启用在线访问。",
+        "menu": "Frame By Plane 与 Better 插件",
     },
 }
 
@@ -157,9 +238,82 @@ _ADDONS = {
             ),
             "news": (
                 ("68 effetti", "in Compositor e Sequencer"),
-                ("Drawing Sequence:", "dipingi frame per frame"),
+                ("Sequenza da disegnare:", "frame per frame"),
                 ("Gruppi", "dentro altri gruppi"),
                 ("Una maschera", "per più livelli"),
+            ),
+        },
+        "es": {
+            "does": ("Planos de imágenes y vídeos", "Más de 60 efectos de imagen", "Profundidad multiplano"),
+            "about": (
+                "Convierte imágenes, secuencias, vídeos y archivos PSD en planos que se animan en el espacio "
+                "3D, como las capas de una cámara multiplano. Cada capa tiene sus propios tiempos, máscaras, "
+                "deformaciones y efectos, todo de forma no destructiva. Para animación 2D y 2.5D, cut-out, "
+                "paralaje y fondos animados."
+            ),
+            "news": (
+                ("68 efectos", "en Compositor y Sequencer"),
+                ("Drawing Sequence:", "pinta cuadro a cuadro"),
+                ("Grupos", "dentro de otros grupos"),
+                ("Una máscara", "para varias capas"),
+            ),
+        },
+        "fr": {
+            "does": ("Plans d'images et de vidéos", "Plus de 60 effets d'image", "Profondeur multiplane"),
+            "about": (
+                "Transforme images, séquences, vidéos et fichiers PSD en plans à animer dans l'espace 3D, "
+                "comme les calques d'une caméra multiplane. Chaque calque a son propre timing, ses masques, "
+                "ses déformations et ses effets, le tout sans rien détruire. Pour l'animation 2D et 2.5D, le "
+                "cut-out, la parallaxe et les décors animés."
+            ),
+            "news": (
+                ("68 effets", "dans Compositor et Sequencer"),
+                ("Drawing Sequence :", "image par image"),
+                ("Groupes", "dans d'autres groupes"),
+                ("Un masque", "pour plusieurs calques"),
+            ),
+        },
+        "de": {
+            "does": ("Ebenen aus Bildern und Videos", "Über 60 Bildeffekte", "Multiplane-Tiefe"),
+            "about": (
+                "Macht aus Bildern, Sequenzen, Videos und PSD-Dateien Ebenen, die sich im 3D-Raum animieren "
+                "lassen, wie bei einer Multiplane-Kamera. Jede Ebene hat ihr eigenes Timing, eigene Masken, "
+                "Verformungen und Effekte, alles nicht-destruktiv. Für 2D- und 2.5D-Animation, Cut-out, "
+                "Parallaxe und animierte Hintergründe."
+            ),
+            "news": (
+                ("68 Effekte", "in Compositor und Sequencer"),
+                ("Drawing Sequence:", "Bild für Bild malen"),
+                ("Gruppen", "in anderen Gruppen"),
+                ("Eine Maske", "für mehrere Ebenen"),
+            ),
+        },
+        "ja": {
+            "does": ("画像と動画をプレーンに", "60 以上の画像エフェクト", "マルチプレーンの奥行き"),
+            "about": (
+                "画像、連番、動画、PSD ファイルを、3D 空間で動かせるプレーンに変えます。マルチプレーンカメラのレイ"
+                "ヤーのような仕組みです。タイミング、マスク、変形、エフェクトはレイヤーごとに設定でき、すべて非破壊です。"
+                "2D・2.5D アニメーション、切り絵、視差効果、動く背景に。"
+            ),
+            "news": (
+                ("68 のエフェクト", "を合成と動画編集に"),
+                ("Drawing Sequence：", "1 コマずつ描く"),
+                ("グループ", "の中にグループ"),
+                ("1 つのマスク", "を複数のレイヤーに"),
+            ),
+        },
+        "zh": {
+            "does": ("图像和视频平面", "60 多种图像效果", "多平面景深"),
+            "about": (
+                "把图像、序列、视频和 PSD 文件变成可在 3D 空间中制作动画的平面，就像多平面摄影机的图层。每个图层"
+                "都有自己的时间、遮罩、变形和效果，全部为非破坏性。适用于 2D 和 2.5D 动画、剪纸动画、视差和动态"
+                "背景。"
+            ),
+            "news": (
+                ("68 种效果", "用于合成器和序列编辑器"),
+                ("Drawing Sequence：", "逐帧绘制"),
+                ("群组", "可以嵌套"),
+                ("一个遮罩", "用于多个图层"),
             ),
         },
     },
@@ -193,6 +347,78 @@ _ADDONS = {
                 ("Intercalazioni", "da una posa all'altra"),
                 ("Alfa e ultimi 10 colori", "a portata di mano"),
                 ("Penna", "più veloce sui disegni grandi"),
+            ),
+        },
+        "es": {
+            "does": ("Quick Shape", "Herramientas de forma", "Máscara de recorte"),
+            "about": (
+                "Hace más rápido dibujar con Grease Pencil. Mantén quieto el lápiz al final de un trazo y se "
+                "convierte en una forma limpia; dibuja líneas, polígonos y estrellas que puedes editar "
+                "después; dobla un dibujo con pines, redondea sus esquinas y elige colores separados para "
+                "trazo y relleno."
+            ),
+            "news": (
+                ("Puppet:", "dobla los dibujos con pines"),
+                ("Intercalados", "de una pose a la siguiente"),
+                ("Alfa y últimos 10 colores", "a mano"),
+                ("Pen", "más rápido en dibujos grandes"),
+            ),
+        },
+        "fr": {
+            "does": ("Quick Shape", "Outils de forme", "Masque d'écrêtage"),
+            "about": (
+                "Rend le dessin au Grease Pencil plus rapide. Gardez le stylet immobile à la fin d'un trait "
+                "et il devient une forme nette ; dessinez des lignes, polygones et étoiles modifiables "
+                "ensuite ; pliez un dessin avec des épingles, arrondissez ses angles et choisissez des "
+                "couleurs séparées pour le trait et le remplissage."
+            ),
+            "news": (
+                ("Puppet :", "plier les dessins avec des épingles"),
+                ("Intervalles", "d'une pose à l'autre"),
+                ("Alpha et 10 dernières couleurs", "sous la main"),
+                ("Pen", "plus rapide sur les grands dessins"),
+            ),
+        },
+        "de": {
+            "does": ("Quick Shape", "Formwerkzeuge", "Schnittmaske"),
+            "about": (
+                "Macht das Zeichnen mit Grease Pencil schneller. Halte den Stift am Ende eines Strichs "
+                "still, und er wird zur sauberen Form; zeichne Linien, Polygone und Sterne, die sich später "
+                "bearbeiten lassen; biege Zeichnungen mit Pins, runde ihre Ecken ab und wähle getrennte "
+                "Farben für Strich und Füllung."
+            ),
+            "news": (
+                ("Puppet:", "Zeichnungen mit Pins biegen"),
+                ("Zwischenbilder", "von Pose zu Pose"),
+                ("Alpha und letzte 10 Farben", "griffbereit"),
+                ("Pen", "schneller bei großen Zeichnungen"),
+            ),
+        },
+        "ja": {
+            "does": ("クイックシェイプ", "シェイプツール", "クリッピングマスク"),
+            "about": (
+                "グリースペンシルでの作画を速くします。ストロークの終わりでペンを止めると、きれいな図形に変わります。線、"
+                "多角形、星は描いた後でも編集できます。ピンで絵を曲げたり、角を丸めたり、ストロークと塗りの色を別々に選ん"
+                "だりできます。"
+            ),
+            "news": (
+                ("Puppet：", "ピンで絵を曲げる"),
+                ("中割り", "をポーズの間に作成"),
+                ("アルファと最近の 10 色", "をすぐ選べる"),
+                ("ペン", "が大きな絵でも速い"),
+            ),
+        },
+        "zh": {
+            "does": ("快速形状", "形状工具", "剪切蒙版"),
+            "about": (
+                "让蜡笔绘画更快。在笔画结尾停住笔，它就会变成规整的形状；绘制之后仍可编辑的直线、多边形和星形；用图钉弯曲"
+                "画面，把边角变圆，并分别选择描边和填充的颜色。"
+            ),
+            "news": (
+                ("Puppet：", "用图钉弯曲画面"),
+                ("中间帧", "从一个姿势到下一个"),
+                ("Alpha 和最近 10 种颜色", "触手可及"),
+                ("钢笔", "处理大型画面更快"),
             ),
         },
     },
@@ -229,6 +455,77 @@ _ADDONS = {
                 ("Filtri", "fino a 3 volte più veloci"),
             ),
         },
+        "es": {
+            "does": ("Capas de pintura", "Filtros y ajustes", "Selección de píxeles"),
+            "about": (
+                "Convierte el Image Editor de Blender en un pequeño programa de pintura: capas con grupos, "
+                "máscaras y modos de fusión, texto editable, selecciones de píxeles, filtros y ajustes de "
+                "color con vista previa. Las texturas y los materiales se actualizan mientras pintas, sin "
+                "salir de Blender."
+            ),
+            "news": (
+                ("Normal Map", "y mapas PBR de una imagen"),
+                ("Estilos de capa:", "Contorno y Sombra"),
+                ("OpenRaster:", "abre y guarda .ora"),
+                ("Filtros", "hasta 3 veces más rápidos"),
+            ),
+        },
+        "fr": {
+            "does": ("Calques de peinture", "Filtres et réglages", "Sélection de pixels"),
+            "about": (
+                "Transforme l'Image Editor de Blender en petit logiciel de peinture : calques avec groupes, "
+                "masques et modes de fusion, texte modifiable, sélections de pixels, filtres et réglages de "
+                "couleur avec aperçu. Textures et matériaux suivent pendant que vous peignez, sans quitter "
+                "Blender."
+            ),
+            "news": (
+                ("Normal Map", "et cartes PBR d'une image"),
+                ("Styles de calque :", "Contour et Ombre"),
+                ("OpenRaster :", "ouvrir et enregistrer .ora"),
+                ("Filtres", "jusqu'à 3 fois plus rapides"),
+            ),
+        },
+        "de": {
+            "does": ("Malebenen", "Filter und Anpassungen", "Pixelauswahl"),
+            "about": (
+                "Macht aus Blenders Image Editor ein kleines Malprogramm: Ebenen mit Gruppen, Masken und "
+                "Mischmodi, bearbeitbarer Text, Pixelauswahl, Filter und Farbanpassungen mit Vorschau. "
+                "Texturen und Materialien folgen beim Malen, ohne Blender zu verlassen."
+            ),
+            "news": (
+                ("Normal Map", "und PBR-Maps aus einem Bild"),
+                ("Ebenenstile:", "Kontur und Schatten"),
+                ("OpenRaster:", ".ora öffnen und speichern"),
+                ("Filter", "bis zu 3-mal schneller"),
+            ),
+        },
+        "ja": {
+            "does": ("ペイントレイヤー", "フィルターと色調補正", "ピクセル選択"),
+            "about": (
+                "Blender の画像エディターを小さなペイントソフトに変えます。グループ、マスク、合成モード付きのレイ"
+                "ヤー、編集できるテキスト、ピクセル選択、プレビュー付きのフィルターと色調補正。描いている間もテクスチャと"
+                "マテリアルが更新され、Blender から出る必要はありません。"
+            ),
+            "news": (
+                ("ノーマルマップ", "と PBR マップを画像から"),
+                ("レイヤースタイル：", "輪郭と影"),
+                ("OpenRaster：", ".ora を開く・保存"),
+                ("フィルター", "が最大 3 倍速く"),
+            ),
+        },
+        "zh": {
+            "does": ("绘画图层", "滤镜和调整", "像素选区"),
+            "about": (
+                "把 Blender 的图像编辑器变成一个小型绘画程序：带群组、蒙版和混合模式的图层，可编辑的文字，像素选"
+                "区，以及带预览的滤镜和颜色调整。绘画时纹理和材质会同步更新，无需离开 Blender。"
+            ),
+            "news": (
+                ("法线贴图", "和 PBR 贴图，来自一张图像"),
+                ("图层样式：", "轮廓和投影"),
+                ("OpenRaster：", "打开和保存 .ora"),
+                ("滤镜", "最多快 3 倍"),
+            ),
+        },
     },
     "better_timeline": {
         "name": "Better Timeline",
@@ -260,6 +557,73 @@ _ADDONS = {
                 ("Marcatori e fine scena", "seguono da soli"),
             ),
         },
+        "es": {
+            "does": ("Scrub Bar en el Viewport", "Líneas de tiempo vinculadas", "Botones de reproducción"),
+            "about": (
+                "Te ayuda a moverte por el tiempo. Mantén pulsado < sobre el Viewport 3D para recorrer la "
+                "animación y encontrar ahí las claves de Grease Pencil; mantén Timeline, Dope Sheet, Graph "
+                "Editor y Sequencer alineados en el mismo fotograma; haz sitio o cambia la duración de toda "
+                "una parte de una vez."
+            ),
+            "news": (
+                ("Insertar / Quitar", "fotogramas donde quieras"),
+                ("Reajustar", "una parte a otra duración"),
+                ("Marcadores y fin de escena", "los siguen"),
+            ),
+        },
+        "fr": {
+            "does": ("Scrub Bar dans le Viewport", "Timelines liées", "Boutons de lecture"),
+            "about": (
+                "Vous aide à vous déplacer dans le temps. Maintenez < sur le Viewport 3D pour parcourir "
+                "l'animation et y retrouver les clés Grease Pencil ; gardez Timeline, Dope Sheet, Graph "
+                "Editor et Sequencer alignés sur la même image ; faites de la place ou changez la durée de "
+                "toute une partie d'un seul coup."
+            ),
+            "news": (
+                ("Insérer / Retirer", "des images n'importe où"),
+                ("Réajuster", "la durée d'une partie"),
+                ("Marqueurs et fin de scène", "suivent"),
+            ),
+        },
+        "de": {
+            "does": ("Scrub Bar im Viewport", "Verknüpfte Timelines", "Wiedergabeknöpfe"),
+            "about": (
+                "Hilft dir, dich durch die Zeit zu bewegen. Halte < über dem 3D-Viewport gedrückt, um durch "
+                "die Animation zu fahren und dort die Grease-Pencil-Keys zu finden; halte Timeline, Dope "
+                "Sheet, Graph Editor und Sequencer auf demselben Frame ausgerichtet; schaffe Platz oder "
+                "ändere die Länge eines ganzen Abschnitts in einem Schritt."
+            ),
+            "news": (
+                ("Einfügen / Entfernen", "von Frames überall"),
+                ("Umtimen:", "Abschnitte neu bemessen"),
+                ("Marker und Szenenende", "folgen mit"),
+            ),
+        },
+        "ja": {
+            "does": ("ビューポートのスクラブバー", "タイムラインの連動", "再生ボタン"),
+            "about": (
+                "時間の移動を助けます。3D ビューポートの上で < を押したままにすると、アニメーションをスクラブでき、"
+                "グリースペンシルのキーもそこに表示されます。タイムライン、ドープシート、グラフエディター、シーケンサーを"
+                "同じフレームにそろえ、間を空けたり、区間全体の長さを一度に変えたりできます。"
+            ),
+            "news": (
+                ("フレームの挿入 / 削除", "をどこでも"),
+                ("リタイム：", "区間を新しい長さに"),
+                ("マーカーとシーンの終わり", "も一緒に移動"),
+            ),
+        },
+        "zh": {
+            "does": ("视口中的拖动条", "联动时间线", "播放按钮"),
+            "about": (
+                "帮助你在时间中移动。在 3D 视口上按住 < 即可拖动预览动画，并在那里找到蜡笔关键帧；让时间线、动画摄"
+                "影表、曲线编辑器和序列编辑器对齐到同一帧；一步就能腾出空间或改变整段的长度。"
+            ),
+            "news": (
+                ("插入 / 移除帧", "可在任意位置"),
+                ("重新定时：", "把一段改为新的长度"),
+                ("标记和场景结束帧", "随之移动"),
+            ),
+        },
     },
     "grease_pencil_to_music": {
         "name": "Doodle Music",
@@ -281,6 +645,45 @@ _ADDONS = {
             ),
             "news": (),
         },
+        "es": {
+            "does": ("Dibuja y escucha", "Escritorio de nodos", "Geometry Nodes"),
+            "about": (
+                "Dibuja con Grease Pencil y escúchalo: los trazos se convierten en música, y la música puede "
+                "a su vez guiar la animación, con fotogramas clave, nodos y Geometry Nodes."
+            ),
+            "news": (),
+        },
+        "fr": {
+            "does": ("Dessiner et écouter", "Bureau à nœuds", "Geometry Nodes"),
+            "about": (
+                "Dessinez au Grease Pencil et écoutez : les traits deviennent de la musique, et la musique "
+                "peut à son tour piloter l'animation, avec des images clés, des nœuds et Geometry Nodes."
+            ),
+            "news": (),
+        },
+        "de": {
+            "does": ("Zeichnen und hören", "Node-Schreibtisch", "Geometry Nodes"),
+            "about": (
+                "Zeichne mit Grease Pencil und hör es dir an: Aus den Strichen wird Musik, und die Musik "
+                "kann wiederum die Animation steuern, mit Keyframes, Nodes und Geometry Nodes."
+            ),
+            "news": (),
+        },
+        "ja": {
+            "does": ("描いて聴く", "ノードデスク", "ジオメトリノード"),
+            "about": (
+                "グリースペンシルで描いて、聴いてみましょう。ストロークが音楽になり、その音楽でキーフレーム、ノード、ジオ"
+                "メトリノードを通じてアニメーションを動かすこともできます。"
+            ),
+            "news": (),
+        },
+        "zh": {
+            "does": ("边画边听", "节点工作台", "几何节点"),
+            "about": (
+                "用蜡笔绘画，然后聆听：笔画会变成音乐，音乐又能通过关键帧、节点和几何节点来驱动动画。"
+            ),
+            "news": (),
+        },
     },
 }
 
@@ -293,7 +696,11 @@ def _language() -> str:
         locale = str(bpy.app.translations.locale or "")
     except _ERRORS:
         return "en"
-    return "it" if locale.startswith("it") else "en"
+    if locale.lower().startswith("zh"):
+        # Simplified Chinese only, as in the add-ons.
+        return "zh" if locale.lower() in {"zh_hans", "zh_cn"} else "en"
+    code = locale.partition("_")[0].lower()
+    return code if code in _TEXT else "en"
 
 
 def _t(key: str) -> str:
@@ -444,6 +851,10 @@ def _ease_in_out_cubic(t: float) -> float:
     return 4.0 * t ** 3 if t < 0.5 else 1.0 - (2.0 - 2.0 * t) ** 3 * 0.5
 
 
+def _linear(t: float) -> float:
+    return _clamp01(t)
+
+
 class _Motion:
     __slots__ = ("_values", "_events", "_awake_until")
 
@@ -501,7 +912,7 @@ class _Motion:
 _OPEN_SECONDS = 0.75
 _FLIP_SECONDS = 0.55
 _HOVER_SECONDS = 0.14
-_INFO_SECONDS = 0.22
+_INFO_SECONDS = 0.7  # the title rises, then the description fades in; back in reverse
 _CLOSE_SECONDS = 0.18  # a plain fade, before a button opens something else
 _AWAY_SECONDS, _AWAY_STAGGER = 0.42, 0.09  # closing: each card, and the wait before the next
 _FRAME_INTERVAL = 1.0 / 60.0
@@ -638,7 +1049,8 @@ _FONTS: dict[str, int] = {}
 
 
 def _font(size: int, font: str) -> int:
-    font_id = _FONTS.get(font, 0)
+    # The bundled fonts have no Japanese or Chinese: Blender's interface font does.
+    font_id = _FONTS.get(font, 0) if font == "title" or _language() not in {"ja", "zh"} else 0
     blf.size(font_id, max(6, int(size)))
     return font_id
 
@@ -676,18 +1088,23 @@ def _ellipsize(text: str, max_width: float, size: int, font: str = "regular") ->
     return value[:lo].rstrip() + "…"
 
 
+# Words, or single characters of Japanese and Chinese, which has no spaces; a
+# closing mark stays with the character before it.
+_TOKENS = re.compile(r"[\u3000-\u9fff\uff00-\uffef][、。，．：；！？）」』・ー]*|[^\s\u3000-\u9fff\uff00-\uffef]+[、。，．：；！？）」』]*|\s+")
+
+
 def _wrap(text: str, max_width: float, size: int, max_lines: int) -> list[str]:
     lines: list[str] = []
     current = ""
-    for word in str(text or "").split():
-        candidate = f"{current} {word}".strip()
-        if not current or _text_width(candidate, size) <= max_width:
-            current = candidate
+    for token in _TOKENS.findall(str(text or "")):
+        candidate = current + token
+        if not current.strip() or token.isspace() or _text_width(candidate, size) <= max_width:
+            current = candidate if current or not token.isspace() else ""
             continue
-        lines.append(current)
-        current = word
-    if current:
-        lines.append(current)
+        lines.append(current.rstrip())
+        current = token
+    if current.strip():
+        lines.append(current.rstrip())
     if len(lines) > max_lines:
         lines = lines[:max_lines]
         lines[-1] = _ellipsize(lines[-1] + " …", max_width, size)
@@ -856,6 +1273,7 @@ def _picture(texture, x, y, w, h, radius) -> None:
 
 _CARD_W, _CARD_H = 800.0, 520.0
 _TAB_H, _ART_H = 34.0, 330.0
+_TITLE_Y, _TITLE_RAISED = -322.0, -98.0
 _DEPTH_SCALE = 0.045
 
 
@@ -1016,42 +1434,54 @@ def _link(state, layout, key, x, y, label) -> None:
     _rect(x, y - 4.0 * scale, width, max(1.0, scale), 0.0, color)
 
 
-def _draw_info(state, layout, addon_id, about, accent) -> None:
-    """The info button beside the title, and the description it opens over the illustration."""
-    if not about:
-        return
+def _info_shown(state, addon_id) -> float:
+    """0 with the illustration in view, 1 with the description open."""
+    return state.motion.value(f"info:{addon_id}", 1.0 if state.info == addon_id else 0.0, _INFO_SECONDS, _linear)
+
+
+def _draw_about(state, layout, addon_id, about, shown) -> None:
+    """The description over the illustration, under the raised title."""
     scale = layout["scale"]
-    x, w = -layout["w"] * 0.5, layout["w"]
-    shown = state.motion.value(f"info:{addon_id}", 1.0 if state.info == addon_id else 0.0, _INFO_SECONDS)
-    radius, cx, cy = 13.0 * scale, x + w - 57.0 * scale, -305.0 * scale
+    x, w, pad = -layout["w"] * 0.5, layout["w"], 44.0 * scale
+    top, bottom = -_TAB_H * scale, -_ART_H * scale
+    if state.info == addon_id:
+        if layout["live"]:
+            state.hitboxes["info"] = (0.0, 0.0, -1.0, -1.0)  # the button wins the click
+        _hit(state, layout, "info_close", x, bottom, w, top - bottom)
+    if shown <= 0.0:
+        return
+    with _opacity(_ease_in_out_cubic(shown / 0.7)):
+        # A veil over the whole illustration, without an edge at the bottom.
+        veil, corner, fade = (*_BASE[:3], 0.90), 10.0 * scale, 60.0 * scale
+        corners = _round_rect_points(x, -layout["h"], w, layout["h"], corner)
+        _fill(((x, -corner), (x + w, -corner), *corners[len(corners) // 2:]), veil)
+        _rect(x, bottom + fade, w, -corner - bottom - fade, 0.0, veil)
+        _shade(x, bottom, w, fade, (*_BASE[:3], 0.0), veil)
+    text = _ease_in_out_cubic((shown - 0.45) / 0.55)
+    if text <= 0.0:
+        return
+    with _opacity(text):
+        size, line_h = max(7, round(17 * scale)), 27.0 * scale
+        y = (_TITLE_RAISED - 48.0) * scale
+        for line in _wrap(about, w - pad * 2.0, size, 7):
+            _text(line, x + pad, y, size, _STRONG)
+            y -= line_h
+
+
+def _draw_info_button(state, layout, title_y, accent, shown) -> None:
+    scale = layout["scale"]
+    radius, cx, cy = 13.0 * scale, layout["w"] * 0.5 - 57.0 * scale, title_y + 17.0 * scale
     hover = _hit(state, layout, "info", cx - radius, cy - radius, radius * 2.0, radius * 2.0)
     edge = max(1.0, 1.3 * scale)
-    _rect(cx - radius, cy - radius, radius * 2.0, radius * 2.0, radius, _mix(_mix(_LINK, _WHITE, 0.7 * hover), accent, shown))
+    _rect(cx - radius, cy - radius, radius * 2.0, radius * 2.0, radius,
+          _mix(_mix(_LINK, _WHITE, 0.7 * hover), accent, shown))
     inner = radius - edge
-    _rect(cx - inner, cy - inner, inner * 2.0, inner * 2.0, inner, _mix(_mix(_BASE, _WHITE, 0.12 * hover), accent, shown))
+    _rect(cx - inner, cy - inner, inner * 2.0, inner * 2.0, inner,
+          _mix(_mix(_BASE, _WHITE, 0.12 * hover), accent, shown))
     ink = _mix(_mix(_STRONG, _WHITE, hover), _BASE, shown)
     thick = 2.4 * scale
     _rect(cx - thick * 0.5, cy - 6.0 * scale, thick, 8.0 * scale, 0.0, ink)
     _rect(cx - thick * 0.5, cy + 4.0 * scale, thick, thick, 0.0, ink)
-    if shown <= 0.0:
-        return
-    top, bottom = -_TAB_H * scale, -262.0 * scale
-    if state.info == addon_id:
-        _hit(state, layout, "info_close", x, bottom, w, top - bottom)
-    with _opacity(shown):
-        # A veil over the whole illustration, without an edge under the text.
-        veil, corner = (*_BASE[:3], 0.90), 10.0 * scale
-        corners = _round_rect_points(x, -layout["h"], w, layout["h"], corner)
-        _fill(((x, -corner), (x + w, -corner), *corners[len(corners) // 2:]), veil)
-        _rect(x, bottom, w, -corner - bottom, 0.0, veil)
-        _shade(x, -_ART_H * scale, w, _ART_H * scale + bottom, (*_BASE[:3], 0.0), veil)
-        size = max(7, round(17 * scale))
-        line_h = 27.0 * scale
-        lines = _wrap(about, w - 176.0 * scale, size, 7)
-        y = (top + bottom) * 0.5 + (len(lines) - 1) * line_h * 0.5 - size * 0.36 - 8.0 * scale * (1.0 - shown)
-        for line in lines:
-            _text(line, x + 88.0 * scale, y, size, _STRONG)
-            y -= line_h
 
 
 def _draw_content(state, layout, addon_id, installed) -> None:
@@ -1063,13 +1493,17 @@ def _draw_content(state, layout, addon_id, installed) -> None:
     is_installed = addon_id in installed
     is_home = addon_id == "frame_by_plane" and is_installed
 
-    _draw_info(state, layout, addon_id, text.get("about", ""), accent)
+    shown = _info_shown(state, addon_id)
+    _draw_about(state, layout, addon_id, text["about"], shown)
 
-    # Title, with the version its news belong to in the illustration's colour.
-    y = -322.0 * scale
+    # Title, with the version its news belong to in the illustration's colour. It
+    # rises to make room for the description.
+    y = (_TITLE_Y + (_TITLE_RAISED - _TITLE_Y) * _ease_in_out_cubic(shown / 0.75)) * scale
     width = _text(data["title"], x + pad - 2.0 * scale, y, layout["heading"], _WHITE, font="title")
     if data.get("news_version"):
         _text(data["news_version"], x + pad + width + 34.0 * scale, y, layout["heading"], accent, font="title")
+
+    _draw_info_button(state, layout, y, accent, shown)
 
     # Three columns: start (or what it does), news, links.
     top = -368.0 * scale
