@@ -27,7 +27,9 @@ def runtime_files(source: Path) -> set[str]:
     names.update({"LICENSE.txt", "THIRD_PARTY_NOTICES.md", "blender_manifest.toml"})
     # Toolbar icons are .dat files (Blender's tool icon format).
     for directory, suffixes in (("assets", {".png", ".jpg", ".blend", ".dat"}),
-                                ("licenses", {".txt"})):
+                                ("licenses", {".txt"}),
+                                # Pictures and fonts of the welcome splash.
+                                ("welcome", {".webp", ".woff2", ".txt"})):
         names.update(path.relative_to(source).as_posix()
                      for path in (source / directory).rglob("*")
                      if path.is_file() and path.suffix.lower() in suffixes)

@@ -2,7 +2,13 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [Unreleased]
+## [10.1.1] - Unreleased
+
+Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updated with a project open, makes effects faster to add and to play, and turns the welcome splash into a deck of cards.
+
+### Release
+
+- Version 10.1.1 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.1.
 
 ### Fixes
 
@@ -15,18 +21,18 @@ All notable public changes to Frame By Plane are documented here.
 - **Smoother timeline with Animate on mesh effects:** Wind, Sculpt Waves, Paper Shards and the other mesh effects with Animate also take their next step before Blender evaluates the frame. With 30 layers and animated Wind and Sculpt Waves on every third one, stepped frames take about 17-22 ms instead of 31-34.
 - **Faster first use of an effect:** the bundled effects library now holds the groups with their sequence timing, blur samples and panel inputs already set, instead of preparing them the first time each effect is used in a session. The first Gaussian Blur takes about 160 ms instead of 240 and the first Wind about 110 instead of 200; Wave Warp and Mesh Wiggle are about the same. Saved node layouts are also recognized after a restart.
 
-## [10.1.0] - Unreleased
-
-Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a card for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
-
-### Release
-
-- Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
-
 ### Welcome splash
 
 - **The splash is now a deck of cards:** one card per add-on in the style of the 7.1 to 9.0 release splashes, with an illustration, the news in the middle and the links and the Tutorial button on the right. Version number and button take their colour from the illustration. The cards behind peek out above the front one with their name; the arrows, the mouse wheel, the arrow keys or a click on a card behind flip through them up to the last one; the X, Esc or a click outside sends the cards left away one after the other. Titles use Arial Rounded MT Bold when the computer has it (macOS, Windows with Office), otherwise Nunito. The 3D Viewport, whatever its size, smoothly pushes the other editors aside before the cards appear, and every border goes back to its place after they are gone (in a project that takes more than 80 ms to redraw they jump there instead), also from Blender menu > Frame By Plane: Welcome. Pictures and fonts (Nunito and Arimo, OFL) live in `shared/welcome` and `tools/sync_shared.py` copies them next to each `splash.py`; the splash `API` is 3.
 - **Doodle Music is the fifth card** of the welcome splash, next to Frame By Plane and the Better add-ons: draw music with Grease Pencil and let it drive the animation (Pilot node, keyframes, a Geometry Nodes group and `doodle.*` events on the shared event bus). Each add-on released on its own can now give its card a download page (`url`).
+
+## [10.1.0] - Unreleased
+
+Frame By Plane 10.1.0 brings the work merged after 10.0.0: a welcome splash with a tab for each add-on, Drawing Sequence planes, nested plane groups, one Grease Pencil Mask for several layers, repairs for older, duplicated and appended layers, and Better Timeline, Better Grease Pencil (with the new Puppet tool) and Better Image Editor 1.1.0, plus faster playback with geometry and image effects and a split of the largest modules.
+
+### Release
+
+- Version 10.1.0 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.0.
 
 ### Compositor and Video Sequencer effects (Blender 5.3)
 
