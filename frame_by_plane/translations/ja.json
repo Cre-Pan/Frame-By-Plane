@@ -7538,6 +7538,8 @@
 "Y Floor": "Y 切り捨て",
 "Y Normalize": "Y 正規化",
 "Yellow": "黄",
+"Applied before the color effects, because it reads the layer image.": "レイヤー画像を読み取るため、カラーエフェクトより先に適用されます。",
+"Another effect also reads the layer image and can hide this one.": "別のエフェクトもレイヤー画像を読み取るため、このエフェクトが隠れることがあります。",
 "Centre: move, rotate and resize · Stops: edit the ends.": "中心: 移動、回転、サイズ変更 · ストップ: 両端を編集。",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "中心: 円を移動・回転 · ストップ: 内側と外側の半径。",
 "Z Pie Layout": "Z パイのレイアウト",

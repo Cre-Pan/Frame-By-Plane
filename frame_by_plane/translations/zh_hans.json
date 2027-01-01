@@ -7539,6 +7539,8 @@
 "Y Floor": "Y 向下取整",
 "Y Normalize": "Y 归一化",
 "Yellow": "黄色",
+"Applied before the color effects, because it reads the layer image.": "此效果读取图层图像，因此在颜色效果之前应用。",
+"Another effect also reads the layer image and can hide this one.": "另一个效果也读取图层图像，可能会遮住此效果。",
 "Centre: move, rotate and resize · Stops: edit the ends.": "中心：移动、旋转和调整大小 · 色标：编辑两端。",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "中心：移动和旋转圆 · 色标：内半径和外半径。",
 "Z Pie Layout": "Z 饼菜单布局",

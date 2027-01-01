@@ -7396,6 +7396,8 @@
 "Y Floor": "Y abrunden",
 "Y Normalize": "Y normalisieren",
 "Yellow": "Gelb",
+"Applied before the color effects, because it reads the layer image.": "Wird vor den Farbeffekten angewendet, weil er das Bild der Ebene liest.",
+"Another effect also reads the layer image and can hide this one.": "Ein anderer Effekt liest ebenfalls das Bild der Ebene und kann diesen verdecken.",
 "Centre: move, rotate and resize · Stops: edit the ends.": "Mitte: verschieben, drehen und skalieren · Stopps: Enden bearbeiten.",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "Mitte: Kreis verschieben und drehen · Stopps: Innen- und Außenradius.",
 "Z Pie Layout": "Z-Kreismenü-Layout",

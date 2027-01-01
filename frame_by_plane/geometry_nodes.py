@@ -197,6 +197,9 @@ from .effects_registry import (
     FBP_EFFECT_REGISTRY_ISSUES,
     fbp_refresh_custom_effect_registry,
     FBP_SHADER_STAGE_ORDER,
+    FBP_EFFECT_START_VALUES,
+    FBP_PIXEL_SIZE_PROPERTIES,
+    FBP_SOURCE_READING_EFFECT_RANKS,
     FBP_BASE_EFFECT_MENU_ORDER,
     FBP_3D_EFFECT_MENU_ORDER,
     FBP_IMAGE_EFFECT_MENU_SECTIONS,
@@ -282,7 +285,7 @@ def create_builtin_effect_group(effect_id, definition, asset_dir):
 FBP_GN_LIBRARY_FILENAME = "fbp_geometry_nodes.blend"
 FBP_ALPHA_MASK_PATCH_VERSION = 7
 FBP_LOCAL_EFFECT_MASK_WIRING_VERSION = 3
-FBP_SHADER_CHAIN_WIRING_VERSION = 4
+FBP_SHADER_CHAIN_WIRING_VERSION = 5
 
 _FBP_EFFECT_HEALTH_CACHE = globals().get("_FBP_EFFECT_HEALTH_CACHE", {})
 # NodeTree wrappers cannot cross an in-place add-on reload safely.
@@ -8520,6 +8523,11 @@ def fbp_repair_effect_assets(rig, *, effect_ids=None):
             if version < FBP_SHADER_CHAIN_WIRING_VERSION:
                 changed = _fbp_rebuild_shader_stage(material, "UV") or changed
                 changed = _fbp_rebuild_shader_stage(material, "COLOR") or changed
+                # Older versions could save a one-pixel image size when the
+                # sequence was not loaded yet.
+                for node in _fbp_shader_effect_nodes(material):
+                    if fbp_effect_definition(_fbp_shader_effect_id(node)).get("uses_source_texel"):
+                        changed = _fbp_sync_source_texel_inputs(rig, node, material) or changed
 
     # Damaged graphs can preserve invalid global
     # Alpha links after a mask was moved onto one effect. Rebuild once per
@@ -10337,6 +10345,8 @@ def fbp_add_effect(
             rig, effect_id, sync_items=sync_items
         )
     elif definition.get("kind") == "SHADER":
+        if effect_id in FBP_PIXEL_SIZE_PROPERTIES and not fbp_effect_is_active(rig, effect_id):
+            _fbp_set_effect_start_values(rig, effect_id)
         applied = fbp_apply_shader_effect(
             rig,
             effect_id,
@@ -10784,6 +10794,36 @@ def fbp_resync_geometry_effects():
             if fbp_update_geometry_effect(obj, effect_id):
                 synced += 1
     return synced
+
+
+def fbp_upgrade_shader_chains():
+    """Rewire layers saved with an older shader evaluation order.
+
+    The Effects panel repairs only the layer it shows; the others would keep
+    the old result until somebody selects them.
+    """
+    upgraded = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()):
+        if not getattr(rig, "is_fbp_control", False):
+            continue
+        try:
+            outdated = any(
+                int(material.get("fbp_shader_chain_wiring_version", 0) or 0) < FBP_SHADER_CHAIN_WIRING_VERSION
+                and _fbp_shader_effect_nodes(material)
+                for material in _fbp_plane_materials(rig)
+            )
+            if not outdated or not fbp_repair_effect_assets(rig):
+                continue
+            upgraded += 1
+            # Mixed stacks hold copies of the layer material: copy it again.
+            owner_id = _fbp_effect_stack_owner_id(rig)
+            for material in tuple(bpy.data.materials) if owner_id else ():
+                if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner_id:
+                    material["fbp_effect_composite_signature"] = ""
+            _fbp_sync_mixed_effect_pipeline(rig)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn(f"Could not update the effect chain of {getattr(rig, 'name', 'a layer')}", exc)
+    return upgraded
 
 
 def fbp_rewire_upgraded_shader_effects(effect_ids):
@@ -13044,7 +13084,10 @@ from .effect_shader_routing import (  # noqa: E402
     _fbp_stage_external_target,
     _fbp_stage_external_uv_source,
     _fbp_sync_depth_blur_runtime_inputs,
+    _fbp_set_effect_start_values,
     _fbp_sync_source_texel_inputs,
+    fbp_scale_pixel_size_values,
+    fbp_source_reading_effect_covered,
     fbp_tidy_all_node_views,
     fbp_tidy_effect_group,
     fbp_tidy_layer_material,

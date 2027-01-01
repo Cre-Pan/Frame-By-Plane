@@ -7386,6 +7386,8 @@
 "Y Floor": "Floor Y",
 "Y Normalize": "Normalizzazione Y",
 "Yellow": "Giallo",
+"Applied before the color effects, because it reads the layer image.": "Applicato prima degli effetti di colore, perché legge l'immagine del layer.",
+"Another effect also reads the layer image and can hide this one.": "Anche un altro effetto legge l'immagine del layer e può nascondere questo.",
 "Centre: move, rotate and resize · Stops: edit the ends.": "Centro: sposta, ruota e ridimensiona · Stop: modifica gli estremi.",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "Centro: sposta e ruota il cerchio · Stop: raggio interno ed esterno.",
 "Z Pie Layout": "Layout Pie Z",

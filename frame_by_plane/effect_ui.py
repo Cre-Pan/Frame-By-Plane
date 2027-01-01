@@ -175,7 +175,9 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_track_to_camera_constraint,
     fbp_effect_debug_mode,
     fbp_effect_ids_for_rig,
+    FBP_SOURCE_READING_EFFECT_RANKS,
     fbp_effect_input_source,
+    fbp_source_reading_effect_covered,
     fbp_effect_instance_animation_item,
     fbp_effect_is_active,
     fbp_effect_mask_raw_target_ref,
@@ -4096,6 +4098,12 @@ def fbp_draw_effect_settings(
                     )
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
+
+    if effect_id in FBP_SOURCE_READING_EFFECT_RANKS:
+        if fbp_source_reading_effect_covered(rig, effect_id):
+            hint_row(box, "Another effect also reads the layer image and can hide this one.", icon="ERROR", alert=True)
+        else:
+            hint_row(box, "Applied before the color effects, because it reads the layer image.", icon="INFO")
 
     if definition.get("supports_input_source"):
         current_source = fbp_effect_input_source(rig, effect_id, instance_id)

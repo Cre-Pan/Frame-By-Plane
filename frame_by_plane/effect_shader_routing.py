@@ -31,6 +31,9 @@ from .geometry_nodes import (  # noqa: E402 - geometry_nodes imports this module
     FBP_LOCAL_EFFECT_MASK_WIRING_VERSION,
     FBP_SHADER_CHAIN_WIRING_VERSION,
     FBP_SHADER_STAGE_ORDER,
+    FBP_EFFECT_START_VALUES,
+    FBP_PIXEL_SIZE_PROPERTIES,
+    FBP_SOURCE_READING_EFFECT_RANKS,
     _FBP_GATED_EFFECT_NODES,
     _fbp_cast_effect_value,
     _fbp_debug_mode_value,
@@ -78,6 +81,7 @@ from .geometry_nodes import (  # noqa: E402 - geometry_nodes imports this module
     split_effect_instance_token,
     tidy_effect_group,
 )
+from .runtime import fbp_set_rna_property_silent
 
 
 # ---------------------------------------------------------------------------
@@ -1221,7 +1225,12 @@ def _fbp_relink_effect_alpha(material, effect_nodes, base_alpha):
     return changed
 
 def _fbp_color_stage_evaluation_nodes(material, rig=None):
-    """Return color effect nodes in their real evaluation order."""
+    """Return color effect nodes in their real evaluation order.
+
+    Effects that read the layer image again come first (see
+    ``FBP_SOURCE_READING_EFFECT_RANKS``); the sort is stable, so everything
+    else keeps the stack order.
+    """
     effect_nodes = _fbp_stage_effect_nodes(material, "COLOR")
     if rig is None:
         try:
@@ -1238,7 +1247,13 @@ def _fbp_color_stage_evaluation_nodes(material, rig=None):
             final_nodes.append(node)
         else:
             regular_nodes.append(node)
-    return regular_nodes + final_nodes
+    last_rank = len(FBP_SOURCE_READING_EFFECT_RANKS)
+    return sorted(
+        regular_nodes + final_nodes,
+        key=lambda node: FBP_SOURCE_READING_EFFECT_RANKS.get(
+            _fbp_shader_effect_id(node), last_rank
+        ),
+    )
 
 
 def _fbp_mask_color_pass_nodes(material, mask_nodes=None):
@@ -1826,6 +1841,18 @@ def _fbp_rebuild_shader_stage_links(material, stage, source_override=None, targe
     return True
 
 
+def fbp_source_reading_effect_covered(rig, effect_id):
+    """Return True when a later effect reads the layer image over this one."""
+    for material in _fbp_plane_materials(rig):
+        nodes = [
+            node for node in _fbp_color_stage_evaluation_nodes(material, rig)
+            if not node.mute
+            and _fbp_shader_effect_id(node) in FBP_SOURCE_READING_EFFECT_RANKS
+        ]
+        return any(_fbp_shader_effect_id(node) == effect_id for node in nodes[:-1])
+    return False
+
+
 def _fbp_depth_blur_focus_distance(rig, scene=None):
     """Resolve the effective focus distance for the Depth Blur effect."""
     fallback = max(0.0, float(getattr(rig, "fbp_depth_blur_focus_distance", 10.0) or 10.0))
@@ -1850,6 +1877,72 @@ def _fbp_depth_blur_focus_distance(rig, scene=None):
         return fallback
 
 
+def _fbp_source_pixel_size(rig, material=None, image=None):
+    """Return the layer image size in pixels, or ``(0, 0)`` when unknown.
+
+    Blender reports 0 x 0 for a sequence until something draws or renders it.
+    The size stored on the layer at import covers that time.
+    """
+    try:
+        width, height = (int(value) for value in tuple(image.size)[:2])
+        if width > 0 and height > 0:
+            return width, height
+    except (*FBP_DATA_ERRORS, IndexError):
+        pass
+    for owner in (image, material, rig):
+        try:
+            width = int(owner.get("fbp_source_width", 0) or 0)
+            height = int(owner.get("fbp_source_height", 0) or 0)
+        except FBP_DATA_ERRORS:
+            continue
+        if width > 0 and height > 0:
+            return width, height
+    return 0, 0
+
+
+def fbp_scale_pixel_size_values(rig, effect_id, values):
+    """Scale the pixel sizes among ``values`` from their design height to the layer.
+
+    Steps of one half keep the numbers in the panel readable. Images at or
+    below the design height keep the values.
+    """
+    design_heights = FBP_PIXEL_SIZE_PROPERTIES.get(effect_id, {})
+    if not any(name in values for name in design_heights):
+        return values
+    materials = _fbp_plane_materials(rig)
+    material = materials[0] if materials else None
+    image_node = _fbp_shader_image_node(material) if material else None
+    height = min(_fbp_source_pixel_size(rig, material, getattr(image_node, "image", None)))
+    scaled = dict(values)
+    for name, design_height in design_heights.items():
+        if name in scaled:
+            factor = max(1.0, round(2.0 * height / design_height) / 2.0)
+            hard_max = float(rig.bl_rna.properties[name].hard_max)
+            scaled[name] = min(hard_max, float(scaled[name]) * factor)
+    return scaled
+
+
+def _fbp_set_effect_start_values(rig, effect_id):
+    """Give untouched settings of a new effect values that suit the layer image."""
+    defaults = {}
+    for name in FBP_PIXEL_SIZE_PROPERTIES.get(effect_id, {}):
+        try:
+            if not rig.is_property_set(name):
+                defaults[name] = float(rig.bl_rna.properties[name].default)
+        except (KeyError, *FBP_DATA_ERRORS):
+            continue
+    for name, value in fbp_scale_pixel_size_values(rig, effect_id, defaults).items():
+        if value != defaults[name]:
+            fbp_set_rna_property_silent(rig, name, value)
+    for name, value in FBP_EFFECT_START_VALUES.get(effect_id, {}).items():
+        try:
+            untouched = not rig.is_property_set(name)
+        except FBP_DATA_ERRORS:
+            continue
+        if untouched:
+            fbp_set_rna_property_silent(rig, name, value)
+
+
 def _fbp_sync_source_texel_inputs(rig, node, material=None):
     """Push inverse source-image dimensions into image-aware sampling effects."""
     if not rig or not node:
@@ -1857,18 +1950,16 @@ def _fbp_sync_source_texel_inputs(rig, node, material=None):
     material = material or _fbp_material_for_shader_node(rig, node)
     source_node = _fbp_shader_image_node(material) if material else None
     source_image = getattr(source_node, "image", None) if source_node else None
-    width = height = 1
-    try:
-        size = tuple(getattr(source_image, "size", (1, 1)) or (1, 1))
-        width = max(1, int(size[0]))
-        height = max(1, int(size[1]))
-    except FBP_DATA_ERRORS:
-        pass
+    width, height = _fbp_source_pixel_size(rig, material, source_image)
     if source_image is None and _fbp_shader_effect_id(node) == FBP_EFFECT_DITHER:
         # Procedural Color/Gradient planes have no source image dimensions.
         # Give ordered dithering a stable virtual raster instead of collapsing
         # the whole plane into a single 1x1 cell.
         width = height = 1024
+    if width <= 0 or height <= 0:
+        # Unknown size: a wrong one-pixel image would stretch every radius over
+        # the whole picture, so the sockets keep the value they have.
+        return False
     changed = False
     for socket_name, value in (("Texel X", 1.0 / float(width)), ("Texel Y", 1.0 / float(height))):
         socket = _fbp_node_socket(getattr(node, "inputs", ()), socket_name)

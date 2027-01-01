@@ -2821,6 +2821,59 @@ def fbp_refresh_custom_effect_registry(force=False):
     return custom_ids
 
 
+# Color effects that read the layer image again instead of only the color they
+# receive. A shader cannot sample its input next to the current pixel, so one of
+# these evaluated late discards every color effect evaluated before it. They run
+# first, whatever their row: smoothing effects, then effects that redraw the
+# image in cells. Inside each rank the stack order still counts.
+FBP_SOURCE_READING_EFFECT_RANKS = {
+    FBP_EFFECT_DEPTH_BLUR: 0,
+    FBP_EFFECT_GAUSSIAN_BLUR: 0,
+    FBP_EFFECT_DIRECTIONAL_BLUR: 0,
+    FBP_EFFECT_TRIANGLE_BLUR: 0,
+    FBP_EFFECT_TILT_SHIFT: 0,
+    FBP_EFFECT_OIL_PAINT: 0,
+    FBP_EFFECT_STAINED_GLASS: 1,
+    FBP_EFFECT_DOT_MATRIX: 1,
+    FBP_EFFECT_RGB_PIXELS: 1,
+    FBP_EFFECT_ASCII_MATRIX: 1,
+    FBP_EFFECT_ASCII: 1,
+}
+
+
+# Values a newly added effect starts from instead of the property default, which
+# has to stay what saved files were made with.
+FBP_EFFECT_START_VALUES = {
+    # With no offset every flat area sits exactly on the cutoff and turns grey.
+    FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_offset": -0.05},
+}
+
+
+# Settings measured in source-image pixels, with the height of the image (its
+# shorter side) their default was made for. A newly added effect and the
+# built-in presets scale them on larger images, so the same look does not
+# shrink away in Full HD and 4K.
+FBP_PIXEL_SIZE_PROPERTIES = {
+    FBP_EFFECT_DEPTH_BLUR: {"fbp_depth_blur_manual_radius": 540, "fbp_depth_blur_max_radius": 540},
+    FBP_EFFECT_GAUSSIAN_BLUR: {"fbp_gaussian_blur_radius_x": 540, "fbp_gaussian_blur_radius_y": 540},
+    FBP_EFFECT_DIRECTIONAL_BLUR: {"fbp_directional_blur_distance": 540},
+    FBP_EFFECT_TRIANGLE_BLUR: {"fbp_triangle_blur_radius": 540},
+    FBP_EFFECT_TILT_SHIFT: {"fbp_tilt_shift_radius": 540},
+    FBP_EFFECT_UNSHARP_MASK: {"fbp_unsharp_radius": 540},
+    FBP_EFFECT_OIL_PAINT: {"fbp_oil_paint_radius": 540},
+    FBP_EFFECT_EDGE_DETECT: {"fbp_edge_detect_width": 540},
+    FBP_EFFECT_INK: {"fbp_ink_width": 540},
+    FBP_EFFECT_EDGE_WORK: {"fbp_edge_work_radius": 1080, "fbp_edge_work_thickness": 1080},
+    FBP_EFFECT_PENCIL_SKETCH: {"fbp_pencil_sketch_radius": 540},
+    FBP_EFFECT_POSTER_EDGES: {"fbp_poster_edges_width": 540},
+    FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_radius": 540},
+    FBP_EFFECT_EMBOSS: {"fbp_emboss_distance": 540},
+    FBP_EFFECT_CHROMATIC_ABERRATION: {"fbp_chromatic_aberration_distance": 540},
+    FBP_EFFECT_RISO_PRINT: {"fbp_riso_misregistration": 540, "fbp_riso_dot_size": 540},
+    FBP_EFFECT_DITHER: {"fbp_dither_size": 540},
+}
+
+
 FBP_SHADER_STAGE_ORDER = {
     "UV": (FBP_EFFECT_UV_DISTORTION, FBP_EFFECT_PIXELATE, FBP_EFFECT_SWIRL, FBP_EFFECT_BULGE_PINCH, FBP_EFFECT_LENS_WARP, FBP_EFFECT_WAVE_WARP, FBP_EFFECT_RIPPLE_DISTORTION, FBP_EFFECT_KALEIDOSCOPE, FBP_EFFECT_HEX_PIXELATE, FBP_EFFECT_MOSAIC_JITTER, FBP_EFFECT_SLICE_SHIFT),
     "MASK": (

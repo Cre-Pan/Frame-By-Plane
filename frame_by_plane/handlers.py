@@ -1338,6 +1338,16 @@ def fbp_deferred_load_post_rebuild():
         )
 
     try:
+        from .geometry_nodes import fbp_upgrade_shader_chains
+        fbp_upgrade_shader_chains()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "shader_chain_load_upgrade",
+            "Could not update the order of saved color effects",
+            exc,
+        )
+
+    try:
         # Keyframed Opacity on Color Planes saved by an earlier version.
         from .materials import fbp_bind_animated_color_plane_opacity
         for scene in tuple(getattr(bpy.data, "scenes", ()) or ()):
