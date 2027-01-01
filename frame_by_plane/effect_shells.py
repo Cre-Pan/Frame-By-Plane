@@ -1530,25 +1530,35 @@ def fbp_shell_covered_settings(group):
     )
 
 
-def _effect_nodes(rig, effect_id, instance_id):
+def _layer_effect_nodes(rig):
+    """``(material, tagged effect nodes)`` of a layer, composites included.
+
+    One scan serves every effect of the stack. It holds node references, so it
+    must not outlive a change that rebuilds the materials.
+    """
     geo = _geo()
-    nodes = list(geo._fbp_find_shader_effect_nodes_for_rig(rig, effect_id, instance_id=instance_id))
+    materials = list(geo._fbp_plane_materials(rig))
     # Mixed stacks copy the effect into per-stage composite materials.
     owner = geo._fbp_effect_stack_owner_id(rig)
-    seen = {int(node.as_pointer()) for node in nodes}
-    for material in bpy.data.materials:
-        try:
-            if str(material.get("fbp_effect_composite_owner_id", "") or "") != owner:
+    if owner:
+        for material in bpy.data.materials:
+            try:
+                if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner:
+                    materials.append(material)
+            except FBP_DATA_ERRORS:
                 continue
-        except FBP_DATA_ERRORS:
-            continue
-        for node in geo._fbp_shader_effect_nodes(material, effect_id=effect_id):
-            if instance_id and geo.effect_instance_id(node) != instance_id:
-                continue
-            if int(node.as_pointer()) not in seen:
-                nodes.append(node)
-                seen.add(int(node.as_pointer()))
-    return nodes
+    return [(material, geo._fbp_shader_effect_nodes(material)) for material in materials]
+
+
+def _effect_nodes(rig, effect_id, instance_id, layer_nodes=None):
+    geo = _geo()
+    nodes = {}
+    for material, tagged in _layer_effect_nodes(rig) if layer_nodes is None else layer_nodes:
+        for node in geo._fbp_shader_effect_nodes(
+            material, effect_id=effect_id, instance_id=instance_id, nodes=tagged
+        ):
+            nodes.setdefault(int(node.as_pointer()), node)
+    return list(nodes.values())
 
 
 def _link_effect_node(node, modifier, mapping, token):
@@ -1633,6 +1643,7 @@ def fbp_shell_refresh_links(rig):
     """Re-link every shell after Frame By Plane rebuilt or copied materials."""
     linked = 0
     geo = _geo()
+    layer_nodes = _layer_effect_nodes(rig)
     for token, modifier in fbp_shell_modifiers(rig):
         try:
             _fit_modifier_name(modifier, _shell_mapping(modifier.node_group))
@@ -1641,7 +1652,7 @@ def fbp_shell_refresh_links(rig):
         _hide_group_selector(modifier)
         effect_id, instance_id = geo._fbp_effect_ref_parts(token)
         mapping = _shell_mapping(modifier.node_group)
-        for node in _effect_nodes(rig, effect_id, instance_id):
+        for node in _effect_nodes(rig, effect_id, instance_id, layer_nodes):
             linked += _link_effect_node(node, modifier, mapping, token)
     if linked:
         # New setting readers appeared in the materials: place them.
@@ -2031,11 +2042,14 @@ def fbp_shell_sync_values(rig):
     """
     geo = _geo()
     moved = 0
+    layer_nodes = None
     for token, modifier in fbp_shell_modifiers(rig):
         effect_id, instance_id = geo._fbp_effect_ref_parts(token)
         if _shell_needs_rebuild(modifier.node_group):
             continue
-        nodes = _effect_nodes(rig, effect_id, instance_id)
+        if layer_nodes is None:
+            layer_nodes = _layer_effect_nodes(rig)
+        nodes = _effect_nodes(rig, effect_id, instance_id, layer_nodes)
         parameters = {prop: rna for prop, _socket, rna in _shell_parameters(effect_id)}
         try:
             synced = dict(modifier.node_group.get(_SHELL_SYNCED_KEY, {}) or {})
@@ -2083,6 +2097,9 @@ def fbp_shell_sync_values(rig):
                     except FBP_DATA_ERRORS:
                         pass
             _write_layer_values(rig, effect_id, instance_id, to_layer, parameters)
+        if moved:
+            # Written settings can rebuild materials: scan them again.
+            layer_nodes = None
         for node in nodes:
             # Samples or a gating input edited or keyed in the Modifiers
             # panel: keep reading exactly the texture taps the values need.

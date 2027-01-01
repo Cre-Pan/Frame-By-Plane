@@ -4,6 +4,7 @@
   every tile a ray can cross, both together, and keyframed counts.
 * A Mesh effect added after Array is evaluated before it, and a layer whose
   order was changed by hand keeps showing something.
+  The Add command keeps that order.
 * Array leaves out copies scaled down to nothing.
 * Flat tiles get no walls; Close Back adds one cap behind each raised tile.
 * Groups saved by an earlier version are upgraded.
@@ -132,6 +133,36 @@ def check_array_order(rig, plane):
         geo.fbp_remove_effect(rig, ARRAY)
 
 
+def check_add_command(rig, plane):
+    """The Add command puts new rows on top, but a Mesh effect stays below Array."""
+    # Background sessions skip the operator classes.
+    command = module("effect_operators").FBP_OT_AddEffect
+    registered = bool(getattr(command, "is_registered", False))
+    if not registered:
+        bpy.utils.register_class(command)
+    for item in bpy.context.view_layer.objects:
+        item.select_set(item == rig)
+    bpy.context.view_layer.objects.active = rig
+
+    def order():
+        return [
+            effect_id for effect_id in map(geo._fbp_geometry_effect_id_for_modifier, plane.modifiers)
+            if effect_id
+        ]
+
+    for effect_id in ("SCULPT_WAVES", ARRAY, TILES, "INVERT", "ACCORDION_FOLD"):
+        assert bpy.ops.fbp.add_effect(effect_id=effect_id) == {'FINISHED'}, effect_id
+    configure(rig, ARRAY, fbp_layered_echo_layers=5)
+    assert order() == ["SCULPT_WAVES", TILES, "ACCORDION_FOLD", ARRAY], order()
+    geo.fbp_sync_effect_items(rig)
+    assert order() == ["SCULPT_WAVES", TILES, "ACCORDION_FOLD", ARRAY], order()
+    assert instance_count(plane) == 5, instance_count(plane)
+    for effect_id in ("SCULPT_WAVES", ARRAY, TILES, "INVERT", "ACCORDION_FOLD"):
+        geo.fbp_remove_effect(rig, effect_id)
+    if not registered:
+        bpy.utils.unregister_class(command)
+
+
 def check_vanishing_copies(rig, plane):
     geo.fbp_add_effect(rig, ARRAY)
     configure(rig, ARRAY, fbp_layered_echo_layers=60, fbp_layered_echo_scale_step=-0.1)
@@ -231,6 +262,7 @@ def main():
             assert len(values) == 1, (effect_id, "the viewport does not show what renders", values)
         check_transparency_limit(rig)
         check_array_order(rig, plane)
+        check_add_command(rig, plane)
         check_vanishing_copies(rig, plane)
         check_tiles(rig, plane)
         check_upgrade(rig)
