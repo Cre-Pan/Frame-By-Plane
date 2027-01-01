@@ -4987,6 +4987,92 @@ def test_effect_audit_followup_contract(_module):
     return results
 
 
+def test_bloom_halo_and_upgrade(_module):
+    """Bloom samples the highlights, writes alpha and upgrades saved layers."""
+    geo = importlib.import_module(f"{PACKAGE}.geometry_nodes")
+    builtin = importlib.import_module(f"{PACKAGE}.builtin_effects")
+    registry = importlib.import_module(f"{PACKAGE}.effects_registry")
+    shells = importlib.import_module(f"{PACKAGE}.effect_shells")
+    owned = []
+    try:
+        rig = _effect_stack_fixture_rig("FBP Bloom Halo")
+        owned.extend((rig, *rig.children_recursive))
+        assert geo.fbp_add_effect(rig, "BLOOM", select_object_mask_helper=False, inherit_active_group=False)
+        _flush_fbp_safe_tasks()
+        definition = registry.FBP_EFFECT_REGISTRY["BLOOM"]
+
+        def check(stage):
+            node = geo._fbp_find_shader_effect_nodes_for_rig(rig, "BLOOM")[0]
+            tree = node.node_tree
+            assert builtin._builtin_group_is_complete(tree, definition), stage
+            assert node.inputs["Alpha In"].is_linked and node.outputs["Alpha Out"].is_linked, stage
+            assert node.inputs["UV Vector"].is_linked and node.outputs["Color Out"].is_linked, stage
+            images = [item for item in tree.nodes if item.type == "TEX_IMAGE"]
+            assert len(images) == 25 and all(item.image is not None for item in images), stage
+            # Mipmaps would fade small highlights away in EEVEE.
+            assert {(item.interpolation, item.extension) for item in images} == {("Closest", "CLIP")}, stage
+            assert int(tree.get("fbp_sample_tap_count", 0) or 0) == 25, stage
+            return node
+
+        node = check("added")
+        modifier = shells.fbp_shell_modifier(rig, "BLOOM")
+        if modifier is None:
+            return {"taps": 25, "shell": False}
+
+        # A layer saved by 10.1.0: five sockets, no alpha, no Size or Samples.
+        stale = bpy.data.node_groups.new("FBP Stale Bloom", "ShaderNodeTree")
+        for name in ("Color In", "Threshold", "Softness", "Intensity", "Glow Color", "Factor"):
+            kind = "NodeSocketColor" if "Color" in name else "NodeSocketFloat"
+            stale.interface.new_socket(name=name, in_out="INPUT", socket_type=kind)
+        stale.interface.new_socket(name="Color Out", in_out="OUTPUT", socket_type="NodeSocketColor")
+        for key in node.node_tree.keys():
+            if key.startswith(("fbp_effect_", "fbp_private_")) and key != "fbp_effect_contract_version":
+                stale[key] = node.node_tree[key]
+        node.node_tree = stale
+        group = modifier.node_group
+        rows = tuple(group["fbp_shell_mapping"])
+        group["fbp_shell_mapping"] = [
+            row for row in rows if not str(row).startswith(("fbp_bloom_size", "fbp_bloom_samples"))
+        ]
+        # An input that the rebuild adds first moves the identifiers after it.
+        before = {entry[0]: entry[2] for entry in shells._shell_mapping(group)}
+        rna = bpy.types.Object.bl_rna.properties["fbp_bloom_intensity"]
+        shells._set_modifier_input(modifier, before["fbp_bloom_intensity"], rna, 1.5)
+        plane = modifier.id_data
+        driver_path = ""
+        for path in (
+            f'modifiers["{modifier.name}"].properties.inputs.{before["fbp_bloom_intensity"]}.value',
+            f'modifiers["{modifier.name}"]["{before["fbp_bloom_intensity"]}"]',
+        ):
+            try:
+                if plane.keyframe_insert(path, frame=1):
+                    driver_path = path
+                    break
+            except (TypeError, RuntimeError):
+                continue
+        assert driver_path, "Bloom Intensity could not be keyed"
+
+        upgraded = set()
+        assert builtin.fbp_upgrade_stale_effect_groups(registry.FBP_EFFECT_REGISTRY, SOURCE / "assets", upgraded) >= 1
+        assert "BLOOM" in upgraded, upgraded
+        assert geo.fbp_rewire_upgraded_shader_effects(upgraded)
+        check("upgraded")
+        after = {entry[0]: entry[2] for entry in shells._shell_mapping(modifier.node_group)}
+        assert {"fbp_bloom_size", "fbp_bloom_samples"} <= set(after), after
+        value = shells._modifier_input(modifier, after["fbp_bloom_intensity"])
+        assert abs(float(value) - 1.5) < 1e-5, value
+        runtime = importlib.import_module(f"{PACKAGE}.runtime")
+        paths = [curve.data_path for curve in runtime.fbp_action_fcurves(plane) or ()]
+        assert any(after["fbp_bloom_intensity"] in path for path in paths), (paths, after)
+        return {"taps": 25, "shell": True, "rekeyed": before != after}
+    finally:
+        for obj in reversed(owned):
+            try:
+                bpy.data.objects.remove(obj, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
+
+
 def test_blur_spiral_and_frame_stack_fallback(_module):
     """Blurs sample a per-pixel turned spiral; Frame Stack reads without OIIO."""
     import numpy as np
@@ -7136,6 +7222,7 @@ def run_background():
             ("effect_audit_fixes_contract", test_effect_audit_fixes_contract),
             ("effect_audit_followup_contract", test_effect_audit_followup_contract),
             ("effect_review_fixes_contract", test_effect_review_fixes_contract),
+            ("bloom_halo_and_upgrade", test_bloom_halo_and_upgrade),
             ("blur_spiral_and_frame_stack_fallback", test_blur_spiral_and_frame_stack_fallback),
             ("composite_materials_skip_static_frames", test_composite_materials_skip_static_frames),
             ("rigless_gesture_select_dense_mesh", test_rigless_gesture_select_dense_mesh),
