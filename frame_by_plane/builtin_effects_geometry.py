@@ -1740,8 +1740,9 @@ def _create_kinetic_tiles(name):
     _socket(group, "Frequency", "INPUT", "NodeSocketFloat", default=6.0, minimum=0.01, maximum=1000.0)
     _socket(group, "Phase", "INPUT", "NodeSocketFloat", default=0.0, minimum=-100000.0, maximum=100000.0)
     _socket(group, "Shade Smooth", "INPUT", "NodeSocketBool", default=False)
-    _socket(group, "Close Back", "INPUT", "NodeSocketBool", default=False)
     _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
+    # Created last: saved modifiers keep their values by socket identifier.
+    _socket(group, "Close Back", "INPUT", "NodeSocketBool", default=False)
     inp, out = _group_io(group)
     links = group.links
 
