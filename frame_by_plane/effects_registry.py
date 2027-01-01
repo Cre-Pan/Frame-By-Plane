@@ -2846,11 +2846,14 @@ FBP_SOURCE_READING_EFFECT_RANKS = {
 }
 
 
-# Values a newly added effect starts from instead of the property default, which
-# has to stay what saved files were made with.
+# Values a newly added effect starts from, and Reset returns to, instead of the
+# property default, which has to stay what saved files were made with.
 FBP_EFFECT_START_VALUES = {
     # With no offset every flat area sits exactly on the cutoff and turns grey.
     FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_offset": -0.05},
+    # With no roughness every finer octave weighs nothing and Detail is inert.
+    # Detail starts at zero, which draws the same clean stripes as the defaults.
+    FBP_EFFECT_WAVE_MASK: {"fbp_wave_mask_detail": 0.0, "fbp_wave_mask_detail_roughness": 0.5},
 }
 
 
