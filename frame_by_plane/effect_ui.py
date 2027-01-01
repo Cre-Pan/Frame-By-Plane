@@ -575,7 +575,7 @@ _FBP_EFFECT_UI_GROUPS = {
     ),
     FBP_EFFECT_FELT_FUZZ: (
         ("Quality", "MOD_SUBSURF", ("fbp_felt_render_density", "fbp_felt_viewport_percentage", "fbp_felt_subdivisions", "fbp_felt_alpha_resolution")),
-        ("Fuzz", "MODIFIER", ("fbp_felt_fuzz_length", "fbp_felt_fuzz_radius", "fbp_felt_curl_amount", "fbp_felt_alpha_threshold")),
+        ("Fuzz", "MODIFIER", ("fbp_felt_fuzz_length", "fbp_felt_fuzz_radius", "fbp_felt_curl_amount", "fbp_felt_spread", "fbp_felt_alpha_threshold")),
     ),
     FBP_EFFECT_FIBER_TUFTS: (
         ("Quality", "MOD_SUBSURF", ("fbp_fiber_render_density", "fbp_fiber_viewport_percentage", "fbp_fiber_segments", "fbp_fiber_alpha_resolution")),

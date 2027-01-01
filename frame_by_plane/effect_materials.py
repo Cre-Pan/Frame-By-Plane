@@ -81,157 +81,6 @@ def _fbp_add_interface_socket(node_group, name, socket_type, default, minimum=No
     return interface_socket
 
 
-def _fbp_patch_fuzz_alpha_mask(node_group):
-    """Mask only the strand distribution, never the original plane geometry.
-
-    A destructive alpha-mask layout can feed thousands of invisible surfaces
-    through the Fuzz graph and make the original image appear to vanish. Keep
-    the plane on an untouched output branch and use image alpha only as a
-    boolean field for point distribution and opaque-area measurement.
-    """
-    if not node_group:
-        return False
-
-    try:
-        if int(node_group.get("fbp_alpha_mask_patch_version", 0) or 0) >= FBP_ALPHA_MASK_PATCH_VERSION:
-            return True
-    except FBP_DATA_ERRORS:
-        pass
-
-    _fbp_add_interface_socket(node_group, "Alpha Threshold", "NodeSocketFloat", 0.05, 0.0, 1.0)
-    _fbp_add_interface_socket(node_group, "Alpha Resolution", "NodeSocketInt", 2, 0, 6)
-    _fbp_add_interface_socket(node_group, "Use Alpha Mask", "NodeSocketBool", True)
-
-    nodes = node_group.nodes
-    links = node_group.links
-    group_input = next(
-        (
-            node for node in nodes
-            if getattr(node, "bl_idname", "") == "NodeGroupInput"
-            and _fbp_node_socket(node.outputs, "Geometry") is not None
-        ),
-        None,
-    )
-    distribute = nodes.get("Distribute Fibers")
-    area_stats = nodes.get("Total Surface Area")
-    if group_input is None or distribute is None or area_stats is None:
-        return False
-
-    # Remove only the old geometry links feeding the Fuzz-generation branch.
-    # The direct Group Input -> Join Base and Fuzz link remains untouched.
-    for target in (
-        _fbp_node_socket(distribute.inputs, "Mesh", 0),
-        _fbp_node_socket(area_stats.inputs, "Geometry", 0),
-        _fbp_node_socket(distribute.inputs, "Selection", 1),
-        _fbp_node_socket(area_stats.inputs, "Selection", 1),
-    ):
-        if target is None:
-            continue
-        for link in list(target.links):
-            links.remove(link)
-
-    subdivide = nodes.new("GeometryNodeSubdivideMesh")
-    subdivide.name = "FBP Fuzz Alpha Subdivide"
-    subdivide.label = "Fuzz Alpha Detail"
-    subdivide.location = (-820, -520)
-
-    named_uv = nodes.new("GeometryNodeInputNamedAttribute")
-    named_uv.name = "FBP Fuzz Alpha UV"
-    named_uv.label = "UVMap"
-    named_uv.location = (-820, -760)
-    try:
-        named_uv.data_type = "FLOAT_VECTOR"
-    except (AttributeError, TypeError, ValueError):
-        pass
-    uv_name = _fbp_node_socket(named_uv.inputs, "Name")
-    if uv_name is not None:
-        uv_name.default_value = "UVMap"
-
-    image_texture = nodes.new("GeometryNodeImageTexture")
-    image_texture.name = "FBP Alpha Image Texture"
-    image_texture.label = "Current FBP Image Alpha"
-    image_texture.location = (-560, -720)
-    image_texture["fbp_alpha_image_node"] = True
-    try:
-        image_texture.extension = "EXTEND"
-        image_texture.interpolation = "Linear"
-    except (AttributeError, TypeError, ValueError):
-        pass
-
-    compare = nodes.new("ShaderNodeMath")
-    compare.name = "FBP Fuzz Alpha Visible"
-    compare.label = "Visible Pixels"
-    compare.operation = "GREATER_THAN"
-    compare.location = (-300, -680)
-
-    selection_switch = nodes.new("GeometryNodeSwitch")
-    selection_switch.name = "FBP Fuzz Use Alpha Mask"
-    selection_switch.label = "Use Alpha Mask"
-    selection_switch.location = (-50, -620)
-    try:
-        selection_switch.input_type = "BOOLEAN"
-    except (AttributeError, TypeError, ValueError):
-        pass
-    false_input = _fbp_node_socket(selection_switch.inputs, "False", 1)
-    if false_input is not None:
-        false_input.default_value = True
-
-    geometry_source = _fbp_node_socket(group_input.outputs, "Geometry")
-    resolution_source = _fbp_node_socket(group_input.outputs, "Alpha Resolution")
-    threshold_source = _fbp_node_socket(group_input.outputs, "Alpha Threshold")
-    use_source = _fbp_node_socket(group_input.outputs, "Use Alpha Mask")
-
-    subdivide_mesh = _fbp_node_socket(subdivide.inputs, "Mesh", 0)
-    subdivide_level = _fbp_node_socket(subdivide.inputs, "Level", 1)
-    if geometry_source is None or subdivide_mesh is None:
-        return False
-    links.new(geometry_source, subdivide_mesh)
-    if resolution_source is not None and subdivide_level is not None:
-        links.new(resolution_source, subdivide_level)
-
-    uv_output = _fbp_node_socket(named_uv.outputs, "Attribute", 0)
-    vector_input = _fbp_node_socket(image_texture.inputs, "Vector")
-    if uv_output is not None and vector_input is not None:
-        links.new(uv_output, vector_input)
-
-    alpha_output = _fbp_node_socket(image_texture.outputs, "Alpha")
-    compare_a = _fbp_node_socket(compare.inputs, "Value", 0)
-    compare_b = _fbp_node_socket(compare.inputs, "Value", 1)
-    if alpha_output is not None and compare_a is not None:
-        links.new(alpha_output, compare_a)
-    if threshold_source is not None and compare_b is not None:
-        links.new(threshold_source, compare_b)
-
-    switch_toggle = _fbp_node_socket(selection_switch.inputs, "Switch", 0)
-    switch_true = _fbp_node_socket(selection_switch.inputs, "True", 2)
-    if use_source is not None and switch_toggle is not None:
-        links.new(use_source, switch_toggle)
-    visible_output = _fbp_node_socket(compare.outputs, "Value", 0)
-    if visible_output is not None and switch_true is not None:
-        links.new(visible_output, switch_true)
-
-    subdivided_geometry = _fbp_node_socket(subdivide.outputs, "Mesh", 0)
-    distribute_mesh = _fbp_node_socket(distribute.inputs, "Mesh", 0)
-    area_geometry = _fbp_node_socket(area_stats.inputs, "Geometry", 0)
-    if subdivided_geometry is not None:
-        if distribute_mesh is not None:
-            links.new(subdivided_geometry, distribute_mesh)
-        if area_geometry is not None:
-            links.new(subdivided_geometry, area_geometry)
-
-    selection_output = _fbp_node_socket(selection_switch.outputs, "Output", 0)
-    distribute_selection = _fbp_node_socket(distribute.inputs, "Selection", 1)
-    area_selection = _fbp_node_socket(area_stats.inputs, "Selection", 1)
-    if selection_output is not None:
-        if distribute_selection is not None:
-            links.new(selection_output, distribute_selection)
-        if area_selection is not None:
-            links.new(selection_output, area_selection)
-
-    node_group["fbp_alpha_mask_patch_version"] = FBP_ALPHA_MASK_PATCH_VERSION
-    return True
-
-
 def _fbp_patch_alpha_mask(node_group):
     if not node_group:
         return False
@@ -240,7 +89,8 @@ def _fbp_patch_alpha_mask(node_group):
     except FBP_DATA_ERRORS:
         effect_id = ""
     if effect_id == FBP_EFFECT_FELT_FUZZ:
-        return _fbp_patch_fuzz_alpha_mask(node_group)
+        # Its builder samples the alpha per strand and never cuts the plane.
+        return True
     try:
         if int(node_group.get("fbp_alpha_mask_patch_version", 0) or 0) >= FBP_ALPHA_MASK_PATCH_VERSION:
             return True
@@ -252,7 +102,7 @@ def _fbp_patch_alpha_mask(node_group):
         node_group,
         "Alpha Resolution",
         "NodeSocketInt",
-        2 if fbp_normalize_effect_id(node_group.get("fbp_effect_id", "")) == FBP_EFFECT_FELT_FUZZ else 4,
+        4,
         0,
         6,
     )

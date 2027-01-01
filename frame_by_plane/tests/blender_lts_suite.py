@@ -6869,7 +6869,7 @@ def test_effect_panel_sections_and_hints(_module):
     assert "Samples" in blur and "renders keep" not in blur, blur
     crystal = geo.fbp_effect_performance_hint("CRYSTAL")
     assert "Playback Subdivision" in crystal and "renders keep" in crystal, crystal
-    assert geo.fbp_effect_performance_hint("FELT_FUZZ").startswith("Very heavy")
+    assert geo.fbp_effect_performance_hint("FELT_FUZZ").startswith("Heavy")
 
     rig = types.SimpleNamespace(fbp_text_matrix_viewport_rows=0, fbp_text_matrix_render_rows=12)
     assert geo._fbp_auto_rows_label(rig, "fbp_text_matrix_viewport_rows") == "Rows (Auto)"

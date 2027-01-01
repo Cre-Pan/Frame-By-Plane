@@ -18,7 +18,6 @@ from .effect_modifier_inputs import _fbp_node_socket
 from .effect_schema import FBP_EFFECT_SCHEMA_VERSION
 from .effects_registry import (
     fbp_effect_definition,
-    FBP_EFFECT_FELT_FUZZ,
     FBP_EFFECT_GRAIN,
     FBP_EFFECT_INFINITE_ROTATION,
     FBP_EFFECT_MESH_WIGGLE,
@@ -577,10 +576,6 @@ def _fbp_patch_infinite_rotation_scale(node_group):
 def _fbp_prepare_canonical_effect_group(effect_id, node_group):
     """Upgrade bundled contracts once, before per-rig private copies exist."""
     if node_group is None:
-        return None
-    from .effect_materials import _fbp_patch_alpha_mask
-
-    if effect_id == FBP_EFFECT_FELT_FUZZ and not _fbp_patch_alpha_mask(node_group):
         return None
     if effect_id == FBP_EFFECT_GRAIN:
         _fbp_patch_grain_clamp(node_group)
