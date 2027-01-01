@@ -11,6 +11,9 @@ and the original is hidden but otherwise left as it was.
 Geometry (mesh) effects are not baked: they are switched off while baking and
 stay live afterwards.
 
+The Opacity of the layer and of its plane groups is not baked: the layer keeps
+it (with its keyframes) and applies it to the baked frames.
+
 Two engines are offered:
 
 * **EEVEE** renders the plane alone, in a temporary scene, through an
@@ -38,12 +41,19 @@ from __future__ import annotations
 
 import os
 import re
+from contextlib import contextmanager
 
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy.types import Operator
 
-from .runtime import FBP_DATA_ERRORS, fbp_release_orphan_image, fbp_warn
+from .runtime import (
+    FBP_DATA_ERRORS,
+    fbp_action_fcurves,
+    fbp_release_orphan_image,
+    fbp_set_rna_property_silent,
+    fbp_warn,
+)
 from .user_storage import fbp_project_assets_dir, fbp_user_data_dir
 
 
@@ -122,6 +132,13 @@ def _input_source(node, names):
     return None, None
 
 
+def _is_emission(material):
+    from .materials import fbp_active_surface_chain
+
+    _out, shader, _mix, _transparent = fbp_active_surface_chain(material)
+    return getattr(shader, "type", "") == "EMISSION"
+
+
 class _MaterialRouting:
     """Temporarily route a material to ``Mix(Transparent, Emission)``.
 
@@ -129,7 +146,7 @@ class _MaterialRouting:
     one Combined bake (emission only) gives both straight colour and alpha.
     """
 
-    def __init__(self, material, target_image):
+    def __init__(self, material, target_image=None):
         from .materials import fbp_active_surface_chain
 
         self.tree = material.node_tree
@@ -430,13 +447,9 @@ class FBP_OT_ApplyImageEffects(Operator):
 
         started = time.perf_counter()
         try:
-            if self.engine == "EEVEE":
-                files = _render_frames(
-                    context, rig, plane, materials, width, height, frame_list, directory, prefix,
-                    samples=self.samples,
-                )
-            else:
-                files = _bake_frames(
+            write_frames = _render_frames if self.engine == "EEVEE" else _bake_frames
+            with _full_opacity(rig):
+                files = write_frames(
                     context, rig, plane, materials, width, height, frame_list, directory, prefix,
                     samples=self.samples,
                 )
@@ -487,6 +500,36 @@ def _geometry_effect_modifiers(rig):
         if modifier is not None and modifier not in modifiers:
             modifiers.append(modifier)
     return modifiers
+
+
+@contextmanager
+def _full_opacity(rig):
+    """Show the layer at 100% Opacity, without its keyframes, while it bakes."""
+    from .materials import do_update_opacity, fbp_opacity_group_controllers
+
+    owners = [(rig, "fbp_opacity")]
+    owners += [(controller, "fbp_group_opacity") for controller in fbp_opacity_group_controllers(rig)]
+    values, muted = [], []
+    try:
+        for owner, prop in owners:
+            animation = owner.animation_data
+            drivers = tuple(animation.drivers) if animation is not None else ()
+            for curve in (*(fbp_action_fcurves(owner) or ()), *drivers):
+                if curve.data_path == prop and not curve.mute:
+                    curve.mute = True
+                    muted.append(curve)
+            values.append((owner, prop, float(getattr(owner, prop))))
+            fbp_set_rna_property_silent(owner, prop, 1.0)
+            owner.update_tag()
+        do_update_opacity(rig)
+        yield
+    finally:
+        for curve in muted:
+            curve.mute = False
+        for owner, prop, value in values:
+            fbp_set_rna_property_silent(owner, prop, value)
+            owner.update_tag()
+        do_update_opacity(rig)
 
 
 def _new_image(name, width, height, colorspace):
@@ -722,6 +765,7 @@ def _render_frames(context, rig, plane, materials, width, height, frame_list, di
     methods = [(material, getattr(material, "surface_render_method", None)) for material in materials]
     temporary = None
     camera = None
+    routings = []
     files = []
     window_manager = context.window_manager
     try:
@@ -731,6 +775,12 @@ def _render_frames(context, rig, plane, materials, width, height, frame_list, di
             # Blended gives exact partial alpha in one sample; Dithered needs many.
             if method is not None:
                 material.surface_render_method = "BLENDED"
+        # The temporary scene has no lights: a layer without Emission shows its
+        # colour like in the Cycles bake, instead of turning black.
+        for material in materials:
+            if not _is_emission(material):
+                routings.append(_MaterialRouting(material))
+                routings[-1].route()
         temporary = bpy.data.scenes.new("FBP Apply Effects")
         temporary.collection.objects.link(plane)
         render = temporary.render
@@ -741,6 +791,7 @@ def _render_frames(context, rig, plane, materials, width, height, frame_list, di
         render.pixel_aspect_x = render.pixel_aspect_y = 1.0
         render.film_transparent = True
         render.filter_size = 0.0
+        render.dither_intensity = 0.0  # Exact pixels, without noise.
         render.use_compositing = False
         render.use_sequencer = False
         settings = render.image_settings
@@ -793,6 +844,8 @@ def _render_frames(context, rig, plane, materials, width, height, frame_list, di
                 bpy.data.scenes.remove(temporary)
             except FBP_DATA_ERRORS as exc:
                 fbp_warn("Could not remove the Apply Effects scene", exc)
+        for routing in routings:
+            routing.restore()
         for material, method in methods:
             if method is not None:
                 try:
@@ -845,15 +898,16 @@ def fbp_switch_off_image_effects(rig):
 
 
 def _load_baked_frames(rig, directory, files, start_frame, step=1):
-    from .core import fbp_replace_sequence_backend
+    from .core import do_update_animation, fbp_replace_sequence_backend
 
-    rig.fbp_sequence_reversed = False
+    # Silent: these properties also change the other selected layers.
+    fbp_set_rna_property_silent(rig, "fbp_sequence_reversed", False)
     step = max(1, int(step))
     if not fbp_replace_sequence_backend(rig, directory, files, item_durations=[step] * len(files)):
         raise RuntimeError("the baked frames could not be loaded")
-    rig.fbp_loop_mode = "NONE"
-    rig.fbp_start_frame = int(start_frame)
-    rig.fbp_opacity = 1.0  # Opacity is already in the baked alpha.
+    fbp_set_rna_property_silent(rig, "fbp_loop_mode", "NONE")
+    fbp_set_rna_property_silent(rig, "fbp_start_frame", int(start_frame))
+    do_update_animation(rig)
 
 
 def _apply_baked_frames(rig, directory, files, start_frame, step=1):
