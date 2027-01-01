@@ -24,6 +24,7 @@ from .builtin_effects import (
     _blur_pixel_angle,
     _blur_pixel_noise,
     _blur_sample,
+    _blur_spiral_axes,
     _blur_spiral_uv,
     _build_oil_paint_sector_stats,
     _build_oil_paint_sector_uvs,
@@ -118,10 +119,8 @@ def _create_depth_blur(name):
     # a different angle at every pixel. A fixed pattern repeated the image as
     # rings at large radii; the turning trades those rings for fine grain that
     # render samples average out, like a lens bokeh.
-    radius_vector = _node(group, "ShaderNodeCombineXYZ", "Blur Radius Vector", 860, 580)
-    links.new(radius_x.outputs[0], radius_vector.inputs["X"])
-    links.new(radius_y.outputs[0], radius_vector.inputs["Y"])
-    angle = _blur_pixel_angle(group, inp, "Depth Blur", 620, 820)
+    angle = _blur_pixel_angle(group, inp, "Depth Blur", -520, 1400)
+    axes = _blur_spiral_axes(group, angle, radius_x.outputs[0], radius_y.outputs[0], "Depth Blur", -140, 1400)
     tap_count = 16
     color_terms = []
     alpha_terms = []
@@ -129,8 +128,7 @@ def _create_depth_blur(name):
     for index in range(tap_count):
         label = f"Tap {index + 1}"
         y = 520 - index * 170
-        weight = 1.0
-        uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index,
+        uv = _blur_spiral_uv(group, inp, axes, index,
             ((index + 0.5) / tap_count) ** 0.5, f"Depth {label}", base_x, y)
         image = _node(group, "ShaderNodeTexImage", f"Depth Blur {label}", base_x + 560, y)
         image["fbp_matrix_source_image_node"] = True
@@ -142,13 +140,10 @@ def _create_depth_blur(name):
         except (AttributeError, TypeError, ValueError):
             pass
         premultiply = _vector_math(group, "SCALE", f"{label} Premultiply", base_x + 800, y + 35, image.outputs["Color"])
-        weighted_color = _vector_math(group, "SCALE", f"{label} Color Weight", base_x + 1000, y + 35, premultiply.outputs[0])
-        weighted_alpha = _math(group, "MULTIPLY", f"{label} Alpha Weight", base_x + 1000, y - 75, value_1=image.outputs["Alpha"], value_2=weight)
         links.new(uv, image.inputs["Vector"])
         links.new(image.outputs["Alpha"], _input(premultiply, "Scale", 3))
-        _input(weighted_color, "Scale", 3).default_value = weight
-        color_terms.append(weighted_color.outputs[0])
-        alpha_terms.append(weighted_alpha.outputs[0])
+        color_terms.append(premultiply.outputs[0])
+        alpha_terms.append(image.outputs["Alpha"])
 
     def add_chain(sockets, vector, prefix, x, y):
         current = sockets[0]
@@ -181,7 +176,7 @@ def _create_depth_blur(name):
     links.new(color_mix.outputs[0], out.inputs["Color Out"])
     links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
     group["fbp_depth_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 4
+    group["fbp_effect_contract_version"] = 5
     return group
 
 
@@ -213,21 +208,21 @@ def _create_gaussian_blur(name):
     # Samples thin the disc instead of shrinking it. The spiral turns by a
     # different angle at every pixel, which replaces the ghost copies a fixed
     # grid left at large radii with fine grain that render samples average.
-    radius_vector = _node(group, "ShaderNodeCombineXYZ", "Gaussian Radius Vector", -950, 540)
-    links.new(radius_x.outputs[0], radius_vector.inputs["X"])
-    links.new(radius_y.outputs[0], radius_vector.inputs["Y"])
     safe_samples = _math(group, "MAXIMUM", "Gaussian Safe Samples", -1150, 800, value_1=inp.outputs["Samples"], value_2=1.0)
     per_sample = _math(group, "DIVIDE", "Gaussian Area Per Sample", -950, 800, value_1=1.0, value_2=safe_samples.outputs[0])
+    # The radius of one tap's share of the disc: tap i is sqrt(i + 0.5) of it away.
+    spacing = _math(group, "SQRT", "Gaussian Tap Spacing", -770, 800, per_sample.outputs[0]).outputs[0]
+    spacing_x = _math(group, "MULTIPLY", "Gaussian Spacing X", -950, 620, radius_x.outputs[0], spacing).outputs[0]
+    spacing_y = _math(group, "MULTIPLY", "Gaussian Spacing Y", -950, 470, radius_y.outputs[0], spacing).outputs[0]
     angle = _blur_pixel_angle(group, inp, "Gaussian", -1150, 960)
+    axes = _blur_spiral_axes(group, angle, spacing_x, spacing_y, "Gaussian", -760, 1500)
     color_terms, alpha_terms, weight_terms = [], [], []
     for index in range(25):
         label = f"Tap {index + 1}"
         y = 610 - index * 150
-        area = _math(group, "MULTIPLY", f"Gaussian {label} Area", -1300, y + 40, value_1=per_sample.outputs[0], value_2=float(index) + 0.5)
-        distance = _math(group, "SQRT", f"Gaussian {label} Distance", -1300, y - 40, area.outputs[0])
-        falloff = _math(group, "MULTIPLY", f"Gaussian {label} Falloff", -1500, y, value_1=area.outputs[0], value_2=_GAUSSIAN_SPIRAL_FALLOFF)
-        static_weight = _math(group, "EXPONENT", f"Gaussian {label} Gaussian", -1500, y - 80, falloff.outputs[0])
-        uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index, distance.outputs[0], f"Gaussian {label}", -760, y)
+        falloff = _math(group, "MULTIPLY", f"Gaussian {label} Falloff", -1500, y, value_1=per_sample.outputs[0], value_2=(index + 0.5) * _GAUSSIAN_SPIRAL_FALLOFF)
+        static_weight = _math(group, "EXPONENT", f"Gaussian {label} Gaussian", -1300, y, falloff.outputs[0])
+        uv = _blur_spiral_uv(group, inp, axes, index, (index + 0.5) ** 0.5, f"Gaussian {label}", -760, y)
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, static_weight.outputs[0], "Gaussian", -1100, y)
         color, alpha = _blur_sample(group, inp, uv, weight, label, -170, y, "Gaussian Blur", "Closest")
         color_terms.append(color); alpha_terms.append(alpha); weight_terms.append(weight)
@@ -236,7 +231,7 @@ def _create_gaussian_blur(name):
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Gaussian Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 4
+    group["fbp_effect_contract_version"] = 5
     group["fbp_blur_kind"] = "GAUSSIAN"
     return group
 
@@ -302,7 +297,7 @@ def _create_directional_blur(name):
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Directional Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 4
+    group["fbp_effect_contract_version"] = 5
     group["fbp_blur_kind"] = "DIRECTIONAL"
     return group
 
@@ -824,9 +819,6 @@ def _create_bloom(name):
     # a small sketch and on a 4K scan.
     image_aspect = _math(group, "DIVIDE", "Bloom Image Aspect", -2300, 700, inp.outputs["Texel Y"], inp.outputs["Texel X"])
     size_x = _math(group, "DIVIDE", "Bloom Size X", -2120, 700, inp.outputs["Size"], image_aspect.outputs[0])
-    radius_vector = _node(group, "ShaderNodeCombineXYZ", "Bloom Radius Vector", -1940, 700)
-    links.new(size_x.outputs[0], radius_vector.inputs["X"])
-    links.new(inp.outputs["Size"], radius_vector.inputs["Y"])
     safe_samples = _math(group, "MAXIMUM", "Bloom Safe Samples", -2300, 880, value_1=inp.outputs["Samples"], value_2=1.0)
     step = _math(group, "DIVIDE", "Bloom Step", -2120, 880, value_1=1.0, value_2=safe_samples.outputs[0]).outputs[0]
     noise = _node(group, "ShaderNodeTexWhiteNoise", "Bloom Pixel Noise", -2300, 500)
@@ -836,6 +828,7 @@ def _create_bloom(name):
     links.new(noise.outputs["Color"], channels.inputs[0])
     angle = _math(group, "MULTIPLY", "Bloom Pixel Turn", -1940, 500, value_1=channels.outputs[0], value_2=6.283185307179586).outputs[0]
     slide = channels.outputs[1]
+    axes = _blur_spiral_axes(group, angle, size_x.outputs[0], inp.outputs["Size"], "Bloom", -1900, 1700)
 
     # Distances grow linearly, so the taps crowd around the center: a bright
     # core with a long tail. Each tap slides inside its own ring at every pixel.
@@ -850,7 +843,7 @@ def _create_bloom(name):
         falloff = _math(group, "SUBTRACT", f"Bloom {label} Falloff", -1190, y - 90, value_1=1.0, value_2=square.outputs[0])
         smooth = _math(group, "MULTIPLY", f"Bloom {label} Smooth Falloff", -1020, y - 90, falloff.outputs[0], falloff.outputs[0])
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, smooth.outputs[0], "Bloom", -850, y - 90)
-        uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index, distance.outputs[0], f"Bloom {label}", -1190, y)
+        uv = _blur_spiral_uv(group, inp, axes, index, distance.outputs[0], f"Bloom {label}", -1190, y)
         image = _source_image_node(group, f"Bloom {label}", -620, y)
         # Nothing shines in from outside the picture.
         image["fbp_source_extension"] = "CLIP"
@@ -925,7 +918,7 @@ def _create_bloom(name):
 
     links.new(final.outputs[0], out.inputs["Color Out"])
     links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     return group
 
 

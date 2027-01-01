@@ -37,7 +37,7 @@ from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_release_orphan_i
 
 
 FBP_FRAME_STACK_EFFECT_ID = "FRAME_STACK"
-FBP_FRAME_STACK_MATERIAL_VERSION = 4
+FBP_FRAME_STACK_MATERIAL_VERSION = 5
 # Pixels of one atlas; larger stacks get smaller cells. Renders may use more.
 _ATLAS_PIXEL_BUDGET = 8 * 1024 * 1024
 _RENDER_ATLAS_PIXEL_BUDGET = 16 * 1024 * 1024
@@ -802,34 +802,27 @@ def _build_material(material):
     inside = math_node("MULTIPLY", "Inside", (x + 1320, -700.0))
     links.new(inside_u, inside.inputs[0])
     links.new(inside_v, inside.inputs[1])
-    clip_loss = math_node("MULTIPLY_ADD", "Clip Keep", (x + 1540, -700.0))
-    # keep = 1 - clip * (1 - inside) = clip * (inside - 1) + 1
-    inside_minus = math_node("SUBTRACT", "Outside", (x + 1320, -900.0), b=1.0)
-    links.new(inside.outputs[0], inside_minus.inputs[0])
-    links.new(is_clip.outputs[0], clip_loss.inputs[0])
-    links.new(inside_minus.outputs[0], clip_loss.inputs[1])
-    clip_loss.inputs[2].default_value = 1.0
+    # A constant factor lets the renderer drop the test on layers that do not clip.
+    clip_loss = node("ShaderNodeMix", "Clip Keep", (x + 1540, -700.0), data_type="FLOAT")
+    links.new(is_clip.outputs[0], clip_loss.inputs["Factor"])
+    clip_loss.inputs["A"].default_value = 1.0
+    links.new(inside.outputs[0], clip_loss.inputs["B"])
 
     # Luminance key: positive keys dark areas out, negative bright ones.
     luminance = node("ShaderNodeVectorMath", "Luminance", (x + 1980, -300.0), operation="DOT_PRODUCT")
     luminance.inputs[1].default_value = (0.2126, 0.7152, 0.0722)
     links.new(texture.outputs["Color"], luminance.inputs[0])
-    dark = math_node("SUBTRACT", "Dark Key", (x + 2200, -200.0), a=1.0)
-    links.new(luminance.outputs["Value"], dark.inputs[1])
-    bright = math_node("GREATER_THAN", "Bright Key", (x + 2200, -400.0), b=0.0)
+    # Kept share: 1 - key * (1 - luminance) above zero, 1 + key * luminance below,
+    # which is 1 + key * luminance - max(key, 0) for both.
+    keyed_luminance = math_node("MULTIPLY_ADD", "Keyed Luminance", (x + 2420, -300.0))
+    links.new(luminance.outputs["Value"], keyed_luminance.inputs[0])
+    links.new(key_attr.outputs["Fac"], keyed_luminance.inputs[1])
+    keyed_luminance.inputs[2].default_value = 1.0
+    bright = math_node("MAXIMUM", "Bright Key", (x + 2420, -500.0), b=0.0)
     links.new(key_attr.outputs["Fac"], bright.inputs[0])
-    key = node("ShaderNodeMix", "Key", (x + 2420, -300.0), data_type="FLOAT")
-    links.new(bright.outputs[0], key.inputs["Factor"])
-    links.new(dark.outputs[0], key.inputs["A"])
-    links.new(luminance.outputs["Value"], key.inputs["B"])
-    amount = math_node("ABSOLUTE", "Key Amount", (x + 2420, -500.0))
-    links.new(key_attr.outputs["Fac"], amount.inputs[0])
-    key_minus = math_node("SUBTRACT", "Key Offset", (x + 2640, -300.0), b=1.0)
-    links.new(key.outputs["Result"], key_minus.inputs[0])
-    factor = math_node("MULTIPLY_ADD", "Key Factor", (x + 2860, -300.0))
-    links.new(key_minus.outputs[0], factor.inputs[0])
-    links.new(amount.outputs[0], factor.inputs[1])
-    factor.inputs[2].default_value = 1.0
+    factor = math_node("SUBTRACT", "Key Factor", (x + 2860, -300.0))
+    links.new(keyed_luminance.outputs[0], factor.inputs[0])
+    links.new(bright.outputs[0], factor.inputs[1])
 
     atlas_alpha = math_node("MULTIPLY", "Atlas Alpha", (x + 2640, 0.0))
     links.new(texture.outputs["Alpha"], atlas_alpha.inputs[0])
@@ -839,7 +832,7 @@ def _build_material(material):
     links.new(factor.outputs[0], keyed.inputs[1])
     clipped = math_node("MULTIPLY", "Clipped Alpha", (x + 3300, 0.0))
     links.new(keyed.outputs[0], clipped.inputs[0])
-    links.new(clip_loss.outputs[0], clipped.inputs[1])
+    links.new(clip_loss.outputs["Result"], clipped.inputs[1])
 
     alpha = node("ShaderNodeMix", "Alpha", (x + 3520, -200.0), data_type="FLOAT")
     links.new(atlas_attr.outputs["Fac"], alpha.inputs["Factor"])

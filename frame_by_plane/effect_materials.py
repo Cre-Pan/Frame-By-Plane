@@ -286,7 +286,7 @@ def _fbp_copy_image_user(src_owner, src_node, dst_owner, dst_node):
     del src_owner
     src_user = getattr(src_node, "image_user", None)
     frame_input = _fbp_node_socket(getattr(dst_node, "inputs", ()), "Frame")
-    if src_user is None or frame_input is None:
+    if src_user is None or frame_input is None or frame_input.is_linked:
         return False
 
     initialized = False
@@ -372,6 +372,53 @@ def _fbp_sync_geometry_plane_uv_sampling(node_group, source_node, *, exclude=Non
     return changed
 
 
+def _fbp_expose_source_frame(node_group, image_node):
+    """Read the image frame of a layer's own group from a modifier input.
+
+    Writing the frame on the node made Blender rebuild the whole node tree at
+    every frame, which costs more than most of these effects. A modifier value
+    only evaluates the geometry again.
+    """
+    frame_input = _fbp_node_socket(getattr(image_node, "inputs", ()), "Frame")
+    if frame_input is None or frame_input.is_linked:
+        return False
+    try:
+        if not bool(node_group.get("fbp_private_effect_group", False)) or bool(
+            node_group.get("fbp_user_editable_effect_group", False)
+        ):
+            return False
+        frame = int(frame_input.default_value)
+        socket = _fbp_add_interface_socket(
+            node_group, "Source Frame", "NodeSocketInt", frame, -1000000, 1000000
+        )
+        socket.hide_in_modifier = True
+        source = node_group.nodes.new("NodeGroupInput")
+        source.name = source.label = "FBP Source Frame"
+        source.location = (image_node.location.x - 220, image_node.location.y - 260)
+        for output in source.outputs:
+            output.hide = output.name != "Source Frame"
+        node_group.links.new(_fbp_node_socket(source.outputs, "Source Frame"), frame_input)
+        return True
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not expose the image frame", exc)
+        return False
+
+
+def fbp_expose_saved_source_frames():
+    """Give layers saved by an earlier version the same modifier input."""
+    exposed = 0
+    for node_group in tuple(bpy.data.node_groups):
+        try:
+            if node_group.bl_idname != "GeometryNodeTree" or node_group.library is not None:
+                continue
+        except FBP_DATA_ERRORS:
+            continue
+        image_node = _fbp_alpha_image_node(node_group)
+        if image_node is not None and _fbp_expose_source_frame(node_group, image_node):
+            exposed += 1
+    return exposed
+
+
 def _fbp_sync_geometry_alpha(rig, modifier):
     node_group = getattr(modifier, "node_group", None) if modifier else None
     if not node_group:
@@ -420,6 +467,22 @@ def _fbp_sync_geometry_alpha(rig, modifier):
             changed = _fbp_sync_geometry_plane_uv_sampling(
                 node_group, source_node, exclude=image_node
             ) or changed
+            if _fbp_expose_source_frame(node_group, image_node):
+                interface_inputs = _fbp_interface_inputs(node_group)
+                changed = True
+            source_user = getattr(source_node, "image_user", None)
+            if "Source Frame" in interface_inputs and source_user is not None:
+                frame = (
+                    _fbp_geometry_image_frame(
+                        source_user,
+                        int(getattr(getattr(bpy.context, "scene", None), "frame_current", 1)),
+                    )
+                    if str(getattr(source_image, "source", "") or "") in {"SEQUENCE", "MOVIE"}
+                    else 1
+                )
+                changed = _fbp_set_modifier_input(
+                    modifier, node_group, "Source Frame", frame, interface_inputs
+                ) or changed
         if "Use Alpha Mask" in interface_inputs:
             changed = _fbp_set_modifier_input(
                 modifier, node_group, "Use Alpha Mask", has_image, interface_inputs
@@ -633,9 +696,12 @@ def _fbp_sync_geometry_alpha_frame_offset(rig, scene=None, effect_modifiers=None
                 ) or changed
 
             frame_input = _fbp_node_socket(getattr(image_node, "inputs", ()), "Frame")
-            if frame_input is not None and int(getattr(frame_input, "default_value", 0) or 0) != sequence_frame:
+            if frame_input is not None and not frame_input.is_linked and int(getattr(frame_input, "default_value", 0) or 0) != sequence_frame:
                 frame_input.default_value = sequence_frame
                 changed = True
+            # Values stored on the modifier do not touch the node tree: tagging it
+            # too makes Blender rebuild the whole graph at every frame.
+            group_changed = changed
             if "Source Frame" in interface_inputs:
                 changed = _fbp_set_modifier_input(
                     modifier, node_group, "Source Frame", sequence_frame, interface_inputs,
@@ -653,8 +719,9 @@ def _fbp_sync_geometry_alpha_frame_offset(rig, scene=None, effect_modifiers=None
                     interface_inputs,
                 ) or changed
 
-            if changed:
+            if group_changed:
                 node_group.update_tag()
+            if changed:
                 plane_changed = True
             synced = bool(source_image) or synced or changed
         except FBP_DATA_ERRORS:
@@ -1862,7 +1929,7 @@ def _fbp_find_composite_material(owner_id, boundary_token):
 
 
 # Bump when the wiring below changes: saved composites are then built again.
-_FBP_OWN_SURFACE_VERSION = 2
+_FBP_OWN_SURFACE_VERSION = 3
 
 
 def _fbp_plane_uv_mapping(rig):

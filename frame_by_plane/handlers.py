@@ -1338,6 +1338,16 @@ def fbp_deferred_load_post_rebuild():
         )
 
     try:
+        from .effect_materials import fbp_expose_saved_source_frames
+        fbp_expose_saved_source_frames()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "source_frame_load_upgrade",
+            "Could not speed up the image frame of saved 3D effects",
+            exc,
+        )
+
+    try:
         from .geometry_nodes import fbp_upgrade_shader_chains
         fbp_upgrade_shader_chains()
     except (ImportError,) + FBP_DATA_ERRORS as exc:
