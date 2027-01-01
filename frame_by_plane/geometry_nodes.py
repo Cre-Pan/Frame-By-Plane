@@ -4430,24 +4430,29 @@ def fbp_update_mesh_wiggle_modifier(rig, modifier=None):
     return fbp_update_geometry_effect(rig, FBP_EFFECT_MESH_WIGGLE, modifier)
 
 
-def _fbp_place_before_array(rig, effect_id, modifier):
-    """Put a new Mesh effect before the layer's Array, which copies its result.
+def _fbp_order_around_array(order, effect_id):
+    """Return the stack order (top first) that lets Array copy a finished layer.
 
     Array outputs instances. Mesh effects evaluated after it ignore the copies
-    or, when they rebuild the plane, have nothing to work on.
+    or, when they rebuild the plane, have nothing to work on. So a new Array
+    goes above the other Mesh effects, and a new Mesh effect below Array.
     """
+    order = list(order)
+    ids = [_fbp_effect_ref_effect_id(token) for token in order]
+    if effect_id not in ids or fbp_effect_definition(effect_id).get("kind") != "GEOMETRY":
+        return order
+    source = ids.index(effect_id)
     if effect_id == FBP_EFFECT_LAYERED_ECHO:
-        return False
-    array = fbp_find_effect_modifier(rig, FBP_EFFECT_LAYERED_ECHO)
-    if array is None:
-        return False
-    modifiers = modifier.id_data.modifiers
-    names = [item.name for item in modifiers]
-    source, target = names.index(modifier.name), names.index(array.name)
-    if source < target:
-        return False
-    modifiers.move(source, target)
-    return True
+        target = next(
+            index for index, item in enumerate(ids)
+            if fbp_effect_definition(item).get("kind") == "GEOMETRY"
+        )
+    else:
+        target = ids.index(FBP_EFFECT_LAYERED_ECHO) if FBP_EFFECT_LAYERED_ECHO in ids else -1
+        if source > target:
+            return order
+    order.insert(target, order.pop(source))
+    return order
 
 
 def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
@@ -4475,8 +4480,6 @@ def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
             return False
 
     _fbp_remove_duplicate_effect_modifiers(rig, effect_id, modifier)
-    if created_modifier:
-        _fbp_place_before_array(rig, effect_id, modifier)
 
     previous_group = getattr(modifier, "node_group", None)
     node_group = source_group
@@ -10241,7 +10244,7 @@ def fbp_add_effect(
         return False
     was_active = (
         fbp_effect_is_active(rig, effect_id)
-        if effect_id == FBP_EFFECT_THICKNESS else False
+        if definition.get("kind") == "GEOMETRY" else False
     )
     if effect_id == FBP_EFFECT_THICKNESS and not was_active:
         _fbp_prepare_new_extrude(rig)
@@ -10415,6 +10418,8 @@ def fbp_add_effect(
                 fbp_sync_effect_items(rig)
     if applied and definition.get("kind") in {"SHADER", "GEOMETRY"}:
         mixed_order = _fbp_mixed_effect_tokens(rig)
+        if not was_active and not fbp_effect_group_id_for_rig(rig, effect_id, normalize=False):
+            mixed_order = _fbp_order_around_array(mixed_order, effect_id)
         if mixed_order:
             _fbp_apply_mixed_effect_order(rig, mixed_order)
         else:

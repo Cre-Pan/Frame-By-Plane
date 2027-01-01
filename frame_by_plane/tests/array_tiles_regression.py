@@ -125,6 +125,14 @@ def check_array_order(rig, plane):
         other = geo.fbp_find_effect_modifier(rig, effect_id)
         assert names.index(other.name) < names.index(array.name), names
         assert instance_count(plane) == 5, (effect_id, instance_count(plane))
+        # Added the other way round, Array still copies the finished layer.
+        geo.fbp_remove_effect(rig, ARRAY)
+        geo.fbp_add_effect(rig, ARRAY)
+        bpy.context.view_layer.update()
+        array = geo.fbp_find_effect_modifier(rig, ARRAY)
+        names = [item.name for item in plane.modifiers]
+        assert names.index(other.name) < names.index(array.name), names
+        assert instance_count(plane) == 5, (effect_id, instance_count(plane))
         # Order changed by hand: the copies must not disappear.
         plane.modifiers.move(names.index(array.name), names.index(other.name))
         bpy.context.view_layer.update()
