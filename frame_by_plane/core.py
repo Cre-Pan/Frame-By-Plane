@@ -1412,8 +1412,12 @@ def fbp_refresh_crop_extend(rig, context):
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
     try:
-        from .geometry_nodes import fbp_refresh_aspect_dependent_effect_grids
+        from .geometry_nodes import (
+            fbp_refresh_aspect_dependent_effect_grids,
+            fbp_refresh_extend_shader_sampling,
+        )
         fbp_refresh_aspect_dependent_effect_grids(rig)
+        fbp_refresh_extend_shader_sampling(rig)
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
     try:
@@ -1479,8 +1483,12 @@ def update_extend_mode_cb(self, context):
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
             fbp_warn("Plane texture extension update skipped", exc)
         try:
-            from .geometry_nodes import fbp_refresh_plane_uv_geometry_sampling
+            from .geometry_nodes import (
+                fbp_refresh_extend_shader_sampling,
+                fbp_refresh_plane_uv_geometry_sampling,
+            )
             fbp_refresh_plane_uv_geometry_sampling(rig)
+            fbp_refresh_extend_shader_sampling(rig)
         except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError) as exc:
             fbp_warn("Geometry texture extension update skipped", exc)
         try:

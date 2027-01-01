@@ -12,7 +12,7 @@ from pathlib import Path
 import bpy
 
 from .runtime import FBP_DATA_ERRORS
-from .effect_schema import FBP_EFFECT_SCHEMA_VERSION
+from .effect_schema import FBP_BORDER_SOCKETS, FBP_EFFECT_SCHEMA_VERSION
 from .node_sockets import node_input as _input, node_output as _output
 
 from .matrix_presets import (
@@ -126,6 +126,9 @@ BUILTIN_EFFECT_IDS = {
 # (asset id prefix, contract). Stale groups fail _builtin_group_is_complete and
 # fbp_upgrade_stale_effect_groups swaps them when a file is opened.
 _BUILTIN_EFFECT_CONTRACTS = {
+    # The picture border moves with the strips Extend adds (_border_sockets).
+    "EDGE_DISTANCE_MASK": ("frame_by_plane.shader.edge_distance_mask", 2),
+    "STAINED_GLASS": ("frame_by_plane.shader.stained_glass", 2),
     "HALFTONE": ("frame_by_plane.shader.halftone", 2),
     "SLICE_SHIFT": ("frame_by_plane.shader.slice_shift", 2),
     "PAPER_SHARDS": ("frame_by_plane.paper_shards", 3),
@@ -169,8 +172,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     # Light Variation, and a despill that only takes out the key's hue.
     "COLOR_MASK": ("frame_by_plane.shader.color_mask", 2),
     "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
-    # Bloom samples the highlights around each pixel and adds its own alpha.
-    "BLOOM": ("frame_by_plane.shader.bloom", 2),
+    # Bloom samples the highlights around each pixel and adds its own alpha; the
+    # halo also reaches the strips Extend adds.
+    "BLOOM": ("frame_by_plane.shader.bloom", 3),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -1689,6 +1693,32 @@ def _periodic_line(group, coordinate_socket, scale_socket, width_socket, prefix,
     line.use_clamp = True
     return line.outputs[0]
 
+
+
+def _border_sockets(group):
+    """Add the UV position of the four layer borders, 0 and 1 without Extend.
+
+    The add-on moves them to the outer edge of the strips Extend adds
+    (``_fbp_sync_extend_border_inputs``). Call it after every other socket:
+    saved files match sockets by their creation number.
+    """
+    for name, default in FBP_BORDER_SOCKETS:
+        _socket(group, name, "INPUT", "NodeSocketFloat", default=default)
+
+
+def _border_distances(group, inp, x_socket, y_socket, prefix, x, y):
+    """Return the UV distance to the nearest vertical and horizontal border."""
+    result = []
+    for index, (axis, socket, low, high) in enumerate((
+        ("X", x_socket, "Border Left", "Border Right"),
+        ("Y", y_socket, "Border Bottom", "Border Top"),
+    )):
+        row = y - index * 180
+        from_low = _math(group, "SUBTRACT", f"{prefix} {low} Distance", x, row, socket, inp.outputs[low])
+        from_high = _math(group, "SUBTRACT", f"{prefix} {high} Distance", x, row - 80, inp.outputs[high], socket)
+        nearest = _math(group, "MINIMUM", f"{prefix} {axis} Border Distance", x + 170, row, from_low.outputs[0], from_high.outputs[0])
+        result.append(nearest.outputs[0])
+    return result
 
 
 def _rim_image_sample(group, uv_output, vector_offset, name, x, y):

@@ -1370,6 +1370,16 @@ def fbp_deferred_load_post_rebuild():
             exc,
         )
 
+    try:
+        from .geometry_nodes import fbp_refresh_extended_layers
+        fbp_refresh_extended_layers()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "extend_effect_samples_load_refresh",
+            "Could not update the image effects of extended layers",
+            exc,
+        )
+
     # A file saved after an Append without the add-on can hold copied layer IDs
     # and Clipping drivers bound to the source file's camera.
     for scene in tuple(getattr(bpy.data, "scenes", ()) or ()):

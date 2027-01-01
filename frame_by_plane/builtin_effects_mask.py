@@ -8,6 +8,8 @@ builders, reloads this module with itself and dispatches to them from
 import bpy
 
 from .builtin_effects import (
+    _border_distances,
+    _border_sockets,
     _Graph,
     _build_edge_distance_ring_inside,
     _build_edge_distance_ring_uvs,
@@ -751,6 +753,7 @@ def _create_edge_distance_mask(name):
     _socket(group, "Texel Y", "INPUT", "NodeSocketFloat", default=0.001, minimum=0.0, maximum=1.0)
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
     _socket(group, "Mask Out", "OUTPUT", "NodeSocketFloat")
+    _border_sockets(group)
     inp, out = _group_io(group)
     g = _Graph(group, "Edge Distance", x=-2400, y=1600, rows=40)
     uv = inp.outputs["UV Vector"]
@@ -793,14 +796,16 @@ def _create_edge_distance_mask(name):
     alpha_depth = g.math("MULTIPLY", g.math("MULTIPLY", g.total(inside_rings), 1.0 / rings), center_alpha, label="Alpha Depth")
 
     u, v = g.separate(uv, label="UV")
-    border_x = g.math("DIVIDE", g.math("MINIMUM", u, g.math("SUBTRACT", 1.0, u)), g.math("MAXIMUM", inp.outputs["Texel X"], 0.0000001), label="Border X Pixels")
-    border_y = g.math("DIVIDE", g.math("MINIMUM", v, g.math("SUBTRACT", 1.0, v)), g.math("MAXIMUM", inp.outputs["Texel Y"], 0.0000001), label="Border Y Pixels")
+    side_x, side_y = _border_distances(group, inp, u, v, "Edge Distance", *g._place())
+    border_x = g.math("DIVIDE", side_x, g.math("MAXIMUM", inp.outputs["Texel X"], 0.0000001), label="Border X Pixels")
+    border_y = g.math("DIVIDE", side_y, g.math("MAXIMUM", inp.outputs["Texel Y"], 0.0000001), label="Border Y Pixels")
     border_depth = g.clamp01(g.math("DIVIDE", g.math("MINIMUM", border_x, border_y), distance), label="Border Depth")
     border_limit = g.math("ADD", border_depth, g.math("SUBTRACT", 1.0, inp.outputs["Image Border"]), label="Border Limit")
     depth = g.math("MINIMUM", alpha_depth, border_limit, label="Edge Depth")
 
     raw_mask = _smooth_threshold(group, depth, inp.outputs["Threshold"], inp.outputs["Softness"], "Edge Distance", g.x + 190 * (g.count // g.rows + 1), 200)
     group["fbp_generated_mask_contract_version"] = 1
+    group["fbp_effect_contract_version"] = 2
     return _finish_generated_mask(
         group, inp, out, raw_mask, prefix="Edge Distance Mask",
         x=g.x + 190 * (g.count // g.rows + 6), y=160, availability=inp.outputs["Use Image Sample"],
