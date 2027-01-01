@@ -137,6 +137,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),
     "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 3),
     "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 3),
+    # Light Variation, and a despill that only takes out the key's hue.
+    "COLOR_MASK": ("frame_by_plane.shader.color_mask", 2),
+    "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -857,7 +860,6 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
         _socket(group, "Source Key Tolerance", "INPUT", "NodeSocketFloat", default=0.20, minimum=0.0, maximum=1.732)
         _socket(group, "Source Key Softness", "INPUT", "NodeSocketFloat", default=0.08, minimum=0.0, maximum=1.0)
         _socket(group, "Source Key Invert", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
-        _socket(group, "Source Key Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Source Min X", "INPUT", "NodeSocketFloat", default=-1.0)
     _socket(group, "Source Max X", "INPUT", "NodeSocketFloat", default=1.0)
     _socket(group, "Source Min Y", "INPUT", "NodeSocketFloat", default=-1.0)
@@ -879,6 +881,9 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
         _socket(group, "Softness", "INPUT", "NodeSocketFloat", default=0.15, minimum=0.0, maximum=1.0)
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
     _socket(group, "Mask Out", "OUTPUT", "NodeSocketFloat")
+    if source_opacity:
+        # Added last: saved files match sockets by their creation number.
+        _socket(group, "Source Key Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     inp, out = _group_io(group)
     links = group.links
 
@@ -1145,6 +1150,8 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
     links.new(preview_output.outputs[0], out.inputs["Alpha Out"])
     links.new(effective.outputs[0], out.inputs["Mask Out"])
     group["fbp_track_matte_contract_version"] = 11 if source_opacity else 10
+    if source_opacity:
+        group["fbp_effect_contract_version"] = 2
     return group
 
 

@@ -190,12 +190,13 @@ def _create_color_mask(name):
     _socket(group, "Factor", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=1.0)
     _socket(group, "Invert", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Despill", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
-    _socket(group, "Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
-    _socket(group, "Despill Reach", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Debug Preview", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=2.0)
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
     _socket(group, "Mask Out", "OUTPUT", "NodeSocketFloat")
+    # Added last: saved files match sockets by their creation number.
+    _socket(group, "Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
+    _socket(group, "Despill Reach", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     inp, out = _group_io(group)
     links = group.links
 
@@ -229,6 +230,7 @@ def _create_color_mask(name):
     # Keep the generated mask constrained to visible source pixels.
     source_alpha = _math(group, "MULTIPLY", "Color Mask Source Alpha", 150, -170, ramp.outputs["Result"], image.outputs["Alpha"])
     group["fbp_generated_mask_contract_version"] = 4
+    group["fbp_effect_contract_version"] = 2
     _finish_generated_mask(
         group, inp, out, source_alpha.outputs[0], prefix="Color Mask",
         x=330, y=130, availability=inp.outputs["Use Image Sample"],
