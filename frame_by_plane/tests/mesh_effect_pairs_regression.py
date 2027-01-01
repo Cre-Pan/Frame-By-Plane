@@ -53,7 +53,10 @@ def build_layer(folder):
     names = []
     for frame in range(1, 5):
         pixels = np.ones((height, width, 4), np.float32)
+        # Dark enough to have a letter everywhere: near white Text Matrix leaves
+        # blanks, and Geometry Nodes in Blender 5.3.0 reads sRGB images lighter.
         pixels[..., 0] = x / width
+        pixels[..., 1:3] = 0.2
         pixels[..., 3] = np.hypot(x - width / 2, y - height / 2) < 16
         image = bpy.data.images.new("disc", width, height, alpha=True)
         image.pixels.foreach_set(pixels.ravel())
@@ -215,7 +218,7 @@ def check_crystal_material(rig, plane):
         mesh = result(plane)[3]
         assert len(mesh.polygons) > 20, (effect_id, len(mesh.polygons))
         colors = mesh.attributes.get("fbp_crystal_color")
-        assert colors is not None and max(item.color[1] for item in colors.data) > 0.5, effect_id
+        assert colors is not None and max(item.color[0] for item in colors.data) > 0.3, effect_id
         clear(rig)
 
 
