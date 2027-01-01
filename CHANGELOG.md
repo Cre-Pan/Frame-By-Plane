@@ -76,6 +76,10 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Image Distortion for what passes behind the crystal:** turn it on and a character behind the crystal stays readable but stretches along the crystal, sways, breaks into facets and bends at the border, instead of scattering on every bump. Stretch, Waves, Facet Shift, Facet Size, Edge Bend and Subject Distance can be animated, and two presets, Funhouse Mirror and Cartoon Facets, start from it. It works in Cycles, and in Eevee with Raytracing on. It is off in existing crystals.
 - **Clay Smoothing is now Surface Detail:** it adds real detail to the relief, colors and silhouette instead of averaging them. Crystal layers in saved files are upgraded when the file opens and keep their settings.
 
+### Compositor effects (Blender 5.3)
+
+- **Thumbnails in the Asset Browser:** the 68 Frame By Plane effects for Scene Effects and strip modifiers showed a generic icon. Each one now has a preview of its result on the same sample picture, like Blender's own effects. The effects and their start values are unchanged.
+
 ### Internal
 
 - Removed the old Effect Stack lists and their drag operator, which no panel has drawn since effects moved to the Modifiers tab. A new test checks that every name the add-on reads from its own modules exists.

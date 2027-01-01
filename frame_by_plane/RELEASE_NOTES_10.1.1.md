@@ -19,6 +19,7 @@ Frame By Plane 10.1.1 fixes a **Blender crash** when an add-on is installed or u
 - 🧩 **3D effects on the same layer** no longer erase each other: a new effect takes the place where the others survive, Text Matrix, Image Solids and Knit & Crochet follow folds, shards and curved surfaces, and **Lattice** bends them too. When two effects cannot be combined, a red line says which one to hide or move.
 - 🎚️ **Effect presets** apply again: most built-in ones changed nothing.
 - **Effects stay in their place** in the stack, and Recolor, Gradient Map and Gradient Light show all their settings with several layers selected.
+- 🖼️ **Compositor effects** have a thumbnail in Blender 5.3's Asset Browser that shows what each one does.
 
 ## ⚡ Faster
 
