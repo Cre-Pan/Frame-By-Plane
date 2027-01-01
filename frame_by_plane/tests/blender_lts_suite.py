@@ -5802,6 +5802,96 @@ def test_rigless_gesture_select_dense_mesh(_module):
     return {"polygons": polygons, "seconds": round(seconds, 3)}
 
 
+def test_color_key_starts_from_the_drawing(_module):
+    """A new Color Key never hides the drawing and finds a flat background."""
+    import numpy as np
+    geometry = importlib.import_module(f"{PACKAGE}.geometry_nodes")
+    operators = importlib.import_module(f"{PACKAGE}.effect_operators")
+    builder = importlib.import_module(f"{PACKAGE}.builder")
+    color_key = importlib.import_module(f"{PACKAGE}.color_key")
+    owned = []
+
+    def layer(name, background, alpha=1.0):
+        path = WORKDIR / f"fbp_color_key_{name}.png"
+        pixels = np.empty((64, 96, 4), dtype=np.float32)
+        pixels[:] = (*background, alpha)
+        # Uneven light from left to right, then a drawing touching the bottom.
+        pixels[..., :3] *= np.linspace(1.0, 0.75, 96)[None, :, None] if name == "green" else 1.0
+        pixels[:44, 30:66] = (0.9, 0.5, 0.3, 1.0)
+        image = bpy.data.images.new(name, width=96, height=64, alpha=True)
+        try:
+            image.pixels.foreach_set(pixels.ravel())
+            image.filepath_raw = str(path)
+            image.file_format = 'PNG'
+            image.save()
+        finally:
+            bpy.data.images.remove(image)
+        rig = builder.build_fbp_rig(
+            bpy.context, f"FBP Color Key {name}", str(path.parent), [path.name],
+            (0.0, 0.0, 0.0), target_collection=bpy.context.scene.collection,
+        )
+        owned.extend([rig, *rig.children_recursive])
+        return rig
+
+    def kept(rig):
+        """(background, drawing) alpha the shader math gives, as min/max pairs."""
+        colors = color_key.fbp_color_key_pixels(rig)
+        height, width = colors.shape[:2]
+        key = np.array(rig.fbp_color_mask_color[:3])
+        distance = color_key.key_distance(
+            colors[..., :3].reshape(-1, 3), key, rig.fbp_color_mask_light_variation
+        ).reshape(height, width)
+        low = rig.fbp_color_mask_tolerance
+        ramp = np.clip((distance - low) / max(rig.fbp_color_mask_softness, 1e-5), 0.0, 1.0)
+        assert rig.fbp_color_mask_invert
+        return float(ramp[:, :20].max()), float(ramp[:, 40:56].min(axis=1).max())
+
+    try:
+        cutout = layer("cutout", (0.0, 0.0, 0.0), alpha=0.0)
+        assert geometry.fbp_add_effect(cutout, "COLOR_MASK", inherit_active_group=False)
+        assert cutout.fbp_color_mask_invert and kept(cutout)[1] == 1.0
+
+        green = layer("green", (0.1, 0.7, 0.2))
+        assert geometry.fbp_add_effect(green, "COLOR_MASK", inherit_active_group=False)
+        background, drawing = kept(green)
+        assert background < 0.05 and drawing == 1.0, (background, drawing)
+        assert green.fbp_color_mask_despill > 0.0 and green.fbp_color_mask_light_variation > 0.0
+        node = geometry._fbp_find_shader_effect_nodes_for_rig(green, "COLOR_MASK")[0]
+        assert abs(node.inputs["Light Variation"].default_value - green.fbp_color_mask_light_variation) < 1e-6
+
+        # Every built-in preset applies, although 0.2 reads back as 0.2000000030.
+        for values in operators.FBP_BUILTIN_EFFECT_PRESETS["COLOR_MASK"].values():
+            assert operators._fbp_apply_preset_values(green, "COLOR_MASK", values), values
+
+        paper = layer("paper", (0.97, 0.97, 0.97))
+        assert geometry.fbp_add_effect(paper, "COLOR_MASK", inherit_active_group=False)
+        background, drawing = kept(paper)
+        assert background < 0.05 and drawing == 1.0, (background, drawing)
+        assert paper.fbp_color_mask_light_variation == 0.0
+
+        # Values the user set survive removing and adding the effect again.
+        paper.fbp_color_mask_tolerance = 0.4
+        assert geometry.fbp_remove_effect(paper, "COLOR_MASK")
+        assert geometry.fbp_add_effect(paper, "COLOR_MASK", inherit_active_group=False)
+        assert abs(paper.fbp_color_mask_tolerance - 0.4) < 1e-6
+
+        # A key that limits another effect selects the drawing's main color.
+        masked = layer("masked", (0.0, 0.0, 0.0), alpha=0.0)
+        assert geometry.fbp_add_effect(masked, "INVERT", inherit_active_group=False)
+        done, _changed = geometry._fbp_apply_effect_mask_transaction(
+            [masked], "COLOR_MASK", "INVERT", add_missing=True
+        )
+        assert done and not masked.fbp_color_mask_invert
+        assert masked.fbp_color_mask_color[0] > 0.7, tuple(masked.fbp_color_mask_color)
+    finally:
+        for obj in reversed(owned):
+            try:
+                bpy.data.objects.remove(obj, do_unlink=True)
+            except (ReferenceError, RuntimeError):
+                pass
+    return {"layers": 4}
+
+
 def test_color_key_merges_chroma_key(_module):
     """Color Key filters the layer color, and old Chroma Key files convert to it."""
     geometry = importlib.import_module(f"{PACKAGE}.geometry_nodes")
@@ -7221,6 +7311,7 @@ def run_background():
             ("frame_path_lookup_contract", test_frame_path_lookup_contract),
             ("playback_cache_contract", test_playback_cache_contract),
             ("color_key_merges_chroma_key", test_color_key_merges_chroma_key),
+            ("color_key_starts_from_the_drawing", test_color_key_starts_from_the_drawing),
             ("print_paint_and_edge_distance_cycles", test_print_paint_and_edge_distance_cycles),
             ("toon_boom_contract", test_toon_boom_contract),
             ("projector_contract", test_projector_contract),

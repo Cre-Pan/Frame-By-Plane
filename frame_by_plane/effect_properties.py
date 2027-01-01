@@ -1667,6 +1667,10 @@ def _register_color_mask_properties():
         name="Tolerance", description="Maximum RGB distance treated as a color match",
         default=0.12, min=0.0, max=1.732, soft_max=1.0, subtype='FACTOR',
         update=_effect_setting('COLOR_MASK'))
+    _FBP_OBJECT_RNA.fbp_color_mask_light_variation = FloatProperty(
+        name="Light Variation", description="Also match darker and lighter shades of the color, like the shadows on a green screen. Black lines are never matched",
+        default=0.0, min=0.0, max=1.0, subtype='FACTOR',
+        update=_effect_setting('COLOR_MASK'))
     _FBP_OBJECT_RNA.fbp_color_mask_softness = FloatProperty(
         name="Softness", description="Smooth transition outside the Color Key tolerance",
         default=0.08, min=0.0, max=1.0, subtype='FACTOR',
@@ -1679,7 +1683,11 @@ def _register_color_mask_properties():
         name="Invert", description="Use colors outside the selected range. Enable it to key the color out, like a green or blue screen",
         default=False, update=_effect_setting('COLOR_MASK'))
     _FBP_OBJECT_RNA.fbp_color_mask_despill = FloatProperty(
-        name="Despill", description="Grey the leftover key color along soft edges. Applies when the key targets the whole Layer",
+        name="Despill", description="Take the leftover key color out of the edges. Applies when the key targets the whole Layer",
+        default=0.0, min=0.0, max=1.0, subtype='FACTOR',
+        update=_effect_setting('COLOR_MASK'))
+    _FBP_OBJECT_RNA.fbp_color_mask_despill_reach = FloatProperty(
+        name="Despill Reach", description="How far Despill goes into the drawing, beyond the removed pixels. Lower it if similar colors in the drawing fade",
         default=0.0, min=0.0, max=1.0, subtype='FACTOR',
         update=_effect_setting('COLOR_MASK'))
 

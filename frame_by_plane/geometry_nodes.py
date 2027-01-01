@@ -5670,7 +5670,8 @@ def _fbp_sync_clipping_source_effect_inputs(rig, source_rig, node):
     changed = _fbp_set_group_input_value(node, "Use Source Chroma Key", 1.0 if key else 0.0) or changed
     if key:
         for socket_name, value in zip(
-            ("Source Key Color", "Source Key Tolerance", "Source Key Softness", "Source Key Invert"),
+            ("Source Key Color", "Source Key Tolerance", "Source Key Softness", "Source Key Invert",
+             "Source Key Light Variation"),
             key,
         ):
             changed = _fbp_set_group_input_value(node, socket_name, value) or changed
@@ -10207,7 +10208,13 @@ def fbp_add_effect(
     inherit_active_group=True,
     sync_items=True,
     rebuild_shader=True,
+    auto_setup=True,
 ):
+    """Add one effect to a layer.
+
+    ``auto_setup`` lets an effect read its starting values from the drawing;
+    callers that write saved values right after turn it off.
+    """
     effect_id = fbp_normalize_effect_id(effect_id)
     definition = fbp_effect_definition(effect_id)
     if effect_id == FBP_EFFECT_LATTICE:
@@ -10223,6 +10230,9 @@ def fbp_add_effect(
     )
     if effect_id == FBP_EFFECT_THICKNESS and not was_active:
         _fbp_prepare_new_extrude(rig)
+    if auto_setup and effect_id == FBP_EFFECT_COLOR_MASK and not fbp_effect_is_active(rig, effect_id):
+        from .color_key import fbp_prepare_new_color_key
+        fbp_prepare_new_color_key(rig)
 
     # Capture the active folder before applying the new nodes/modifier, because
     # the apply routines synchronize and select the new row.  User-created
@@ -10652,7 +10662,7 @@ def fbp_migrate_chroma_key_to_color_key(rig):
         visible = fbp_effect_visible_state(rig, FBP_EFFECT_CHROMA_KEY, "")
     except FBP_DATA_ERRORS:
         return False
-    if not fbp_add_effect(rig, FBP_EFFECT_COLOR_MASK, inherit_active_group=False):
+    if not fbp_add_effect(rig, FBP_EFFECT_COLOR_MASK, inherit_active_group=False, auto_setup=False):
         return False
     for prop_name, value in (
         ("fbp_color_mask_color", color),
@@ -10661,6 +10671,8 @@ def fbp_migrate_chroma_key_to_color_key(rig):
         ("fbp_color_mask_factor", 1.0),
         ("fbp_color_mask_invert", not invert),
         ("fbp_color_mask_despill", despill),
+        ("fbp_color_mask_light_variation", 0.0),
+        ("fbp_color_mask_despill_reach", 0.0),
     ):
         try:
             setattr(rig, prop_name, value)
@@ -12674,6 +12686,10 @@ def _fbp_apply_effect_mask_transaction(
     failed = False
     for rig, was_active, previous_target in snapshots:
         if not was_active:
+            if add_missing and mask_effect_id == FBP_EFFECT_COLOR_MASK and target_ref != "LAYER":
+                # Limits one effect: start from the drawing's main color.
+                from .color_key import fbp_prepare_new_color_key
+                fbp_prepare_new_color_key(rig, select=True)
             if not add_missing or not fbp_add_effect(rig, mask_effect_id, select_object_mask_helper=False):
                 failed = True
                 break
@@ -13072,6 +13088,7 @@ from .effect_operators import (  # noqa: E402
     FBP_OT_SetSelectedEffectsVisibility,
     FBP_OT_SetupLatticeCameraFlatten,
     FBP_OT_SortEffectStack,
+    FBP_OT_ColorKeyFromBackground,
     FBP_OT_ToggleEffectGroupCollapse,
     FBP_OT_ToggleEffectGroupSelection,
     FBP_OT_ToggleEffectMasks,
@@ -13241,6 +13258,7 @@ classes = (
     FBP_OT_ClearEffectStack,
     FBP_OT_ResetActiveEffect,
     FBP_OT_SortEffectStack,
+    FBP_OT_ColorKeyFromBackground,
     FBP_OT_ApplyEffectPreset,
     FBP_OT_SaveEffectPreset,
     FBP_OT_RenameEffectPreset,
