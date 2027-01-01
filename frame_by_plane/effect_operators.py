@@ -62,6 +62,7 @@ from .effects_registry import (
     FBP_EFFECT_MOSAIC_JITTER,
     FBP_EFFECT_RIM,
     FBP_EFFECT_SHADOW,
+    FBP_EFFECT_BLOOM,
     FBP_EFFECT_GAUSSIAN_BLUR,
     FBP_EFFECT_DIRECTIONAL_BLUR,
     FBP_EFFECT_TRIANGLE_BLUR, FBP_EFFECT_TILT_SHIFT, FBP_EFFECT_UNSHARP_MASK, FBP_EFFECT_EDGE_DETECT,
@@ -905,6 +906,11 @@ FBP_BUILTIN_EFFECT_PRESETS = {
         "Broken Mosaic": {"fbp_mosaic_jitter_cells_x": 32, "fbp_mosaic_jitter_cells_y": 18, "fbp_mosaic_jitter_amount": 0.65, "fbp_mosaic_jitter_seed": 0, "fbp_mosaic_jitter_factor": 1.0},
         "Digital Blocks": {"fbp_mosaic_jitter_cells_x": 64, "fbp_mosaic_jitter_cells_y": 36, "fbp_mosaic_jitter_amount": 1.25, "fbp_mosaic_jitter_seed": 11, "fbp_mosaic_jitter_factor": 1.0},
         "Subtle Mosaic": {"fbp_mosaic_jitter_cells_x": 80, "fbp_mosaic_jitter_cells_y": 45, "fbp_mosaic_jitter_amount": 0.25, "fbp_mosaic_jitter_seed": 3, "fbp_mosaic_jitter_factor": 0.7},
+    },
+    FBP_EFFECT_BLOOM: {
+        "Soft Glow": {"fbp_bloom_threshold": 0.6, "fbp_bloom_softness": 0.35, "fbp_bloom_size": 0.25, "fbp_bloom_intensity": 0.5, "fbp_bloom_color": (1.0, 0.95, 0.85, 1.0), "fbp_bloom_factor": 1.0},
+        "Neon": {"fbp_bloom_threshold": 0.45, "fbp_bloom_softness": 0.2, "fbp_bloom_size": 0.15, "fbp_bloom_intensity": 1.8, "fbp_bloom_color": (1.0, 1.0, 1.0, 1.0), "fbp_bloom_factor": 1.0},
+        "Street Lamp": {"fbp_bloom_threshold": 0.8, "fbp_bloom_softness": 0.1, "fbp_bloom_size": 0.35, "fbp_bloom_intensity": 1.5, "fbp_bloom_color": (1.0, 0.82, 0.48, 1.0), "fbp_bloom_factor": 1.0},
     },
     FBP_EFFECT_GAUSSIAN_BLUR: {
         "Soft Focus": {"fbp_gaussian_blur_radius_x": 4.0, "fbp_gaussian_blur_radius_y": 4.0, "fbp_gaussian_blur_factor": 0.65},

@@ -20,11 +20,12 @@ ramps, images and Grease Pencil editing are drawn under the inputs by
 from __future__ import annotations
 
 import hashlib
+import re
 
 import bpy
 
 from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_action_fcurves, fbp_warn
 
 
 # Image effects and masks whose settings are not a plain copy of material
@@ -1480,6 +1481,36 @@ def _shell_snapshot(modifier):
     return snapshot
 
 
+def _follow_renamed_inputs(modifier, before, after):
+    """Point keyframes and drivers of a rebuilt shell at the new input ids."""
+    renamed = {
+        identifier: after[prop_name]
+        for prop_name, identifier in before.items()
+        if after.get(prop_name, identifier) != identifier
+    }
+    if not renamed:
+        return
+    owner = modifier.id_data
+    prefix = f'modifiers["{bpy.utils.escape_identifier(modifier.name)}"]'
+    pattern = re.compile("|".join(rf"\b{re.escape(identifier)}\b" for identifier in renamed))
+    animation_data = getattr(owner, "animation_data", None)
+    curves = tuple(fbp_action_fcurves(owner) or ())
+    curves += tuple(getattr(animation_data, "drivers", None) or ())
+    for curve in curves:
+        try:
+            path = curve.data_path
+            if path.startswith(prefix):
+                tail = pattern.sub(lambda match: renamed[match.group()], path[len(prefix):])
+                if prefix + tail != path:
+                    curve.data_path = prefix + tail
+        except FBP_DATA_ERRORS:
+            continue
+
+
+def _input_identifiers(group):
+    return {entry[0]: entry[2] for entry in _shell_mapping(group) + _shell_layer_mapping(group)}
+
+
 def _rebuild_shell(rig, token, modifier):
     """Bring a shell saved by an older version up to the current inputs."""
     geo = _geo()
@@ -1494,7 +1525,9 @@ def _rebuild_shell(rig, token, modifier):
             if value is not None and prop_name in parameters:
                 source_values[socket_name] = value
     _remove_shell_attribute_nodes(rig, token)
+    identifiers = _input_identifiers(modifier.node_group)
     _populate_shell_group(modifier.node_group, effect_id)
+    _follow_renamed_inputs(modifier, identifiers, _input_identifiers(modifier.node_group))
     source = nodes[0] if nodes else None
     if source is not None:
         for socket_name, value in source_values.items():
@@ -1517,6 +1550,20 @@ def _rebuild_shell(rig, token, modifier):
         except FBP_DATA_ERRORS:
             pass
     return True
+
+
+def fbp_shell_rebuild_if_outdated(rig, effect_id):
+    """Rebuild the shells of ``effect_id`` that miss one of its settings."""
+    wanted = {prop_name for prop_name, _socket, _rna in _shell_parameters(effect_id)}
+    rebuilt = 0
+    for token, modifier in fbp_shell_modifiers(rig):
+        if _geo()._fbp_effect_ref_parts(token)[0] != effect_id:
+            continue
+        if wanted - {entry[0] for entry in _shell_mapping(modifier.node_group)}:
+            rebuilt += bool(_rebuild_shell(rig, token, modifier))
+    if rebuilt:
+        fbp_shell_refresh_links(rig)
+    return rebuilt
 
 
 def _shell_mapping(group):
