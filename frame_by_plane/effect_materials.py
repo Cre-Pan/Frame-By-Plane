@@ -1548,7 +1548,8 @@ def _fbp_build_crystal_lens(node_tree, color):
         node = new("ShaderNodeVectorTransform", label)
         node.vector_type = kind
         node.convert_from, node.convert_to = "OBJECT", "WORLD"
-        feed(node.inputs[0], value)
+        # By name: Blender 5.3.0 lists another socket before Vector.
+        feed(node.inputs["Vector"], value)
         return node.outputs[0]
 
     shift = to_world("VECTOR", "World Shift", shift)
