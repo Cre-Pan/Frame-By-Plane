@@ -223,6 +223,20 @@ def fbp_native_remember(rig):
         _SIGNATURES[key] = _plane_signature(plane)
 
 
+def fbp_native_remember_order(rig):
+    """Accept the current row order as Frame By Plane's own.
+
+    Every other difference from the last snapshot (an eye, a deleted row) is
+    still an artist edit waiting to be read, so only the order is updated.
+    """
+    previous = _SNAPSHOTS.get(_rig_key(rig))
+    if not previous:
+        return
+    order = [token for token in fbp_native_snapshot(rig) if token in previous]
+    gone = [token for token in previous if token not in order]
+    _SNAPSHOTS[_rig_key(rig)] = {token: previous[token] for token in gone + order}
+
+
 def fbp_native_forget_all():
     _SNAPSHOTS.clear()
     _SHELL_SNAPSHOTS.clear()

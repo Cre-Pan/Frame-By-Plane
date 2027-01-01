@@ -2845,17 +2845,23 @@ def _register_dither_properties():
 
 def _register_bloom_properties():
     _FBP_OBJECT_RNA.fbp_bloom_threshold = FloatProperty(
-        description="Luminance level that starts contributing to the Bloom glow.",
+        description="Brightness from which the image starts to glow.",
         name="Threshold", default=0.72, min=0.0, max=1.0, subtype='FACTOR', update=_effect_setting('BLOOM'))
     _FBP_OBJECT_RNA.fbp_bloom_softness = FloatProperty(
-        description="Soft transition around the Bloom threshold. Higher values create a broader glow region.",
+        description="How gradually the glow starts above Threshold. Higher values leave the less bright areas a weaker glow.",
         name="Softness", default=0.18, min=0.001, max=1.0, subtype='FACTOR', update=_effect_setting('BLOOM'))
+    _FBP_OBJECT_RNA.fbp_bloom_size = FloatProperty(
+        description="How far the glow reaches, as a share of the image height.",
+        name="Size", default=0.2, min=0.0, soft_max=0.5, max=1.0, precision=3, update=_effect_setting('BLOOM'))
     _FBP_OBJECT_RNA.fbp_bloom_intensity = FloatProperty(
-        description="Strength of the added Bloom color in highlight regions.",
+        description="Strength of the glow.",
         name="Intensity", default=0.65, min=0.0, soft_max=2.0, max=4.0, precision=3, update=_effect_setting('BLOOM'))
+    _FBP_OBJECT_RNA.fbp_bloom_samples = IntProperty(
+        description="Number of texture samples of the glow. Higher values give a smoother glow at greater shader cost.",
+        name="Samples", default=17, min=3, max=25, soft_min=5, update=_effect_setting('BLOOM'))
     _FBP_OBJECT_RNA.fbp_bloom_color = FloatVectorProperty(
-        description="Color added to bright regions by the Bloom effect.",
-        name="Glow Color", subtype='COLOR', size=4, default=(1.0, 0.82, 0.48, 1.0), min=0.0, max=1.0, update=_effect_setting('BLOOM'))
+        description="Tint of the glow. White keeps the colors of the highlights.",
+        name="Glow Color", subtype='COLOR', size=4, default=(1.0, 0.95, 0.85, 1.0), min=0.0, max=1.0, update=_effect_setting('BLOOM'))
     _FBP_OBJECT_RNA.fbp_bloom_factor = FloatProperty(
         description="Blend between the original image and the Bloom result.",
         name="Factor", default=1.0, min=0.0, max=1.0, subtype='FACTOR', update=_effect_setting('BLOOM'))

@@ -12,7 +12,15 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 ### Fixes
 
+- **Blurs, edges and print effects work together with color effects:** effects that read the layer image again (Gaussian, Directional, Triangle and Depth Blur, Tilt Shift, Oil Paint, Stained Glass, Dot Matrix, RGB Pixels, Ascii, Textellation) erased every color effect applied before them. They are now always applied first, whatever their row, and their settings say so; a red line warns when two of them hide each other. Chromatic Aberration, Riso Print, Sharpness, Sketch and Adaptive Threshold keep their row and follow the colors they receive instead of mixing in the original ones. Layers where a color effect was being erased change look when the file is opened.
+- **Right result on a sequence Blender has not loaded yet:** pixel radii came out as large as the whole image, so Depth Blur made the drawing vanish, Dither turned black and Detect found no edges. The size stored at import is used until the sequence is loaded, and files saved with the wrong size are repaired.
+- **Thin lines survive blurs and Oil Paint in EEVEE:** Gaussian, Directional and Depth Blur and Oil Paint lost outlines that Cycles kept.
+- **Radii that fit the image:** a new blur, edge or print effect scales its pixel sizes to the drawing (twice as large in Full HD, four times in 4K), and so do the built-in presets. A new Adaptive Threshold gives clean white in flat areas instead of grey. Existing effects keep their values.
 - **Blender no longer crashes when an add-on is installed, updated or disabled with the Modifiers tab open:** Frame By Plane and Better Grease Pencil each added a header-less child panel to Blender's Geometry Nodes modifier panel. Blender 5.3.1 then animated the modifier panels without end, on every object with a Geometry Nodes modifier, and crashed when any add-on removed a panel meanwhile. The controls an effect cannot show as modifier inputs (curves, colour ramps, Crop buttons, the effect's mask) are now in one panel at the top of the Modifiers tab that follows the active modifier; Flat Strokes has its own panel there. This also stops the constant redraw of the Properties editor. Before they unregister, the add-ons also end any panel animation still running.
+- **Effects no longer change place in the stack by themselves:** when image and mesh effects were mixed on a layer, an effect copied to other layers could move to another position at the next refresh, which changed the look of the layer.
+- **Recolor, Gradient Map and Gradient Light show all their settings with several layers selected:** their panel stopped at the Color Ramp with an error, and edits of the ramp were not copied to the other selected layers.
+
+- **Bloom has a real glow:** it only tinted the bright areas. Now the light of the highlights spreads around them and past the edges of the drawing, in Cycles and EEVEE. New Size and Samples settings and three presets (Soft Glow, Neon, Street Lamp). Glow Color tints the color of the highlights instead of replacing it, and Threshold follows the brightness the eye sees. The glow fades out before the picture border, so a drawing close to it shows no straight cut. Bloom already on saved layers is updated when the file opens and keeps its settings and keyframes; the look changes, because the glow is new. The glow reads the original picture: color effects evaluated before Bloom stay visible but do not recolor it.
 
 ### Performance
 
@@ -20,6 +28,11 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Smoother timeline with Mesh Wiggle:** Wiggle moves to its next step before Blender evaluates the frame, so stepped frames are no longer evaluated twice. Image sources and material animation are re-checked per layer only after an edit (and every 2-3 seconds). In the same scene a frame takes about 16 ms instead of 21 and the slow ones about 20 ms instead of 36.
 - **Smoother timeline with Animate on mesh effects:** Wind, Sculpt Waves, Paper Shards and the other mesh effects with Animate also take their next step before Blender evaluates the frame. With 30 layers and animated Wind and Sculpt Waves on every third one, stepped frames take about 17-22 ms instead of 31-34.
 - **Faster first use of an effect:** the bundled effects library now holds the groups with their sequence timing, blur samples and panel inputs already set, instead of preparing them the first time each effect is used in a session. The first Gaussian Blur takes about 160 ms instead of 240 and the first Wind about 110 instead of 200; Wave Warp and Mesh Wiggle are about the same. Saved node layouts are also recognized after a restart.
+- **Lighter effect stack refresh:** the stack order is read without rebuilding every effect's settings, and the layer's materials are scanned once per refresh instead of once per effect. On layers with seven effects, adding one takes about 60 ms instead of 80 and a refresh about 13 ms instead of 19.
+
+### Internal
+
+- Removed the old Effect Stack lists and their drag operator, which no panel has drawn since effects moved to the Modifiers tab. A new test checks that every name the add-on reads from its own modules exists.
 
 ### Welcome splash
 

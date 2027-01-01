@@ -82,6 +82,7 @@ from .effect_instances import (
     effect_stack_digest,
     encode_effect_stack,
     reconcile_effect_stack,
+    reconciled_effect_instances,
     split_effect_instance_token,
     validate_effect_stack,
 )
@@ -9045,8 +9046,12 @@ def _fbp_capture_shader_instance_settings(node, definition):
     return settings
 
 
-def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True):
-    """Describe concrete owners in current evaluated stack order."""
+def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True, details=True):
+    """Describe concrete owners in current evaluated stack order.
+
+    ``details=False`` leaves groups and settings empty for callers that only
+    need the order.
+    """
     if rig is None:
         return []
     effect_ids = tuple(effect_ids) if effect_ids is not None else tuple(
@@ -9102,9 +9107,11 @@ def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True):
                     "order": order,
                     "group_id": fbp_effect_group_id_for_rig(
                         rig, effect_id, instance_id=instance_id, normalize=ensure
-                    ),
+                    ) if details else "",
                     "label": "",
-                    "settings": _fbp_capture_shader_instance_settings(node, definition),
+                    "settings": (
+                        _fbp_capture_shader_instance_settings(node, definition) if details else {}
+                    ),
                 })
                 order += 1
 
@@ -9130,7 +9137,7 @@ def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True):
                     "order": order,
                     "group_id": fbp_effect_group_id_for_rig(
                         rig, effect_id, instance_id=instance_id, normalize=ensure
-                    ),
+                    ) if details else "",
                     "label": "",
                     "settings": {},
                 })
@@ -9138,6 +9145,17 @@ def _fbp_discover_effect_instance_records(rig, effect_ids=None, *, ensure=True):
         except FBP_DATA_ERRORS:
             pass
     return records
+
+
+def fbp_effect_instance_order_for_rig(rig):
+    """Ordered ``(effect_id, instance_id)`` pairs of a layer, read-only."""
+    if rig is None:
+        return []
+    return reconciled_effect_instances(
+        _fbp_effect_stack_v2_raw(rig),
+        _fbp_discover_effect_instance_records(rig, ensure=False, details=False),
+        definitions=fbp_effect_definition,
+    )
 
 
 def fbp_effect_instance_records_for_rig(
@@ -10703,6 +10721,47 @@ def fbp_resync_geometry_effects():
     return synced
 
 
+def fbp_rewire_upgraded_shader_effects(effect_ids):
+    """Connect swapped shader groups that gained sockets or settings.
+
+    A group swap keeps the links of the old sockets only. An effect that now
+    reads the layer's pixels, writes its alpha or has new settings needs its
+    material wired again and its Modifiers-panel inputs rebuilt.
+    """
+    from .effect_shells import fbp_shell_rebuild_if_outdated
+    shader_ids = [
+        effect_id for effect_id in effect_ids or ()
+        if fbp_effect_definition(effect_id).get("kind") == "SHADER"
+    ]
+    rewired = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()) if shader_ids else ():
+        for effect_id in shader_ids:
+            definition = fbp_effect_definition(effect_id)
+            key = str(definition.get("enabled_key", "") or "")
+            try:
+                if not key or not rig.get(key, False):
+                    continue
+                alpha_name = str(definition.get("alpha_output_socket", "") or "")
+                outputs = [
+                    _fbp_node_socket(node.outputs, alpha_name)
+                    for node in _fbp_find_shader_effect_nodes_for_rig(rig, effect_id)
+                ] if alpha_name else []
+                unwired = any(socket is not None and not socket.is_linked for socket in outputs)
+                if unwired:
+                    rewired += bool(fbp_apply_shader_effect(rig, effect_id, sync_items=False))
+                rewired += bool(fbp_shell_rebuild_if_outdated(rig, effect_id))
+                if unwired:
+                    # Mixed stacks hold copies of the layer material: copy it again.
+                    owner_id = _fbp_effect_stack_owner_id(rig)
+                    for material in tuple(bpy.data.materials) if owner_id else ():
+                        if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner_id:
+                            material["fbp_effect_composite_signature"] = ""
+                    _fbp_sync_mixed_effect_pipeline(rig)
+            except FBP_DATA_ERRORS as exc:
+                fbp_warn(f"Could not reconnect {definition.get('label', effect_id)}", exc)
+    return rewired
+
+
 def fbp_remove_effect(rig, effect_id, *, sync_items=True):
     effect_id = fbp_normalize_effect_id(effect_id)
     removed_gp_canvas = None
@@ -11830,17 +11889,6 @@ def fbp_effect_solo_ids(rig, view):
     return tuple(result)
 
 
-def fbp_effect_is_soloed(rig, effect_id, instance_id=""):
-    token = _fbp_effect_ref(effect_id, instance_id)
-    effect_id = fbp_normalize_effect_id(effect_id)
-    return bool(
-        token
-        and token in fbp_effect_solo_ids(
-            rig, _fbp_effect_solo_view(effect_id)
-        )
-    )
-
-
 def _fbp_store_effect_solo_ids(rig, view, effect_ids):
     """Persist concrete Solo tokens without collapsing duplicate instances."""
     candidates = set(_fbp_effect_solo_candidates(rig, view))
@@ -12942,10 +12990,6 @@ from .effect_ui import (  # noqa: E402
     FBP_EFFECT_SETTINGS_UI_ISSUES,
     FBP_OT_GradientLightController,
     FBP_OT_OpenEffectNodes,
-    FBP_UL_EffectStack2D,
-    FBP_UL_EffectStack3D,
-    FBP_UL_EffectStackMask,
-    FBP_UL_EffectStackUnified,
     _FBP_EFFECT_NATIVE_VISIBILITY_CACHE,
     _FBP_EFFECT_RNA_METADATA_CACHE,
     _FBP_EFFECT_UI_FULL_WIDTH_CACHE,
@@ -12993,7 +13037,6 @@ from .effect_operators import (  # noqa: E402
     FBP_OT_CopySelectedEffects,
     FBP_OT_CreateEffectGroup,
     FBP_OT_DeleteEffectPreset,
-    FBP_OT_DragEffect,
     FBP_OT_DuplicateActiveEffect,
     FBP_OT_DuplicateEffectInstance,
     FBP_OT_EditLatticeHelper,
@@ -13142,10 +13185,6 @@ from .effect_menus import (  # noqa: E402
 
 
 classes = (
-    FBP_UL_EffectStackUnified,
-    FBP_UL_EffectStack2D,
-    FBP_UL_EffectStack3D,
-    FBP_UL_EffectStackMask,
     FBP_MT_DuotoneVariants,
     FBP_MT_EffectFamilyVariants,
     FBP_MT_AddEffect,
@@ -13223,7 +13262,6 @@ classes = (
     FBP_OT_CopyEffectToSelected,
     FBP_OT_DuplicateActiveEffect,
     FBP_OT_SetEffectViewport,
-    FBP_OT_DragEffect,
     FBP_OT_MoveSelectedEffectsRelative,
     FBP_OT_ToggleEffectSolo,
     FBP_OT_SetSelectedEffectsVisibility,
