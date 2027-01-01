@@ -24,7 +24,6 @@ from .constants import (
 from .ui_icons import effect_icon_kwargs, ui_icon
 from .ui_style import adaptive_row, configure_layout, hint_row, section_header
 from .ui_list_state import resolve_anchor_index, store_anchor
-from .ui_context import restore_modal_cursor
 from .transactions import FBPTransaction
 from .user_storage import fbp_legacy_config_file, fbp_migrate_legacy_user_file, fbp_user_data_dir
 from .effect_instances import (
@@ -226,6 +225,7 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     fbp_effect_instance_animation_item,
     fbp_effect_instance_channel,
     fbp_effect_instance_channel_value,
+    fbp_effect_instance_order_for_rig,
     fbp_effect_instance_records_for_rig,
     fbp_effect_is_active,
     fbp_effect_mask_target_ref,
@@ -3743,17 +3743,12 @@ def _fbp_move_effect_ref(rig, token, direction, *, sync_items=False):
 
 def _fbp_mixed_effect_tokens_uncached(rig):
     result = []
-    for record in fbp_effect_instance_records_for_rig(
-        rig, ensure=False, sync_storage=False
-    ):
-        effect_id = fbp_normalize_effect_id(record.get("effect_id", ""))
-        if not effect_id or effect_id == FBP_EFFECT_LAYER_BLEND:
+    for effect_id, instance_id in fbp_effect_instance_order_for_rig(rig):
+        if effect_id == FBP_EFFECT_LAYER_BLEND:
             continue
-        instance_id = (
-            str(record.get("instance_id", "") or "")
-            if _fbp_effect_uses_multi_instances(effect_id) else ""
+        token = _fbp_effect_ref(
+            effect_id, instance_id if _fbp_effect_uses_multi_instances(effect_id) else ""
         )
-        token = _fbp_effect_ref(effect_id, instance_id)
         if token and token not in result:
             result.append(token)
     return result
@@ -4240,6 +4235,15 @@ def _fbp_apply_mixed_effect_order(rig, desired_order):
         return False
     _fbp_sync_mixed_effect_pipeline(rig)
     _fbp_refresh_geometry_source_materials(rig)
+    # The pipeline only moved the stages. Put the modifier rows back beside
+    # them, or the next refresh reads the old places as an artist's reorder.
+    try:
+        from .effect_shells import fbp_shell_reposition
+        from .native_modifiers import fbp_native_remember_order
+        fbp_shell_reposition(rig)
+        fbp_native_remember_order(rig)
+    except (ImportError, *FBP_DATA_ERRORS) as exc:
+        fbp_warn("Could not settle the effect rows in Modifiers", exc)
     return True
 
 
@@ -4370,83 +4374,6 @@ def _fbp_restore_effect_group_state(rig, state):
             group_name=str(metadata.get("name", "") or ""),
         )
     fbp_sync_effect_groups(rig)
-    return True
-
-
-
-def fbp_drag_effect_step_transactional(rigs, effect_ref, direction):
-    """Move one concrete effect and update membership at the crossed row."""
-    rigs = [rig for rig in tuple(rigs or ()) if rig]
-    refs = _fbp_normalize_effect_refs((effect_ref,))
-    direction = str(direction or "UP").upper()
-    if not rigs or len(refs) != 1 or direction not in {"UP", "DOWN"}:
-        return False
-    token = refs[0]
-    effect_id, instance_id = _fbp_effect_ref_parts(token)
-    if any(not _fbp_effect_ref_is_active(rig, token) for rig in rigs):
-        return False
-
-    plans = {}
-    for rig in rigs:
-        order = tuple(_fbp_mixed_effect_tokens(rig))
-        if token not in order:
-            return False
-        index = order.index(token)
-        target_index = index - 1 if direction == "UP" else index + 1
-        if not (0 <= target_index < len(order)):
-            return False
-        crossed_token = order[target_index]
-        group_state = _fbp_capture_effect_group_state(rig)
-        assignments = dict(group_state.get("assignments", {}) or {})
-        plans[rig] = {
-            "mixed": order,
-            "groups": group_state,
-            "source_group": str(assignments.get(token, "") or ""),
-            "crossed_group": str(assignments.get(crossed_token, "") or ""),
-        }
-
-    moved = []
-    for rig in rigs:
-        if _fbp_move_effect_selection_on_rig(rig, (token,), direction):
-            moved.append(rig)
-            continue
-        for target in reversed(moved):
-            _fbp_apply_mixed_effect_order(target, plans[target]["mixed"])
-            _fbp_restore_effect_group_state(target, plans[target]["groups"])
-        return False
-
-    for rig in rigs:
-        source_group = plans[rig]["source_group"]
-        crossed_group = plans[rig]["crossed_group"]
-        target_group = source_group
-        if crossed_group and crossed_group != source_group:
-            target_group = crossed_group
-        elif source_group and crossed_group != source_group:
-            target_group = ""
-        if target_group != source_group:
-            metadata = plans[rig]["groups"].get("records", {}).get(target_group, {})
-            if not fbp_set_effect_group_id(
-                rig, effect_id, target_group,
-                instance_id=instance_id,
-                group_name=str(metadata.get("name", "") or ""),
-            ):
-                for target in rigs:
-                    _fbp_apply_mixed_effect_order(target, plans[target]["mixed"])
-                    _fbp_restore_effect_group_state(target, plans[target]["groups"])
-                return False
-            if target_group:
-                record = _fbp_effect_group_record(rig, target_group)
-                if record is not None:
-                    try:
-                        record.collapsed = bool(metadata.get("collapsed", False))
-                        record.color_tag = str(metadata.get("color_tag", "NONE") or "NONE")
-                    except FBP_DATA_ERRORS:
-                        pass
-
-    for rig in rigs:
-        fbp_sync_effect_groups(rig)
-        fbp_sync_effect_items(rig, rigs if rig is rigs[0] else [rig])
-    _fbp_select_effect_row(rigs[0], effect_id, rigs, instance_id=instance_id)
     return True
 
 
@@ -5034,179 +4961,6 @@ def fbp_can_move_effect(rig, effect_id, direction):
         target = order.index(order_token) + step
         return 0 <= target < len(order)
     return False
-
-
-class FBP_OT_DragEffect(Operator):
-    bl_idname = "fbp.drag_effect"
-    bl_label = "Drag Effect"
-    bl_description = "Drag vertically to reorder one concrete effect instance or an entire group"
-    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
-
-    effect_id: StringProperty(name="Effect ID", default="", options={"SKIP_SAVE"})
-    instance_id: StringProperty(name="Instance ID", default="", options={"SKIP_SAVE"})
-    group_id: StringProperty(name="Effect Group ID", default="", options={"SKIP_SAVE"})
-
-    def _current_rigs(self):
-        rigs = []
-        for name in getattr(self, "_rig_names", ()):
-            rig = bpy.data.objects.get(name)
-            if rig is not None:
-                rigs.append(rig)
-        return rigs
-
-    def _restore_cursor(self, context):
-        restore_modal_cursor(context)
-
-    def _redraw(self, context):
-        fbp_tag_redraw(context, area_types={"VIEW_3D"})
-
-    def _move_once(self, direction):
-        refs = getattr(self, "_effect_refs", (self._effect_ref,))
-        if len(refs) == 1 and not bool(getattr(self, "_move_group", False)):
-            return fbp_drag_effect_step_transactional(self._current_rigs(), refs[0], direction)
-        return fbp_move_effect_selection_transactional(self._current_rigs(), refs, direction)
-
-    def _restore_initial_state(self):
-        rigs = self._current_rigs()
-        initial_orders = getattr(self, "_initial_orders", {})
-        initial_groups = getattr(self, "_initial_groups", {})
-        for rig in rigs:
-            name = str(getattr(rig, "name", "") or "")
-            _fbp_apply_mixed_effect_order(rig, initial_orders.get(name, ()))
-            _fbp_restore_effect_group_state(rig, initial_groups.get(name, {}))
-        for rig in rigs:
-            fbp_sync_effect_items(rig, rigs if rig is rigs[0] else [rig])
-
-    def invoke(self, context, event):
-        rigs = _fbp_selected_rigs(context)
-        effect_id = fbp_normalize_effect_id(self.effect_id)
-        instance_id = str(self.instance_id or "") if _fbp_effect_uses_multi_instances(effect_id) else ""
-        token = _fbp_effect_ref(effect_id, instance_id)
-        definition = fbp_effect_definition(effect_id)
-        if (
-            not rigs
-            or definition.get("kind") not in {"SHADER", "GEOMETRY"}
-            or any(not _fbp_effect_ref_is_active(rig, token) for rig in rigs)
-        ):
-            return {"CANCELLED"}
-        self.effect_id = effect_id
-        self.instance_id = instance_id
-        self._effect_ref = token
-        fbp_sync_effect_items(rigs[0], rigs)
-        requested_group = str(getattr(self, "group_id", "") or "")
-        selected_instances = fbp_selected_effect_instances(
-            rigs[0], fallback_active=False, movable_only=True,
-            categories={"BASE", "2D", "MASK", "3D"},
-        )
-        selected_refs = tuple(_fbp_effect_ref(eid, iid) for eid, iid in selected_instances)
-        if requested_group:
-            members = tuple(fbp_effect_group_members(rigs[0], requested_group))
-            if not members or token not in members:
-                return {"CANCELLED"}
-            self._effect_refs = members
-            self._move_group = True
-        else:
-            self._effect_refs = tuple(selected_refs if token in selected_refs else (token,))
-            self._move_group = False
-        if any(
-            any(not _fbp_effect_ref_is_active(rig, item) for item in self._effect_refs)
-            for rig in rigs
-        ):
-            return {"CANCELLED"}
-        self._rig_names = tuple(str(getattr(rig, "name", "") or "") for rig in rigs)
-        self._initial_orders = {
-            str(getattr(rig, "name", "") or ""): tuple(
-                _fbp_mixed_effect_tokens(rig)
-            )
-            for rig in rigs
-        }
-        self._initial_groups = {
-            str(getattr(rig, "name", "") or ""): _fbp_capture_effect_group_state(rig)
-            for rig in rigs
-        }
-        self._anchor_y = int(getattr(event, "mouse_y", 0) or 0)
-        self._history = []
-        try:
-            ui_scale = float(context.preferences.system.ui_scale)
-        except FBP_DATA_ERRORS:
-            ui_scale = 1.0
-        self._threshold = max(12, int(round(18.0 * ui_scale)))
-        if requested_group:
-            _fbp_select_effect_group_row(rigs[0], requested_group, rigs)
-        else:
-            _fbp_select_effect_row(rigs[0], effect_id, rigs, instance_id=instance_id)
-        self._fbp_ui_modal_mutation_active = False
-        try:
-            from .operator_common import fbp_begin_ui_modal_mutation
-            if not fbp_begin_ui_modal_mutation(self):
-                return {"CANCELLED"}
-            context.window_manager.modal_handler_add(self)
-            context.window.cursor_modal_set("SCROLL_Y")
-        except Exception as exc:
-            try:
-                from .operator_common import fbp_end_ui_modal_mutation
-                fbp_end_ui_modal_mutation(self)
-            except Exception:
-                pass
-            self._restore_cursor(context)
-            fbp_warn("Could not start effect UIList drag", exc)
-            return {"CANCELLED"}
-        self._redraw(context)
-        return {"RUNNING_MODAL"}
-
-    def _finish_modal(self, context, *, cancelled):
-        if cancelled:
-            self._restore_initial_state()
-        self._restore_cursor(context)
-        try:
-            from .operator_common import fbp_end_ui_modal_mutation
-            fbp_end_ui_modal_mutation(self)
-        except Exception:
-            pass
-        self._redraw(context)
-        return {"CANCELLED"} if cancelled else {"FINISHED"}
-
-    def modal(self, context, event):
-        try:
-            try:
-                from .operator_common import fbp_touch_ui_modal_mutation
-                fbp_touch_ui_modal_mutation(self)
-            except Exception:
-                pass
-            if event.type == "MOUSEMOVE":
-                mouse_y = int(getattr(event, "mouse_y", self._anchor_y) or self._anchor_y)
-                delta = mouse_y - self._anchor_y
-                while abs(delta) >= self._threshold:
-                    direction = "UP" if delta > 0 else "DOWN"
-                    if not self._move_once(direction):
-                        self._anchor_y = mouse_y
-                        break
-                    self._history.append(direction)
-                    self._anchor_y += self._threshold if delta > 0 else -self._threshold
-                    delta = mouse_y - self._anchor_y
-                self._redraw(context)
-                return {"RUNNING_MODAL"}
-            if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
-                return self._finish_modal(context, cancelled=True)
-            if event.type == "LEFTMOUSE" and event.value == "RELEASE":
-                return self._finish_modal(context, cancelled=not bool(self._history))
-            return {"RUNNING_MODAL"}
-        except Exception as exc:
-            fbp_warn("Effect UIList drag aborted after an unexpected error", exc)
-            try:
-                return self._finish_modal(context, cancelled=True)
-            except Exception:
-                try:
-                    self._restore_cursor(context)
-                except Exception:
-                    pass
-                try:
-                    from .operator_common import fbp_end_ui_modal_mutation
-                    fbp_end_ui_modal_mutation(self)
-                except Exception:
-                    pass
-                return {"CANCELLED"}
-
 
 
 class FBP_OT_MoveSelectedEffectsRelative(Operator):

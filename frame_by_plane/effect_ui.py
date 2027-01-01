@@ -1,4 +1,4 @@
-"""Effect settings drawing: panels, effect stack list and the Add Effect columns.
+"""Effect settings drawing: panels and the Add Effect columns.
 
 Moved out of :mod:`geometry_nodes`, which re-exports every name defined here, so
 ``geometry_nodes.<name>`` keeps working for callers and tests.
@@ -8,23 +8,12 @@ import os
 import re
 import bpy
 from bpy.props import IntProperty, StringProperty
-from bpy.types import Operator, UIList
+from bpy.types import Operator
 from mathutils import Matrix
-from .constants import (
-    fbp_collection_color_icon,
-)
-from .path_utils import natural_sort_key
 from .shortcut_runtime import alt_modifier_name
 from .ui_icons import effect_custom_icon_value, effect_enum_icon, effect_icon_kwargs, ui_icon, ui_icon_value
 from .ui_style import configure_layout, hint_row, section_gap, section_header
 from .ui_context import resolve_node_editor_area
-from .interface_preferences import (
-    fbp_draw_uilist_spacer,
-    fbp_uilist_icon_flags,
-    fbp_uilist_icon_order,
-    fbp_uilist_is_spacer,
-    fbp_uilist_row_layouts,
-)
 from .custom_effects import (
     find_custom_effect_group,
     refresh_one_custom_effect_definition,
@@ -138,7 +127,6 @@ from .runtime import (
     fbp_obj_runtime_token,
     fbp_modifier_runtime_key
 )
-from .ui_list_state import mark_ui_list_draw
 
 from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes imports this module
     _FBP_EXTRUDE_SAFE_SAMPLE_BUDGETS,
@@ -151,13 +139,10 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_depth_blur_focus_distance,
     _fbp_effect_can_receive_mask,
     _fbp_effect_evolution_speed_property,
-    _fbp_effect_group_record,
     _fbp_effect_ids_cache_key,
     _fbp_effect_instance_channel_identity,
     _fbp_effect_is_local_mask,
     _fbp_effect_ref,
-    _fbp_effect_ref_effect_id,
-    _fbp_effect_ref_instance_id,
     _fbp_effect_ref_is_active,
     _fbp_effect_ref_parts,
     _fbp_effect_uses_multi_instances,
@@ -181,7 +166,6 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_pixelate_grid,
     _fbp_plane,
     _fbp_plane_materials,
-    _fbp_runtime_effect_ids,
     _fbp_scene_camera,
     _fbp_schedule_custom_geometry_init,
     _fbp_schedule_custom_shader_sync,
@@ -190,13 +174,10 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_shader_effect_nodes,
     _fbp_track_to_camera_constraint,
     fbp_effect_debug_mode,
-    fbp_effect_global_visible_state,
-    fbp_effect_group_members_from_items,
     fbp_effect_ids_for_rig,
     fbp_effect_input_source,
     fbp_effect_instance_animation_item,
     fbp_effect_is_active,
-    fbp_effect_is_soloed,
     fbp_effect_mask_raw_target_ref,
     fbp_effect_mask_target,
     fbp_effect_mask_target_ref,
@@ -4200,7 +4181,8 @@ def fbp_draw_effect_settings(
         if ramp_node is not None:
             ramp_box.template_color_ramp(ramp_node, "color_ramp", expand=True)
             if int(selected_count or 0) > 1 and int(present_count or 0) == int(selected_count or 0):
-                _geometry_nodes_module()._fbp_schedule_effect_color_ramp_sync(
+                from .effect_operators import _fbp_schedule_effect_color_ramp_sync
+                _fbp_schedule_effect_color_ramp_sync(
                     rig, effect_id, _fbp_selected_rigs(getattr(bpy, "context", None))
                 )
         else:
@@ -4382,531 +4364,6 @@ def fbp_draw_effect_settings(
 # ---------------------------------------------------------------------------
 # UI classes and operators
 # ---------------------------------------------------------------------------
-
-
-class FBP_UL_EffectStack:
-    """Shared implementation for the concrete Blender UIList classes.
-
-    Keep this as a plain Python mixin. Registering an RNA UIList base and then
-    registering subclasses of it leaves Blender with incompatible RNA
-    metaclasses when an installed extension is reloaded or torn down.
-    """
-
-    category_filter = ""
-    hidden_effect_ids = frozenset()
-
-    def _profile_id(self):
-        # Every Effect Stack row uses one shared customizable profile.
-        return "EFFECT_IMAGE"
-
-    def _categories(self):
-        category_filter = getattr(self, "category_filter", "")
-        if isinstance(category_filter, (set, tuple, list, frozenset)):
-            return {str(value) for value in category_filter if value}
-        category = str(category_filter or "")
-        return {category} if category else set()
-
-    def filter_items(self, context, data, propname):
-        mark_ui_list_draw()
-        items = getattr(data, propname, ())
-        categories = self._categories()
-        profile_id = self._profile_id()
-        scene = getattr(context, "scene", None)
-        try:
-            needle = str(scene.get(f"fbp_uilist_filter_{profile_id.lower()}", "") or "").strip().casefold()
-            alphabetical = bool(scene.get(f"fbp_uilist_sort_{profile_id.lower()}", False))
-            reverse = bool(scene.get(f"fbp_uilist_reverse_{profile_id.lower()}", False))
-        except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-            needle, alphabetical, reverse = "", False, False
-
-        hidden_effect_ids = set(getattr(self, "hidden_effect_ids", ()))
-        rows = []
-        group_members = {}
-        effect_categories = {}
-        for index, item in enumerate(items):
-            row_type = str(getattr(item, "row_type", "EFFECT") or "EFFECT")
-            group_id = str(getattr(item, "group_id", "") or "")
-            effect_id = ""
-            item_category = ""
-            searchable = str(getattr(item, "group_name", "") or getattr(item, "name", "") or "")
-            if row_type != "GROUP":
-                effect_id = fbp_normalize_effect_id(getattr(item, "effect_id", ""))
-                definition = fbp_effect_definition(effect_id)
-                item_category = str(definition.get("category", "2D") or "2D")
-                searchable = " ".join((
-                    searchable,
-                    effect_id,
-                    str(definition.get("label", "") or definition.get("name", "") or ""),
-                ))
-                effect_categories[effect_id] = item_category
-                if group_id and effect_id:
-                    group_members.setdefault(group_id, []).append((effect_id, searchable.casefold()))
-            rows.append((index, item, row_type, group_id, effect_id, item_category, searchable.casefold()))
-
-        if not categories:
-            categories = {str(row[5]) for row in rows if row[5]}
-
-        flags = []
-        for _index, item, row_type, group_id, effect_id, item_category, searchable in rows:
-            if row_type == "GROUP":
-                members = group_members.get(group_id, ())
-                visible = any(
-                    member not in hidden_effect_ids
-                    and effect_categories.get(member, "2D") in categories
-                    and (not needle or needle in member_search or needle in searchable)
-                    for member, member_search in members
-                )
-                if needle and needle in searchable:
-                    visible = any(
-                        member not in hidden_effect_ids
-                        and effect_categories.get(member, "2D") in categories
-                        for member, _member_search in members
-                    )
-            else:
-                visible = item_category in categories and effect_id not in hidden_effect_ids
-                if visible and needle:
-                    visible = needle in searchable
-                if visible and group_id and bool(getattr(item, "group_collapsed", False)):
-                    visible = False
-            flags.append(self.bitflag_filter_item if visible else 0)
-
-        new_order = []
-        has_groups = any(row[2] == "GROUP" or row[3] for row in rows)
-        if alphabetical and not has_groups:
-            new_order = sorted(
-                range(len(rows)),
-                key=lambda index: natural_sort_key(rows[index][6]),
-                reverse=reverse,
-            )
-        elif reverse:
-            new_order = list(reversed(range(len(rows))))
-        return flags, new_order
-
-    def _draw_group_row(self, context, layout, data, item):
-        profile_id = self._profile_id()
-        flags = fbp_uilist_icon_flags(context, profile_id)
-        control_order = fbp_uilist_icon_order(context, profile_id)
-        group_id = str(getattr(item, "group_id", "") or "")
-        group_name = str(getattr(item, "group_name", "") or "Effect Group")
-        collapsed = bool(getattr(item, "group_collapsed", False))
-        members = fbp_effect_group_members_from_items(data, group_id)
-        member_count = len(members)
-        rigs = _fbp_selected_rigs(context)
-        if data not in rigs:
-            rigs = [data]
-        member_set = set(members)
-        selected_members = set()
-        for effect_item in data.fbp_effects:
-            if not bool(getattr(effect_item, "is_selected", False)):
-                continue
-            selected_effect_id = fbp_normalize_effect_id(
-                getattr(effect_item, "effect_id", "")
-            )
-            selected_instance_id = (
-                str(getattr(effect_item, "instance_id", "") or "")
-                if _fbp_effect_uses_multi_instances(selected_effect_id) else ""
-            )
-            selected_token = _fbp_effect_ref(selected_effect_id, selected_instance_id)
-            if selected_token in member_set:
-                selected_members.add(selected_token)
-        all_group_selected = bool(member_count) and len(selected_members) == member_count
-
-        supported = {
-            "effect_select", "effect_type", "label", "effect_solo", "effect_viewport",
-            "effect_mask",
-        }
-        ordered_columns = [
-            key for key in control_order
-            if (key in supported or fbp_uilist_is_spacer(key))
-            and flags.get(key, False)
-        ]
-
-        zones = fbp_uilist_row_layouts(
-            layout,
-            context,
-            profile_id,
-            order=control_order,
-            # ``fixed_grip`` already reserves the structural drag handle.
-            # Collapse is the only additional fixed cell on the left.
-            leading_units=1,
-            # The group action menu is structural and remains at the far right.
-            trailing_units=1,
-        )
-        targets = zones["targets"]
-
-        # The grip is structural and intentionally never enters the configurable
-        # column order. It is always the absolute first cell on the left.
-        handle = zones["left"].row(align=True)
-        handle.enabled = bool(members)
-        drag = handle.operator("fbp.drag_effect", text="", icon="GRIP_V", emboss=False)
-        first_effect, first_instance = _fbp_effect_ref_parts(members[0] if members else "")
-        drag.effect_id = first_effect
-        drag.instance_id = first_instance
-        drag.group_id = group_id
-
-        collapse = zones["left"].operator(
-            "fbp.toggle_effect_group_collapse",
-            text="",
-            icon="RIGHTARROW" if collapsed else "DOWNARROW_HLT",
-            emboss=False,
-        )
-        collapse.group_id = group_id
-        collapse.collapsed = not collapsed
-
-        record = _fbp_effect_group_record(data, group_id)
-        folder_icon = fbp_collection_color_icon(
-            getattr(record, "color_tag", "NONE") if record else "NONE"
-        )
-
-        active_members_by_rig = [
-            (rig, tuple(member for member in members if _fbp_effect_ref_is_active(rig, member)))
-            for rig in rigs
-        ]
-        solo_states = [
-            all(
-                fbp_effect_is_soloed(rig, *_fbp_effect_ref_parts(member))
-                for member in active_members
-            )
-            for rig, active_members in active_members_by_rig
-            if member_count and len(active_members) == member_count
-        ]
-        soloed = bool(solo_states) and all(solo_states)
-        global_states = [
-            fbp_effect_global_visible_state(
-                rig, _fbp_effect_ref_effect_id(member),
-                instance_id=_fbp_effect_ref_instance_id(member),
-            )
-            for rig, active_members in active_members_by_rig
-            for member in active_members
-        ]
-        globally_visible = bool(global_states) and all(global_states)
-
-        for key in ordered_columns:
-            target = targets.get(key, zones["right"])
-            if fbp_uilist_is_spacer(key):
-                fbp_draw_uilist_spacer(target)
-                continue
-            if key == "effect_select":
-                toggle_selection = target.operator(
-                    "fbp.toggle_effect_group_selection",
-                    text="",
-                    icon="CHECKBOX_HLT" if all_group_selected else "CHECKBOX_DEHLT",
-                    emboss=False,
-                )
-                toggle_selection.group_id = group_id
-                toggle_selection.selected = not all_group_selected
-            elif key == "effect_type":
-                select = target.operator(
-                    "fbp.select_effect_group",
-                    text="",
-                    icon=folder_icon,
-                    emboss=False,
-                    depress=all_group_selected,
-                )
-                select.group_id = group_id
-            elif key == "label":
-                select = target.operator(
-                    "fbp.select_effect_group",
-                    text=f"{group_name} ({member_count})",
-                    icon="NONE",
-                    emboss=False,
-                    depress=all_group_selected,
-                )
-                select.group_id = group_id
-            elif key == "effect_solo":
-                solo = target.operator(
-                    "fbp.toggle_effect_solo", text="",
-                    icon="OUTLINER_OB_LIGHT" if soloed else "LIGHT",
-                    emboss=False,
-                )
-                solo.effect_id = ""
-                solo.group_id = group_id
-            elif key == "effect_viewport":
-                visibility = target.operator(
-                    "fbp.effect_group_action", text="",
-                    icon="HIDE_OFF" if globally_visible else "HIDE_ON",
-                    emboss=False,
-                )
-                visibility.group_id = group_id
-                visibility.action = "HIDE" if globally_visible else "SHOW"
-            elif key == "effect_mask":
-                target.label(text="", icon="BLANK1")
-
-        zones["right"].operator_context = "INVOKE_DEFAULT"
-        actions = zones["right"].operator(
-            "fbp.effect_group_actions",
-            text="",
-            icon="COLLAPSEMENU",
-            emboss=False,
-        )
-        actions.group_id = group_id
-
-    def draw_item(self, context, layout, data, item, icon, _active_data, _active_propname, index):
-        mark_ui_list_draw()
-        profile_id = self._profile_id()
-        flags = fbp_uilist_icon_flags(context, profile_id)
-        control_order = fbp_uilist_icon_order(context, profile_id)
-        row_type = str(getattr(item, "row_type", "EFFECT") or "EFFECT")
-        if row_type == "GROUP":
-            if self.layout_type == "GRID":
-                layout.alignment = "CENTER"
-                layout.label(text="", icon=fbp_collection_color_icon(
-                    getattr(_fbp_effect_group_record(data, getattr(item, "group_id", "")), "color_tag", "NONE")
-                ))
-                return
-            self._draw_group_row(context, layout, data, item)
-            return
-
-        effect_id = fbp_normalize_effect_id(getattr(item, "effect_id", ""))
-        definition = fbp_effect_definition(effect_id)
-        instance_id = str(getattr(item, "instance_id", "") or "")
-        effect_icon = str(definition.get("icon", "MODIFIER"))
-        effect_icon_value = effect_custom_icon_value(effect_id)
-        label = _fbp_effect_display_label(effect_id, definition)
-        sibling_rows = [
-            candidate for candidate in getattr(data, "fbp_effects", ())
-            if str(getattr(candidate, "row_type", "EFFECT") or "EFFECT") == "EFFECT"
-            and fbp_normalize_effect_id(getattr(candidate, "effect_id", "")) == effect_id
-        ]
-        if len(sibling_rows) > 1:
-            ordinal = next(
-                (sibling_index + 1 for sibling_index, candidate in enumerate(sibling_rows)
-                 if str(getattr(candidate, "instance_id", "") or "") == instance_id),
-                1,
-            )
-            label = f"{label} {ordinal}"
-        if effect_id in GP_MASK_EFFECT_IDS:
-            try:
-                from .grease_pencil_bridge import gp_mask_slot_contract, is_gp_mask_canvas
-                contract = gp_mask_slot_contract(effect_id)
-                gp_canvas = getattr(data, contract.get("canvas", ""), None)
-                gp_source = str(getattr(data, contract.get("source_type", ""), "") or "").upper()
-                if gp_source == "GREASE_PENCIL" or is_gp_mask_canvas(gp_canvas):
-                    label = "Grease Pencil Mask"
-                    effect_icon = "OUTLINER_OB_GREASEPENCIL"
-                    effect_icon_value = ui_icon_value("menu.gp_layer")
-            except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
-                pass
-        if self.layout_type == "GRID":
-            layout.alignment = "CENTER"
-            if effect_icon_value:
-                layout.label(text="", icon_value=effect_icon_value)
-            else:
-                layout.label(text="", icon=effect_icon)
-            return
-
-        rigs = _fbp_selected_rigs(context)
-        if data not in rigs:
-            rigs = [data]
-        selected_count = len(rigs)
-        active_rigs = [
-            rig for rig in rigs if effect_id in _fbp_runtime_effect_ids(rig)
-        ]
-        present_count = len(active_rigs)
-        states = [
-            fbp_effect_global_visible_state(
-                rig, effect_id, instance_id=instance_id if len(rigs) == 1 else ""
-            )
-            for rig in active_rigs
-        ]
-        all_visible = bool(states) and all(states)
-        is_partial = 0 < present_count < selected_count
-        group_id = str(getattr(item, "group_id", "") or "")
-
-        supported = {
-            "effect_select", "effect_type", "label", "effect_solo", "effect_viewport",
-            "effect_mask",
-        }
-        ordered_columns = [
-            key for key in control_order
-            if (key in supported or fbp_uilist_is_spacer(key))
-            and flags.get(key, False)
-            and (key != "effect_viewport" or definition.get("kind") != "BASE")
-        ]
-        layout_order = tuple(
-            key
-            for key in control_order
-            if key != "effect_viewport" or definition.get("kind") != "BASE"
-        )
-        is_mask_effect = (
-            str(definition.get("category", "") or "").upper() == "MASK"
-        )
-
-        zones = fbp_uilist_row_layouts(
-            layout,
-            context,
-            profile_id,
-            order=layout_order,
-            # ``fixed_grip`` already accounts for the real drag handle.
-            leading_units=1 if group_id else 0,
-            # A partial-stack copy icon is one cell.  The mask operation button
-            # contains both an icon and a short operation glyph.
-            trailing_units=(1 if is_partial else 0) + (2 if is_mask_effect else 0),
-        )
-        targets = zones["targets"]
-
-        drag_token = _fbp_effect_ref(
-            effect_id, instance_id if _fbp_effect_uses_multi_instances(effect_id) else ""
-        )
-        draggable = bool(
-            definition.get("kind") in {"SHADER", "GEOMETRY"}
-            and present_count == selected_count
-            and (
-                _geometry_nodes_module().fbp_can_move_effect_selection(rigs, (drag_token,), "UP")
-                or _geometry_nodes_module().fbp_can_move_effect_selection(rigs, (drag_token,), "DOWN")
-            )
-        )
-        handle = zones["left"].row(align=True)
-        handle.enabled = draggable
-        drag = handle.operator("fbp.drag_effect", text="", icon="GRIP_V", emboss=False)
-        drag.effect_id = effect_id
-        drag.instance_id = instance_id
-        drag.group_id = ""
-
-        selected = bool(getattr(item, "is_selected", False))
-        if group_id:
-            zones["left"].label(text="", icon="BLANK1")
-
-        if is_partial:
-            copy = zones["right"].operator(
-                "fbp.copy_effect_to_selected", text="", icon="PASTEDOWN", emboss=False
-            )
-            copy.effect_id = effect_id
-
-        if is_mask_effect:
-            operations = {
-                fbp_mask_stack_operation(active_rig, effect_id)
-                for active_rig in active_rigs
-            }
-            operation = next(iter(operations)) if len(operations) == 1 else ""
-            operation_text = {
-                "ADD": "+",
-                "SUBTRACT": "−",
-                "INTERSECT": "∩",
-                "DIFFERENCE": "Δ",
-            }.get(operation, "*")
-            operation_menu = zones["right"].operator_menu_enum(
-                "fbp.set_mask_stack_operation",
-                "operation",
-                text=operation_text,
-                icon="SELECT_INTERSECT",
-            )
-            operation_menu.mask_effect_id = effect_id
-
-        solo_states = [
-            fbp_effect_is_soloed(
-                rig, effect_id, instance_id=instance_id if len(rigs) == 1 else ""
-            ) for rig in active_rigs
-        ]
-        soloed = bool(solo_states) and all(solo_states)
-        attached_count = 0
-        if _fbp_effect_can_receive_mask(effect_id):
-            attached_count = sum(
-                bool(fbp_masks_targeting_effect(rig, effect_id, instance_id))
-                for rig in active_rigs
-            )
-
-        display_text = (
-            f"↳ {label} ({present_count}/{selected_count})"
-            if is_partial and group_id
-            else (
-                f"{label} ({present_count}/{selected_count})"
-                if is_partial else (f"↳ {label}" if group_id else label)
-            )
-        )
-
-        for key in ordered_columns:
-            target = targets.get(key, zones["right"])
-            if fbp_uilist_is_spacer(key):
-                fbp_draw_uilist_spacer(target)
-                continue
-            if key == "effect_select":
-                target.prop(
-                    item,
-                    "is_selected",
-                    text="",
-                    icon="CHECKBOX_HLT" if selected else "CHECKBOX_DEHLT",
-                    emboss=False,
-                )
-            elif key == "effect_type":
-                select_kwargs = (
-                    {"icon": "ERROR"} if is_partial
-                    else ({"icon_value": effect_icon_value} if effect_icon_value else {"icon": effect_icon})
-                )
-                select = target.operator(
-                    "fbp.select_effect",
-                    text="",
-                    **select_kwargs,
-                    emboss=False,
-                    depress=selected,
-                )
-                select.effect_id = effect_id
-                select.instance_id = instance_id
-            elif key == "label":
-                select = target.operator(
-                    "fbp.select_effect",
-                    text=display_text,
-                    icon="NONE",
-                    emboss=False,
-                    depress=selected,
-                )
-                select.effect_id = effect_id
-                select.instance_id = instance_id
-            elif key == "effect_solo":
-                solo_row = target.row(align=True)
-                solo_row.enabled = bool(
-                    present_count == selected_count
-                    and definition.get("kind") in {"SHADER", "GEOMETRY"}
-                )
-                solo = solo_row.operator(
-                    "fbp.toggle_effect_solo", text="",
-                    icon="OUTLINER_OB_LIGHT" if soloed else "LIGHT", emboss=False,
-                )
-                solo.effect_id = effect_id
-                solo.instance_id = instance_id if len(rigs) == 1 else ""
-                solo.group_id = ""
-            elif key == "effect_viewport":
-                target.prop(
-                    item, "visible", text="",
-                    icon="HIDE_OFF" if all_visible else "HIDE_ON",
-                    icon_only=True, emboss=False,
-                )
-            elif key == "effect_mask":
-                maskable = _fbp_effect_can_receive_mask(effect_id)
-                mask_cell = target.row(align=True)
-                mask_cell.enabled = bool(maskable and present_count == selected_count)
-                if maskable:
-                    mask_cell.alert = bool(0 < attached_count < selected_count)
-                    mask = mask_cell.operator(
-                        "fbp.open_effect_masks", text="",
-                        icon="CLIPUV_HLT" if attached_count else "CLIPUV_DEHLT",
-                        emboss=False,
-                    )
-                    mask.effect_id = effect_id
-                    mask.instance_id = instance_id
-                else:
-                    mask_cell.label(text="", icon="BLANK1")
-
-
-class FBP_UL_EffectStack2D(FBP_UL_EffectStack, UIList):
-    # Layer Blend is a first-class layer property drawn above the stack.
-    category_filter = {"BASE", "2D"}
-    hidden_effect_ids = frozenset({FBP_EFFECT_LAYER_BLEND})
-
-
-class FBP_UL_EffectStack3D(FBP_UL_EffectStack, UIList):
-    category_filter = "3D"
-
-
-class FBP_UL_EffectStackMask(FBP_UL_EffectStack, UIList):
-    category_filter = "MASK"
-
-
-class FBP_UL_EffectStackUnified(FBP_UL_EffectStack, UIList):
-    """One mixed Image / Mask / Mesh stack in persistent evaluation order."""
-
-    category_filter = ""
-    hidden_effect_ids = frozenset({FBP_EFFECT_LAYER_BLEND})
 
 
 _FBP_EFFECT_MASK_ENUM_CACHE = []

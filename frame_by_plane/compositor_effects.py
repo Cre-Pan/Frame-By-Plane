@@ -168,10 +168,6 @@ def _drop_library_if_uninstalled():
     return None
 
 
-def update_native_menus_cb(self, _context):
-    sync_asset_library(bool(getattr(self, "compositor_effects_in_blender_menus", True)))
-
-
 # ---------------------------------------------------------------------------
 # Appending and adding
 # ---------------------------------------------------------------------------

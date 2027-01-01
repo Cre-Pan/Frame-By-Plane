@@ -101,7 +101,6 @@ EXACT_TOOLTIPS = {
     "fbp.copy_effect_to_selected": "Copy this effect and its settings to the selected layers.",
     "fbp.duplicate_active_effect": "Copy the active effect to the other selected layers.",
     "fbp.set_effect_viewport": "Show or hide this effect in the viewport.",
-    "fbp.drag_effect": "Drag to reorder this effect.",
     "fbp.set_effect_render": "Enable or disable this effect in the render.",
     "fbp.move_active_effect": "Move the checked effects up, down, to the top or to the bottom.",
     "fbp.move_selected_effects_relative": "Move the checked effects before or after another effect.",
