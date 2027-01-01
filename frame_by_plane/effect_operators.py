@@ -40,6 +40,7 @@ from .effect_schema import (
     new_effect_instance_id,
 )
 from .effects_registry import (
+    FBP_EFFECT_START_VALUES,
     FBP_EFFECT_MESH_WIGGLE,
     FBP_EFFECT_WIND_BENDER,
     FBP_EFFECT_CUTOUT_OUTLINE,
@@ -2350,6 +2351,7 @@ def _fbp_reset_effect_instance(rig, effect_id, instance_id):
             )
         except FBP_DATA_ERRORS:
             continue
+    values.update(FBP_EFFECT_START_VALUES.get(effect_id, {}))
     for suffix, editor_key, default, _minimum, _maximum, _description in (
         _fbp_effect_animation_contract(effect_id, definition)
     ):
@@ -3097,6 +3099,7 @@ class FBP_OT_ResetActiveEffect(Operator):
             self.report({"WARNING"}, "The selected effect is not active on these layers")
             return {"CANCELLED"}
 
+        start_values = FBP_EFFECT_START_VALUES.get(effect_id, {})
         for rig in compatible:
             if requested_instance_id and _fbp_effect_uses_multi_instances(effect_id):
                 _fbp_reset_effect_instance(rig, effect_id, requested_instance_id)
@@ -3107,6 +3110,7 @@ class FBP_OT_ResetActiveEffect(Operator):
                     if prop is None:
                         continue
                     value = tuple(prop.default_array) if getattr(prop, "is_array", False) else prop.default
+                    value = start_values.get(prop_name, value)
                     fbp_set_rna_property_silent(rig, prop_name, value)
                 except FBP_DATA_ERRORS:
                     continue
