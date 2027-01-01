@@ -1862,7 +1862,7 @@ def _fbp_find_composite_material(owner_id, boundary_token):
 
 
 # Bump when the wiring below changes: saved composites are then built again.
-_FBP_OWN_SURFACE_VERSION = 1
+_FBP_OWN_SURFACE_VERSION = 2
 
 
 def _fbp_plane_uv_mapping(rig):
