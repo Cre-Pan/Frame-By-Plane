@@ -1909,7 +1909,7 @@ def _register_wave_mask_properties():
         default=10.0, min=0.0, soft_max=10.0, max=100.0, precision=3,
         update=_effect_setting('WAVE_MASK'))
     _FBP_OBJECT_RNA.fbp_wave_mask_detail = FloatProperty(
-        name="Detail", description="Fractal detail used by Wave distortion",
+        name="Detail", description="Fractal detail used by Wave distortion. It needs Distortion and Detail Roughness above zero",
         default=5.0, min=0.0, max=15.0, precision=2,
         update=_effect_setting('WAVE_MASK'))
     _FBP_OBJECT_RNA.fbp_wave_mask_detail_scale = FloatProperty(
@@ -1917,7 +1917,7 @@ def _register_wave_mask_properties():
         default=1.75, min=0.0, soft_max=100.0, max=1000.0, precision=3,
         update=_effect_setting('WAVE_MASK'))
     _FBP_OBJECT_RNA.fbp_wave_mask_detail_roughness = FloatProperty(
-        name="Detail Roughness", description="Contribution of fine distortion octaves",
+        name="Detail Roughness", description="Contribution of fine distortion octaves. It needs Detail above zero",
         default=0.0, min=0.0, max=1.0, subtype='FACTOR',
         update=_effect_setting('WAVE_MASK'))
     _FBP_OBJECT_RNA.fbp_wave_mask_phase = FloatProperty(
@@ -2227,7 +2227,7 @@ def _register_dot_matrix_properties():
         description="Shape the luminance-to-size response: below 1 lifts dark regions, above 1 concentrates dots in highlights",
         default=1.0, min=0.1, soft_max=4.0, max=8.0, update=_effect_setting('DOT_MATRIX'))
     _FBP_OBJECT_RNA.fbp_dot_matrix_invert = BoolProperty(
-        name="Invert", description="Invert source luminance before generating dot size and brightness",
+        name="Large on Dark", description="Draw the large dots on the dark areas, as in print, instead of on the light ones, as on a LED screen",
         default=False, update=_effect_setting('DOT_MATRIX'))
     _FBP_OBJECT_RNA.fbp_dot_matrix_random_size = FloatProperty(
         name="Random Size", description="Amount of deterministic per-cell size variation applied to Dot Matrix elements. Zero keeps every cell uniform.",

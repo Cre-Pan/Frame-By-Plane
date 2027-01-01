@@ -1002,14 +1002,17 @@ def _native_alpha_output(mat, texture_node):
 
         opacity = max(0.0, min(1.0, float(mat.get("fbp_opacity", 1.0))))
         opacity_node = nodes.get("FBP_Opacity")
-        if opacity < 0.999:
+        # Keyframed Opacity and Group Opacity drive the node: it stays at 100%
+        # too, and its value follows the drivers instead of ``fbp_opacity``.
+        driven = bool(mat.get("fbp_layer_opacity_driven", False))
+        if driven or opacity < 0.999:
             if opacity_node is None or getattr(opacity_node, "type", "") != "MATH":
                 return None
             if str(getattr(opacity_node, "operation", "") or "") != "MULTIPLY":
                 return None
             if not _socket_has_source(opacity_node.inputs[0], base_output):
                 return None
-            if abs(float(opacity_node.inputs[1].default_value) - opacity) > 1e-5:
+            if not driven and abs(float(opacity_node.inputs[1].default_value) - opacity) > 1e-5:
                 return None
             return opacity_node.outputs.get("Value") or opacity_node.outputs[0]
         if opacity_node is not None:

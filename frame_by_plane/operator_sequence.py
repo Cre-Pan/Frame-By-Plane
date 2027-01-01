@@ -730,7 +730,10 @@ class FBP_OT_PopupTransform(Operator):
         return context.window_manager.invoke_props_dialog(self, width=360)
 
     def draw(self, context):
-        rig = get_selected_rigs(context)[0]
+        rigs = get_selected_rigs(context)
+        if not rigs:  # Adjust Last Operation after the selection changed
+            return
+        rig = rigs[0]
         layout = configure_layout(self.layout)
         section_header(layout, rig.name, icon=fbp_icon("EMPTY_ARROWS"))
         col = layout.column(align=True)
@@ -2096,7 +2099,10 @@ class FBP_OT_PopupSequenceSettings(Operator):
         return context.window_manager.invoke_props_dialog(self, width=420)
 
     def draw(self, context):
-        rig = get_selected_rigs(context)[0]
+        rigs = get_selected_rigs(context)
+        if not rigs:  # Adjust Last Operation after the selection changed
+            return
+        rig = rigs[0]
         layout = configure_layout(self.layout)
         section_header(layout, rig.name, icon=fbp_icon("TIME"))
         row = layout.row(align=True)

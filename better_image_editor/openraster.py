@@ -50,6 +50,8 @@ BLEND_TO_OP = {
 OP_TO_BLEND = {op: mode for mode, op in BLEND_TO_OP.items()}
 OP_TO_BLEND.update({"svg:color-dodge": "SCREEN", "svg:color-burn": "MULTIPLY", "svg:hard-light": "OVERLAY", "svg:soft-light": "OVERLAY"})
 CLIP_OP = "svg:src-atop"
+# What a missing, damaged or cut short file raises.
+READ_ERRORS = (OSError, EOFError, KeyError, ValueError, NotImplementedError, zipfile.BadZipFile, zlib.error, ET.ParseError, *DATA_ERRORS)
 
 
 # -- PNG ----------------------------------------------------------------------------------
@@ -90,6 +92,8 @@ def decode_png(data):
             pixels = render.read_straight(image)
         finally:
             bpy.data.images.remove(image)
+        if not pixels.size:
+            raise ValueError("damaged PNG")
         return pixels
     finally:
         try:
@@ -114,13 +118,6 @@ def _layer_pixels(layer, size):
     if mask is not None:
         pixels[..., 3] *= render.mask_values(mask)
     return pixels
-
-
-def _unpremultiply(work):
-    alpha = work[..., 3:4]
-    straight = np.array(work, dtype=np.float32, copy=True)
-    straight[..., :3] = np.where(alpha > 1.0e-6, work[..., :3] / np.where(alpha > 1.0e-6, alpha, 1.0), 0.0)
-    return straight
 
 
 def _attributes(item):
@@ -158,7 +155,7 @@ def export_ora(document, filepath):
         attrs.update({"src": path, "x": "0", "y": "0"})
         ET.SubElement(parent, "layer", attrs)
         files.append((path, encode_png(_layer_pixels(item, size))))
-    merged = _unpremultiply(render.cpu_composite(document))
+    merged = render.unpremultiply(np.array(layers.composite_pixels(document), dtype=np.float32))
     tree = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     with zipfile.ZipFile(filepath, "w") as archive:
         # The mimetype goes first and uncompressed: readers sniff it like a magic number.
@@ -214,7 +211,6 @@ def read_stack(archive):
 
 
 def _apply_common(item, attrs):
-    item.name = attrs.get("name") or item.name
     item.visible = attrs.get("visibility", "visible") != "hidden"
     item.opacity = _float(attrs.get("opacity"), 1.0)
     op = attrs.get("composite-op", "svg:src-over")
@@ -225,8 +221,12 @@ def _apply_common(item, attrs):
         item.blend_mode = OP_TO_BLEND.get(op, "NORMAL")
 
 
-def import_ora(filepath, name=None):
-    """A new image with the layers of ``filepath``. Returns (image, layer count)."""
+def import_ora(filepath, name=None, skipped=None):
+    """A new image with the layers of ``filepath``. Returns (image, layer count).
+
+    Layers whose picture is missing or damaged are left out; their names go
+    into the list ``skipped``.
+    """
     with zipfile.ZipFile(filepath) as archive:
         width, height, entries = read_stack(archive)
         if width <= 0 or height <= 0:
@@ -237,30 +237,40 @@ def import_ora(filepath, name=None):
         document.pixels.foreach_set(np.zeros(width * height * 4, dtype=np.float32))
         layers._STATE["syncing"] = True
         count = 0
+        complete = False
         try:
             current_group = None  # uid of the top-level group being filled
             group_depth = None
+            nested = []  # (depth, visible, opacity) of the groups inside that group
             for kind, attrs, depth in entries:
                 if group_depth is not None and depth <= group_depth:
                     current_group, group_depth = None, None
+                while nested and depth <= nested[-1][0]:
+                    nested.pop()
                 if kind == "stack":
                     if current_group is not None:
-                        continue  # nested group: its layers go into the outer one
+                        # Nested group: its layers go into the outer one, as
+                        # hidden or transparent as the group was.
+                        nested.append((depth, attrs.get("visibility") != "hidden", _float(attrs.get("opacity"), 1.0)))
+                        continue
+                    label = layers._unique_label(document, attrs.get("name") or "Group")
                     item = document.bie_layers.add()
                     item.kind = "GROUP"
-                    item.name = attrs.get("name") or "Group"
+                    item.name = label
                     layers.ensure_uid(item)
                     _apply_common(item, attrs)
                     current_group, group_depth = item.uid, depth
                     continue
                 src = attrs.get("src", "")
                 try:
-                    data = archive.read(src)
-                except KeyError:
+                    pixels = decode_png(archive.read(src))
+                except READ_ERRORS:
+                    if skipped is not None:
+                        skipped.append(attrs.get("name") or src)
                     continue
-                pixels = decode_png(data)
                 canvas = _place(pixels, int(float(attrs.get("x", 0) or 0)), int(float(attrs.get("y", 0) or 0)), width, height)
-                label = attrs.get("name") or f"Layer {count + 1}"
+                # Other apps allow two layers with one name, here it finds the layer.
+                label = layers._unique_label(document, attrs.get("name") or f"Layer {count + 1}")
                 image = layers._new_layer_image(document, label)
                 render.write_straight(image, canvas)
                 image.update()
@@ -270,12 +280,20 @@ def import_ora(filepath, name=None):
                 item.name = label
                 item.parent = current_group or ""
                 _apply_common(item, attrs)
+                for _depth, visible, opacity in nested:
+                    item.visible = item.visible and visible
+                    item.opacity *= opacity
                 count += 1
             document.bie_layers_index = next(
                 (i for i, item in enumerate(document.bie_layers) if not layers.is_group(item)), 0
             )
             document.bie_edit_mask = False
+            complete = True
         finally:
+            if not complete:  # a damaged file: leave nothing half read behind
+                for image in [item.image for item in document.bie_layers if item.image is not None]:
+                    bpy.data.images.remove(image)
+                bpy.data.images.remove(document)
             layers._STATE["syncing"] = False
     if count:
         layers.update_document(document)
@@ -336,13 +354,17 @@ class BIE_OT_ImportOpenRaster(Operator, ImportHelper):
         return space is not None and getattr(space, "type", "") == "IMAGE_EDITOR"
 
     def execute(self, context):
+        skipped = []
         try:
-            document, count = import_ora(self.filepath)
-        except (OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError, *DATA_ERRORS) as exc:
-            self.report({"ERROR"}, f"Could not read {os.path.basename(self.filepath)}: {exc}")
+            document, count = import_ora(self.filepath, skipped=skipped)
+        except READ_ERRORS as exc:
+            self.report({"ERROR"}, f"Could not read {os.path.basename(self.filepath)}: {exc or 'the file is damaged'}")
             return {"CANCELLED"}
         context.space_data.image = document
-        self.report({"INFO"}, f"Opened {count} layers")
+        if skipped:
+            self.report({"WARNING"}, f"Opened {count} layers, {len(skipped)} damaged or missing: {', '.join(skipped[:3])}")
+        else:
+            self.report({"INFO"}, f"Opened {count} layers")
         return {"FINISHED"}
 
 
