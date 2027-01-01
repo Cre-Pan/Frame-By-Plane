@@ -133,7 +133,7 @@ def prepare_for_first_use(group, effect_id, definition):
     subdivision = sys.modules[f"{PACKAGE}.adaptive_subdivision"]
     if definition.get("kind") == "GEOMETRY":
         if effect_id in subdivision.ADAPTIVE_SUBDIVISION_EFFECTS:
-            subdivision.patch_adaptive_subdivision(group)
+            subdivision.patch_adaptive_subdivision(group, effect_id)
         if effect_id not in SHARED_GROUP_EFFECTS:
             shells.fbp_extend_geometry_group(group, effect_id)
     elif definition.get("image_aware"):
