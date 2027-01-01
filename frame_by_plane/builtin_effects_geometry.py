@@ -2726,12 +2726,17 @@ def _create_frame_stack(name):
     slice_uv = _node(group, "GeometryNodeInputNamedAttribute", "Frame Stack Slice UV", 3340, ay - 400)
     slice_uv.data_type = "FLOAT_VECTOR"
     slice_uv.inputs["Name"].default_value = "UVMap"
+    # Stitches have no UVMap. Copied in full, they carry the point they show.
+    merged_uv = _node(group, "GeometryNodeInputNamedAttribute", "Frame Stack Copied Stitch UV", 3340, ay - 200)
+    merged_uv.data_type = "FLOAT_VECTOR"
+    merged_uv.inputs["Name"].default_value = "fbp_yarn_uv"
+    shown_uv = _vector_math(group, "ADD", "Frame Stack Shown UV", 3450, ay - 300, slice_uv.outputs["Attribute"], merged_uv.outputs["Attribute"])
     keep_uv = _node(group, "GeometryNodeStoreNamedAttribute", "Store Frame Stack Plane UV", 3560, ay)
     keep_uv.data_type = "FLOAT2"
     keep_uv.domain = "CORNER"
     keep_uv.inputs["Name"].default_value = "fbp_frame_stack_uv"
     links.new(atlas_flag.outputs["Geometry"], keep_uv.inputs["Geometry"])
-    links.new(slice_uv.outputs["Attribute"], keep_uv.inputs["Value"])
+    links.new(shown_uv.outputs["Vector"], keep_uv.inputs["Value"])
     cell = _node(group, "GeometryNodeInputNamedAttribute", "Frame Stack Slice Cell", 3340, ay - 600)
     cell.data_type = "FLOAT_COLOR"
     cell.inputs["Name"].default_value = "fbp_frame_stack_cell"
@@ -2745,7 +2750,7 @@ def _create_frame_stack(name):
     links.new(cell_parts.outputs["Alpha"], cell_size.inputs["Y"])
     clamped_uv = _node(group, "ShaderNodeVectorMath", "Frame Stack Slice UV Clamp", 3560, ay - 400)
     clamped_uv.operation = "MAXIMUM"
-    links.new(slice_uv.outputs["Attribute"], clamped_uv.inputs[0])
+    links.new(shown_uv.outputs["Vector"], clamped_uv.inputs[0])
     clamped_uv.inputs[1].default_value = (0.0, 0.0, 0.0)
     clamped_uv_top = _node(group, "ShaderNodeVectorMath", "Frame Stack Slice UV Clamp Top", 3780, ay - 300)
     clamped_uv_top.operation = "MINIMUM"
@@ -2983,7 +2988,7 @@ def _create_frame_stack(name):
     out.location = (4700, 400)
     group["fbp_hidden_inputs"] = list(FBP_FRAME_STACK_RUNTIME_INPUTS)
     group["fbp_frame_stack_contract_version"] = 6
-    group["fbp_effect_contract_version"] = 7
+    group["fbp_effect_contract_version"] = 8
     return group
 
 

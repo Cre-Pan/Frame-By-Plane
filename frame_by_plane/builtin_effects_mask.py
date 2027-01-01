@@ -769,12 +769,12 @@ def _create_edge_distance_mask(name):
     group.links.new(g.vector("SCALE", uv, scale=4096.0, label="Jitter Coordinate"), jitter.inputs["Vector"])
     ring_uvs = {
         turned: _internal_helper_group(
-            f"FBP_SH_Edge_Distance_Ring_UVs_{'Turned_' if turned else ''}810",
+            f"FBP_SH_Edge_Distance_Ring_UVs_{'Turned_' if turned else ''}811",
             lambda helper, turned=turned: _build_edge_distance_ring_uvs(helper, turned),
         )
         for turned in (False, True)
     }
-    ring_inside = _internal_helper_group("FBP_SH_Edge_Distance_Ring_Inside_810", _build_edge_distance_ring_inside)
+    ring_inside = _internal_helper_group("FBP_SH_Edge_Distance_Ring_Inside_811", _build_edge_distance_ring_inside)
     inside_rings = []
     for ring in range(1, rings + 1):
         step = g.math("SUBTRACT", float(ring), jitter.outputs["Value"], label=f"Ring {ring} Step")
@@ -790,7 +790,8 @@ def _create_edge_distance_mask(name):
         inside = _node(group, "ShaderNodeGroup", f"Edge Distance Ring {ring} Inside", x, y)
         inside.node_tree = ring_inside
         for sample in range(8):
-            _color, alpha = g.sample(uvs.outputs[f"UV {sample}"], label=f"Ring {ring} Sample")
+            # Closest: the radii jump from pixel to pixel, see _blur_sample.
+            _color, alpha = g.sample(uvs.outputs[f"UV {sample}"], label=f"Ring {ring} Sample", interpolation="Closest")
             group.links.new(alpha, inside.inputs[f"Alpha {sample}"])
         inside_rings.append(inside.outputs["Inside"])
     alpha_depth = g.math("MULTIPLY", g.math("MULTIPLY", g.total(inside_rings), 1.0 / rings), center_alpha, label="Alpha Depth")
@@ -805,7 +806,7 @@ def _create_edge_distance_mask(name):
 
     raw_mask = _smooth_threshold(group, depth, inp.outputs["Threshold"], inp.outputs["Softness"], "Edge Distance", g.x + 190 * (g.count // g.rows + 1), 200)
     group["fbp_generated_mask_contract_version"] = 1
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     return _finish_generated_mask(
         group, inp, out, raw_mask, prefix="Edge Distance Mask",
         x=g.x + 190 * (g.count // g.rows + 6), y=160, availability=inp.outputs["Use Image Sample"],

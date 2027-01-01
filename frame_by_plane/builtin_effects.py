@@ -127,7 +127,7 @@ BUILTIN_EFFECT_IDS = {
 # fbp_upgrade_stale_effect_groups swaps them when a file is opened.
 _BUILTIN_EFFECT_CONTRACTS = {
     # The picture border moves with the strips Extend adds (_border_sockets).
-    "EDGE_DISTANCE_MASK": ("frame_by_plane.shader.edge_distance_mask", 2),
+    "EDGE_DISTANCE_MASK": ("frame_by_plane.shader.edge_distance_mask", 3),
     "STAINED_GLASS": ("frame_by_plane.shader.stained_glass", 2),
     "HALFTONE": ("frame_by_plane.shader.halftone", 2),
     "SLICE_SHIFT": ("frame_by_plane.shader.slice_shift", 2),
@@ -137,7 +137,7 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "FELT_FUZZ": ("frame_by_plane.felt_fuzz", 3),
     "FIBER_TUFTS": ("frame_by_plane.fiber_tufts", 3),
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
-    "FRAME_STACK": ("frame_by_plane.frame_stack", 7),
+    "FRAME_STACK": ("frame_by_plane.frame_stack", 8),
     "GLASS": ("frame_by_plane.broken_glass", 3),
     # Tiles at rest stay flat and the back can be closed.
     "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 4),
@@ -158,9 +158,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "CUTOUT_OUTLINE": ("frame_by_plane.cutout_outline", 2),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
-    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 4),
-    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 4),
-    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 4),
+    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 5),
+    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 5),
+    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 5),
     # Neighbor samples of the layer image are corrected by what the effects
     # evaluated before did to the current pixel (_source_color_change).
     "UNSHARP_MASK": ("frame_by_plane.shader.unsharp_mask", 2),
@@ -174,7 +174,7 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
     # Bloom samples the highlights around each pixel and adds its own alpha; the
     # halo also reaches the strips Extend adds.
-    "BLOOM": ("frame_by_plane.shader.bloom", 3),
+    "BLOOM": ("frame_by_plane.shader.bloom", 4),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -881,16 +881,13 @@ def _blur_sample(group, inp, uv_socket, weight, label, x, y, prefix, interpolati
         image.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
-    premultiply = _vector_math(group, "SCALE", f"{label} Premultiply", x + 220, y + 35, image.outputs["Color"])
-    weighted_color = _vector_math(group, "SCALE", f"{label} Color Weight", x + 430, y + 35, premultiply.outputs[0])
-    weighted_alpha = _math(group, "MULTIPLY", f"{label} Alpha Weight", x + 430, y - 75, image.outputs["Alpha"])
+    weighted_alpha = _math(group, "MULTIPLY", f"{label} Alpha Weight", x + 220, y - 75, image.outputs["Alpha"])
+    weighted_color = _vector_math(group, "SCALE", f"{label} Color Weight", x + 430, y + 35, image.outputs["Color"])
     links.new(uv_socket, image.inputs["Vector"])
-    links.new(image.outputs["Alpha"], _input(premultiply, "Scale", 3))
+    links.new(weighted_alpha.outputs[0], _input(weighted_color, "Scale", 3))
     if isinstance(weight, (int, float)):
-        _input(weighted_color, "Scale", 3).default_value = float(weight)
         weighted_alpha.inputs[1].default_value = float(weight)
     else:
-        links.new(weight, _input(weighted_color, "Scale", 3))
         links.new(weight, weighted_alpha.inputs[1])
     return weighted_color.outputs[0], weighted_alpha.outputs[0]
 
@@ -943,21 +940,50 @@ def _blur_pixel_angle(group, inp, prefix, x, y):
     return _math(group, "MULTIPLY", f"{prefix} Pixel Turn", x + 190, y, value_1=noise, value_2=6.283185307179586).outputs[0]
 
 
-def _blur_spiral_uv(group, inp, angle, radius_vector, index, distance, prefix, x, y):
-    """UV of golden-angle spiral tap ``index`` at ``distance`` (0..1 or socket).
+def _blur_spiral_axes(group, angle, radius_x, radius_y, prefix, x, y):
+    """Return the two axes of a blur spiral turned by the per-pixel ``angle``.
 
-    The tap direction is turned by the per-pixel ``angle``, scaled by
-    ``distance`` and by ``radius_vector`` (radius in UV units per axis).
+    Turning the axes once replaces a rotation for every tap: a tap in direction
+    theta is ``cos(theta)`` steps along the first and ``sin(theta)`` along the
+    second. Both are already in UV units.
     """
+    links = group.links
+    cosine = _math(group, "COSINE", f"{prefix} Spiral Cosine", x, y, angle).outputs[0]
+    sine = _math(group, "SINE", f"{prefix} Spiral Sine", x, y - 160, angle).outputs[0]
+    axes = []
+    for name, u_factor, v_factor, flip, dy in (
+        ("Along", cosine, sine, 1.0, 0), ("Across", sine, cosine, -1.0, -320),
+    ):
+        u = _math(group, "MULTIPLY", f"{prefix} {name} X", x + 180, y + dy, u_factor, radius_x).outputs[0]
+        v = _math(group, "MULTIPLY", f"{prefix} {name} Y", x + 180, y + dy - 160, v_factor, radius_y).outputs[0]
+        if flip < 0.0:
+            u = _math(group, "MULTIPLY", f"{prefix} {name} X Turned", x + 360, y + dy, value_1=u, value_2=flip).outputs[0]
+        axis = _node(group, "ShaderNodeCombineXYZ", f"{prefix} {name} Axis", x + 540, y + dy)
+        links.new(u, axis.inputs["X"])
+        links.new(v, axis.inputs["Y"])
+        axes.append(axis.outputs[0])
+    return axes
+
+
+def _blur_spiral_uv(group, inp, axes, index, distance, prefix, x, y):
+    """UV of golden-angle spiral tap ``index`` at ``distance`` (0..1 or socket)."""
     theta = float(index) * _BLUR_GOLDEN_ANGLE
-    turn = _node(group, "ShaderNodeVectorRotate", f"{prefix} Direction", x, y)
-    turn.rotation_type = "Z_AXIS"
-    turn.inputs["Vector"].default_value = (math.cos(theta), math.sin(theta), 0.0)
-    group.links.new(angle, turn.inputs["Angle"])
-    scaled = _vector_math(group, "SCALE", f"{prefix} Distance", x + 180, y, turn.outputs["Vector"])
-    _feed(group, _input(scaled, "Scale", 3), distance)
-    uv = _vector_math(group, "MULTIPLY_ADD", f"{prefix} UV", x + 360, y, scaled.outputs[0], radius_vector, inp.outputs["UV Vector"])
-    return uv.outputs[0]
+    uv = inp.outputs["UV Vector"]
+    if isinstance(distance, (int, float)):
+        for name, axis, share, dx in (("Along", axes[0], math.cos(theta), 0), ("UV", axes[1], math.sin(theta), 180)):
+            step = _vector_math(group, "MULTIPLY_ADD", f"{prefix} {name}", x + dx, y, axis)
+            step.inputs[1].default_value = (share * distance,) * 3
+            group.links.new(uv, step.inputs[2])
+            uv = step.outputs[0]
+        return uv
+    along = _vector_math(group, "SCALE", f"{prefix} Along", x, y, axes[0])
+    _input(along, "Scale", 3).default_value = math.cos(theta)
+    direction = _vector_math(group, "MULTIPLY_ADD", f"{prefix} Direction", x + 180, y, axes[1])
+    direction.inputs[1].default_value = (math.sin(theta),) * 3
+    group.links.new(along.outputs[0], direction.inputs[2])
+    scaled = _vector_math(group, "SCALE", f"{prefix} Distance", x + 360, y, direction.outputs[0])
+    group.links.new(distance, _input(scaled, "Scale", 3))
+    return _vector_math(group, "ADD", f"{prefix} UV", x + 540, y, scaled.outputs[0], uv).outputs[0]
 
 
 def _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms, *, total_weight, enabled_socket, prefix):
@@ -2595,11 +2621,12 @@ class _Graph:
             self._feed(node.inputs[index], value)
         return node.outputs[0]
 
-    def vector(self, operation, a, b=None, scale=None, label=""):
+    def vector(self, operation, a, b=None, scale=None, label="", third=None):
         x, y = self._place()
         node = _vector_math(self.group, operation, f"{self.prefix} {label or operation.title()} {self.count}", x, y)
         self._feed(node.inputs[0], a)
         self._feed(node.inputs[1], b)
+        self._feed(node.inputs[2], third)
         if scale is not None:
             self._feed(node.inputs["Scale"], scale)
         if operation in {"DOT_PRODUCT", "LENGTH", "DISTANCE"}:
@@ -2766,11 +2793,13 @@ def _build_edge_distance_ring_uvs(group, turned):
     inp, out = _group_io(group)
     g = _Graph(group, "Ring", x=-600, y=700, rows=16)
     texel = g.combine(inp.outputs["Texel X"], inp.outputs["Texel Y"], 0.0, label="Texel")
+    reach = g.vector("SCALE", texel, scale=inp.outputs["Radius"], label="Reach")
     for sample in range(8):
         angle = math.radians(sample * 45.0 + (22.5 if turned else 0.0))
-        pixel = g.vector("SCALE", g.combine(math.cos(angle), math.sin(angle)), scale=inp.outputs["Radius"], label="Reach")
-        offset = g.vector("MULTIPLY", pixel, texel, label="Texel Offset")
-        group.links.new(g.vector("ADD", inp.outputs["UV"], offset, label="Sample UV"), out.inputs[f"UV {sample}"])
+        group.links.new(
+            g.vector("MULTIPLY_ADD", reach, (math.cos(angle), math.sin(angle), 0.0), third=inp.outputs["UV"], label="Sample UV"),
+            out.inputs[f"UV {sample}"],
+        )
     out.location = (g.x + 190 * (g.count // g.rows + 1), 0)
 
 
@@ -2781,10 +2810,10 @@ def _build_edge_distance_ring_inside(group):
     _socket(group, "Inside", "OUTPUT", "NodeSocketFloat")
     inp, out = _group_io(group)
     g = _Graph(group, "Ring", x=-600, y=700, rows=16)
-    outside = [g.math("SUBTRACT", 1.0, inp.outputs[f"Alpha {sample}"], label="Outside") for sample in range(8)]
+    outside = g.math("SUBTRACT", 8.0, g.total([inp.outputs[f"Alpha {sample}"] for sample in range(8)]), label="Outside")
     # About a third of the ring outside counts as fully crossing the edge;
     # partial counts keep the falloff smooth between rings.
-    crossing = g.clamp01(g.math("MULTIPLY", g.total(outside), 0.4), label="Crossing")
+    crossing = g.clamp01(g.math("MULTIPLY", outside, 0.4), label="Crossing")
     group.links.new(g.math("SUBTRACT", 1.0, crossing, label="Inside"), out.inputs["Inside"])
     out.location = (g.x + 190 * (g.count // g.rows + 1), 0)
 

@@ -94,6 +94,11 @@ def check_blur(rig):
     assert taps
     for tap in taps:
         assert tap.mute == (not wanted > float(tap["fbp_sample_tap_threshold"])), (tap.name, wanted)
+    # The sums of the taps drop out too, so a muted tap costs nothing.
+    sums = [item for item in node.node_tree.nodes if item.get("fbp_sample_tap_sum") is not None]
+    assert sums
+    for total in sums:
+        assert total.mute == (not wanted > float(total["fbp_sample_tap_sum"])), (total.name, wanted)
     return node.node_tree, sum(1 for tap in taps if tap.mute)
 
 
@@ -335,6 +340,53 @@ def check_prepared_library():
     assert geometry_count > 15 and shader_count > 10, (geometry_count, shader_count)
 
 
+def check_image_frame(rig, effect_id):
+    """The image frame is a modifier value: playback leaves the node tree alone."""
+    geo = module("geometry_nodes")
+    materials = module("effect_materials")
+    inputs = module("effect_modifier_inputs")
+    scene = bpy.context.scene
+    assert geo.fbp_add_effect(rig, effect_id)
+    bpy.context.view_layer.update()
+    modifier = geo.fbp_find_effect_modifier(rig, effect_id)
+    group = modifier.node_group
+
+    def frame_input():
+        return materials._fbp_alpha_image_node(group).inputs["Frame"]
+
+    def check():
+        assert frame_input().is_linked, effect_id
+        user = geo._fbp_shader_image_node(geo._fbp_plane_materials(rig)[0]).image_user
+        identifier = geo._fbp_interface_socket_for_name(geo._fbp_interface_inputs(group), "Source Frame")
+        for frame in (1, 3, 2):
+            scene.frame_set(frame)
+            expected = materials._fbp_geometry_image_frame(user, frame)
+            assert inputs._fbp_modifier_input_get(modifier, identifier) == expected, (effect_id, frame)
+        updated = []
+
+        def after(_scene, depsgraph):
+            updated.extend(update.id.original for update in depsgraph.updates)
+
+        bpy.app.handlers.depsgraph_update_post.append(after)
+        try:
+            scene.frame_set(4)
+        finally:
+            bpy.app.handlers.depsgraph_update_post.remove(after)
+        assert group not in updated, effect_id
+        scene.frame_set(1)
+
+    check()
+    # A file saved by an earlier version wrote the frame on the node.
+    socket = next(item for item in group.interface.items_tree if item.name == "Source Frame")
+    group.nodes.remove(group.nodes["FBP Source Frame"])
+    group.interface.remove(socket)
+    assert not frame_input().is_linked
+    geo._fbp_interface_inputs(group)
+    assert materials.fbp_expose_saved_source_frames() == 1
+    check()
+    geo.fbp_remove_effect(rig, effect_id)
+
+
 def main():
     operator_class = module("operator_import").FBP_OT_ImportSequence
     if not getattr(operator_class, "is_registered", False):
@@ -350,6 +402,8 @@ def main():
         check_wiggle(layers[0])
         for effect_id in ("WIND_BENDER", "SCULPT_WAVES"):
             check_animate(layers[1], effect_id)
+        for effect_id in ("GLASS", "FELT_FUZZ"):
+            check_image_frame(layers[2], effect_id)
     print("FBP effect speed regression: PASS")
 
 

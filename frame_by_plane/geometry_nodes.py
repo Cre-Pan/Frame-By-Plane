@@ -5566,7 +5566,9 @@ def _fbp_sync_private_shader_source(material, node_group, rig=None):
 
 
 _FBP_SAMPLE_TAP_THRESHOLD_KEY = "fbp_sample_tap_threshold"
+_FBP_SAMPLE_TAP_SUM_KEY = "fbp_sample_tap_sum"
 _FBP_SAMPLE_TAPS_INDEXED_KEY = "fbp_sample_taps_indexed"
+_FBP_SAMPLE_TAPS_INDEX_VERSION = 2
 _FBP_SAMPLE_TAP_STATE_KEY = "fbp_sample_tap_state"
 
 
@@ -5624,10 +5626,13 @@ def _fbp_index_sample_taps(node_tree):
     tap by that weight. The GPU still fetched the texture of disabled taps.
     Tagging the Image Texture node of each tap lets the runtime mute exactly the
     taps whose weight is zero, so the result is identical and fetches scale
-    with Samples. Works on generated and prebundled groups alike.
+    with Samples. The additions that bring the tap into the sums are tagged
+    too: muted, they hand on the sum without the tap, and everything that only
+    computes the tap drops out of the compiled shader. Works on generated and
+    prebundled groups alike.
     """
     try:
-        if bool(node_tree.get(_FBP_SAMPLE_TAPS_INDEXED_KEY, False)):
+        if int(node_tree.get(_FBP_SAMPLE_TAPS_INDEXED_KEY, 0) or 0) >= _FBP_SAMPLE_TAPS_INDEX_VERSION:
             return
     except FBP_DATA_ERRORS:
         return
@@ -5664,6 +5669,34 @@ def _fbp_index_sample_taps(node_tree):
                 continue
             yield node
 
+    def tag_sums(socket, threshold):
+        # Only where the tap is the second term: a muted Add keeps the first.
+        for total in downstream(socket):
+            if getattr(total, "type", "") not in {"MATH", "VECT_MATH"} or total.operation != "ADD":
+                continue
+            if bool(getattr(total, "use_clamp", False)) or upstream(total.inputs[1]) != socket:
+                continue
+            total[_FBP_SAMPLE_TAP_SUM_KEY] = threshold
+
+    def weighted_taps(weight):
+        """Yield (image, color term, alpha term) of the taps this weight scales."""
+        for scaled in downstream(weight.outputs[0]):
+            kind, operation = getattr(scaled, "type", ""), getattr(scaled, "operation", "")
+            if kind == "VECT_MATH" and operation == "SCALE":
+                # The color already carries its alpha: an image one node back.
+                premultiplied = upstream(scaled.inputs[0])
+                source = upstream(premultiplied.node.inputs[0]) if premultiplied is not None else None
+                if source is not None and getattr(source.node, "type", "") == "TEX_IMAGE":
+                    yield source.node, scaled.outputs[0], None
+            elif kind == "MATH" and operation == "MULTIPLY":
+                # The weighted alpha scales the color straight from the image.
+                for color in downstream(scaled.outputs[0]):
+                    if getattr(color, "type", "") != "VECT_MATH" or color.operation != "SCALE":
+                        continue
+                    source = upstream(color.inputs[0])
+                    if source is not None and getattr(source.node, "type", "") == "TEX_IMAGE":
+                        yield source.node, color.outputs[0], scaled.outputs[0]
+
     tagged = 0
     try:
         for gate in node_tree.nodes:
@@ -5678,19 +5711,20 @@ def _fbp_index_sample_taps(node_tree):
             for weight in downstream(gate.outputs[0]):
                 if getattr(weight, "type", "") != "MATH" or weight.operation != "MULTIPLY":
                     continue
-                for scale in downstream(weight.outputs[0]):
-                    if getattr(scale, "type", "") != "VECT_MATH" or scale.operation != "SCALE":
-                        continue
-                    premultiplied = upstream(scale.inputs[0])
-                    if premultiplied is None:
-                        continue
-                    image_socket = upstream(premultiplied.node.inputs[0])
-                    image = image_socket.node if image_socket is not None else None
-                    if getattr(image, "type", "") != "TEX_IMAGE":
-                        continue
+                found = tuple(weighted_taps(weight))
+                if not found:
+                    continue
+                tag_sums(weight.outputs[0], threshold)
+                for image, color_term, alpha_term in found:
                     image[_FBP_SAMPLE_TAP_THRESHOLD_KEY] = threshold
+                    tag_sums(color_term, threshold)
+                    if alpha_term is not None:
+                        tag_sums(alpha_term, threshold)
                     tagged += 1
-        node_tree[_FBP_SAMPLE_TAPS_INDEXED_KEY] = True
+        # The mutes of an earlier index did not reach the sums.
+        if _FBP_SAMPLE_TAP_STATE_KEY in node_tree:
+            del node_tree[_FBP_SAMPLE_TAP_STATE_KEY]
+        node_tree[_FBP_SAMPLE_TAPS_INDEXED_KEY] = _FBP_SAMPLE_TAPS_INDEX_VERSION
         node_tree["fbp_sample_tap_count"] = tagged
     except FBP_DATA_ERRORS:
         return
@@ -5871,15 +5905,19 @@ def _fbp_set_sample_tap_mutes(node_tree, samples):
         pass
     changed = False
     try:
-        for image in node_tree.nodes:
-            if getattr(image, "type", "") != "TEX_IMAGE":
+        for node in node_tree.nodes:
+            kind = getattr(node, "type", "")
+            if kind == "TEX_IMAGE":
+                threshold = node.get(_FBP_SAMPLE_TAP_THRESHOLD_KEY)
+            elif kind in {"MATH", "VECT_MATH"}:
+                threshold = node.get(_FBP_SAMPLE_TAP_SUM_KEY)
+            else:
                 continue
-            threshold = image.get(_FBP_SAMPLE_TAP_THRESHOLD_KEY)
             if threshold is None:
                 continue
             mute = (not keep_all) and not (samples > float(threshold))
-            if bool(image.mute) != mute:
-                image.mute = mute
+            if bool(node.mute) != mute:
+                node.mute = mute
                 changed = True
     except FBP_DATA_ERRORS:
         return changed

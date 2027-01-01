@@ -185,6 +185,20 @@ def check_frame_stack():
     own, instances, total, names = evaluate(heavy, group, values)
     assert (own, instances, total) == (65536, 8, 9 * 65536), (own, instances, total)
     assert "fbp_frame_stack_uv" in names, names
+    # Knit & Crochet stitches have no UVMap: slices copied in full read theirs.
+    stitches = grid_object("FBP Stack Stitches", 1)
+    uv = stitches.data.attributes.new("fbp_yarn_uv", 'FLOAT_VECTOR', 'POINT')
+    for item in uv.data:
+        item.vector = (0.25, 0.75, 0.0)
+    modifier = stitches.modifiers.new("Effect", 'NODES')
+    modifier.node_group = group
+    setter = module("effect_modifier_inputs")._fbp_modifier_input_set
+    for item in group.interface.items_tree:
+        if getattr(item, "in_out", "") == 'INPUT' and item.name in values:
+            setter(modifier, item.identifier, values[item.name])
+    mesh = stitches.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    shown = [tuple(item.vector) for item in mesh.attributes["fbp_frame_stack_uv"].data]
+    assert len(mesh.polygons) == 9 * 4 and (0.25, 0.75) in shown, (len(mesh.polygons), set(shown))
 
 
 def main():
