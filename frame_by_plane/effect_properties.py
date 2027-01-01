@@ -23,6 +23,7 @@ from .properties import (  # noqa: F401
     _effect_setting,
     _fbp_layer_blend_source_poll,
     _fbp_mask_source_poll,
+    _fbp_surface_target_poll,
     ascii_enum_items,
     bpy,
     update_camera_billboard_flip_cb,
@@ -739,16 +740,23 @@ def _register_crystal_properties():
 def _register_surface_conform_properties():
     _FBP_OBJECT_RNA.fbp_surface_conform_target = PointerProperty(
         name="Target Surface", description="Mesh surface that receives the aspect-balanced remeshed plane",
-        type=bpy.types.Object, update=_effect_setting('SURFACE_CONFORM'))
+        type=bpy.types.Object, poll=_fbp_surface_target_poll, update=_effect_setting('SURFACE_CONFORM'))
+    _FBP_OBJECT_RNA.fbp_surface_conform_method = EnumProperty(
+        name="Method", description="How the plane reaches the target surface",
+        items=(
+            ('PROJECT', "Project", "Project the plane along its own depth: seen from the front, the drawing keeps its proportions"),
+            ('NEAREST', "Nearest", "Move every point to the closest spot of the target: the drawing wraps tightly but shrinks on round surfaces"),
+        ),
+        default='PROJECT', update=_effect_setting('SURFACE_CONFORM'))
     _FBP_OBJECT_RNA.fbp_surface_conform_subdivision = IntProperty(
         name="Viewport", description="Aspect-balanced triangular remesh detail used while editing Surface Conform",
-        default=3, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
+        default=5, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
     _FBP_OBJECT_RNA.fbp_surface_conform_playback_subdivision = IntProperty(
         name="Playback", description="Maximum remesh detail used during timeline playback",
-        default=2, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
+        default=4, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
     _FBP_OBJECT_RNA.fbp_surface_conform_render_subdivision = IntProperty(
         name="Render", description="Remesh detail used for final rendering",
-        default=5, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
+        default=6, min=0, max=8, update=_effect_setting('SURFACE_CONFORM'))
     _FBP_OBJECT_RNA.fbp_surface_conform_factor = FloatProperty(
         name="Factor", description="Blend between the original plane and the conformed surface",
         default=1.0, min=0.0, max=1.0, subtype='FACTOR', options={'ANIMATABLE'},
@@ -761,6 +769,9 @@ def _register_surface_conform_properties():
         name="Max Distance", description="Only conform vertices within this distance of the target surface",
         default=10.0, min=0.0, soft_max=100.0, max=100000.0, subtype='DISTANCE',
         update=_effect_setting('SURFACE_CONFORM'))
+    _FBP_OBJECT_RNA.fbp_surface_conform_soft_limit = FloatProperty(
+        name="Soft Limit", description="Part of Max Distance over which the plane gradually returns to flat. Zero cuts off sharply",
+        default=0.25, min=0.0, max=1.0, subtype='FACTOR', update=_effect_setting('SURFACE_CONFORM'))
     _FBP_OBJECT_RNA.fbp_surface_conform_shade_smooth = BoolProperty(
         name="Shade Smooth", description="Smooth-shade the conformed plane",
         default=True, update=_effect_setting('SURFACE_CONFORM'))
@@ -1663,6 +1674,10 @@ def _register_color_mask_properties():
         name="Tolerance", description="Maximum RGB distance treated as a color match",
         default=0.12, min=0.0, max=1.732, soft_max=1.0, subtype='FACTOR',
         update=_effect_setting('COLOR_MASK'))
+    _FBP_OBJECT_RNA.fbp_color_mask_light_variation = FloatProperty(
+        name="Light Variation", description="Also match darker and lighter shades of the color, like the shadows on a green screen. Black lines are never matched",
+        default=0.0, min=0.0, max=1.0, subtype='FACTOR',
+        update=_effect_setting('COLOR_MASK'))
     _FBP_OBJECT_RNA.fbp_color_mask_softness = FloatProperty(
         name="Softness", description="Smooth transition outside the Color Key tolerance",
         default=0.08, min=0.0, max=1.0, subtype='FACTOR',
@@ -1675,7 +1690,11 @@ def _register_color_mask_properties():
         name="Invert", description="Use colors outside the selected range. Enable it to key the color out, like a green or blue screen",
         default=False, update=_effect_setting('COLOR_MASK'))
     _FBP_OBJECT_RNA.fbp_color_mask_despill = FloatProperty(
-        name="Despill", description="Grey the leftover key color along soft edges. Applies when the key targets the whole Layer",
+        name="Despill", description="Take the leftover key color out of the edges. Applies when the key targets the whole Layer",
+        default=0.0, min=0.0, max=1.0, subtype='FACTOR',
+        update=_effect_setting('COLOR_MASK'))
+    _FBP_OBJECT_RNA.fbp_color_mask_despill_reach = FloatProperty(
+        name="Despill Reach", description="How far Despill goes into the drawing, beyond the removed pixels. Lower it if similar colors in the drawing fade",
         default=0.0, min=0.0, max=1.0, subtype='FACTOR',
         update=_effect_setting('COLOR_MASK'))
 

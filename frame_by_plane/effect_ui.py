@@ -614,7 +614,7 @@ _FBP_EFFECT_UI_GROUPS = {
         ("Optics", "MATERIAL", ("fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior", "fbp_crystal_tint", "fbp_crystal_source_color", "fbp_crystal_absorption", "fbp_crystal_thin_wall")),
     ),
     FBP_EFFECT_SURFACE_CONFORM: (
-        ("Target", "MOD_SHRINKWRAP", ("fbp_surface_conform_target", "fbp_surface_conform_factor", "fbp_surface_conform_offset", "fbp_surface_conform_max_distance")),
+        ("Target", "MOD_SHRINKWRAP", ("fbp_surface_conform_target", "fbp_surface_conform_method", "fbp_surface_conform_factor", "fbp_surface_conform_offset", "fbp_surface_conform_max_distance", "fbp_surface_conform_soft_limit")),
         ("Quality", "MOD_SUBSURF", ("fbp_surface_conform_subdivision", "fbp_surface_conform_playback_subdivision", "fbp_surface_conform_render_subdivision")),
         ("Surface", "NORMALS_FACE", ("fbp_surface_conform_shade_smooth",)),
     ),
@@ -2823,12 +2823,15 @@ def _draw_color_mask_settings(box, rig, effect_id, definition, labels, context, 
             "fbp_color_mask_color",
             "fbp_color_mask_tolerance",
             "fbp_color_mask_softness",
+            "fbp_color_mask_light_variation",
             "fbp_color_mask_factor",
             "fbp_color_mask_invert",
             "fbp_color_mask_despill",
+            "fbp_color_mask_despill_reach",
         ),
         labels,
     )
+    box.operator("fbp.color_key_from_background", icon="EYEDROPPER")
     box.label(
         text="Samples the original image or animated sequence color",
         icon="IMAGE_DATA",
@@ -4213,6 +4216,13 @@ def fbp_draw_effect_settings(
                 box, rig, effect_id, definition, labels, skip=tuple(skip)
             )
         )
+        if (
+            effect_id == FBP_EFFECT_SURFACE_CONFORM
+            and getattr(rig, "fbp_surface_conform_target", None) is None
+        ):
+            warning = box.row(align=False)
+            warning.alert = True
+            warning.label(text="Choose the surface to lay this plane on", icon="MOD_SHRINKWRAP")
         if effect_id == FBP_EFFECT_GRADIENT_LIGHT:
             # Softness and Shadow Color live outside the shader socket map
             # but are part of the look: keep them in the panel.

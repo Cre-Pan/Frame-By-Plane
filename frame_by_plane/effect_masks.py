@@ -79,6 +79,7 @@ def _fbp_source_color_key_state(source_rig):
         tolerance = float(getattr(source_rig, "fbp_color_mask_tolerance", 0.12))
         softness = max(0.0, float(getattr(source_rig, "fbp_color_mask_softness", 0.08)))
         invert = bool(getattr(source_rig, "fbp_color_mask_invert", False))
+        variation = float(getattr(source_rig, "fbp_color_mask_light_variation", 0.0))
     except FBP_DATA_ERRORS:
         return None
     half = softness * 0.5
@@ -87,6 +88,7 @@ def _fbp_source_color_key_state(source_rig):
         round(tolerance + half, 6),
         round(half, 6),
         0.0 if invert else 1.0,
+        round(variation, 6),
     )
 
 
