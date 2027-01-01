@@ -757,7 +757,8 @@ _FBP_EFFECT_UI_GROUPS = {
         ("Mono", "COLOR", ("fbp_dither_mono", "fbp_dither_mono_color")),
     ),
     FBP_EFFECT_BLOOM: (
-        ("Highlights", "LIGHT_SUN", ("fbp_bloom_threshold", "fbp_bloom_softness", "fbp_bloom_intensity")),
+        ("Highlights", "LIGHT_SUN", ("fbp_bloom_threshold", "fbp_bloom_softness")),
+        ("Glow", "MOD_SMOOTH", ("fbp_bloom_size", "fbp_bloom_intensity", "fbp_bloom_samples")),
         ("Color & Mix", "COLOR", ("fbp_bloom_color", "fbp_bloom_factor")),
     ),
     FBP_EFFECT_FILTER_PRESETS: (
