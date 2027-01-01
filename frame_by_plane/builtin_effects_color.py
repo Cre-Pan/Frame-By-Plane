@@ -132,9 +132,10 @@ def _create_depth_blur(name):
             ((index + 0.5) / tap_count) ** 0.5, f"Depth {label}", base_x, y)
         image = _node(group, "ShaderNodeTexImage", f"Depth Blur {label}", base_x + 560, y)
         image["fbp_matrix_source_image_node"] = True
-        image["fbp_source_interpolation"] = "Linear"
+        # Closest on purpose: see _blur_sample.
+        image["fbp_source_interpolation"] = "Closest"
         try:
-            image.interpolation = "Linear"
+            image.interpolation = "Closest"
             image.extension = "EXTEND"
         except (AttributeError, TypeError, ValueError):
             pass
@@ -178,7 +179,7 @@ def _create_depth_blur(name):
     links.new(color_mix.outputs[0], out.inputs["Color Out"])
     links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
     group["fbp_depth_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     return group
 
 
@@ -226,14 +227,14 @@ def _create_gaussian_blur(name):
         static_weight = _math(group, "EXPONENT", f"Gaussian {label} Gaussian", -1500, y - 80, falloff.outputs[0])
         uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index, distance.outputs[0], f"Gaussian {label}", -760, y)
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, static_weight.outputs[0], "Gaussian", -1100, y)
-        color, alpha = _blur_sample(group, inp, uv, weight, label, -170, y, "Gaussian Blur")
+        color, alpha = _blur_sample(group, inp, uv, weight, label, -170, y, "Gaussian Blur", "Closest")
         color_terms.append(color); alpha_terms.append(alpha); weight_terms.append(weight)
 
     total_weight = _blur_add_chain(group, weight_terms, vector=False, prefix="Gaussian Weight Sum", x=3800, y=-340)
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Gaussian Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_blur_kind"] = "GAUSSIAN"
     return group
 
@@ -292,14 +293,14 @@ def _create_directional_blur(name):
         links.new(position.outputs[0], _input(offset, "Scale", 3))
         uv = _vector_math(group, "ADD", f"{label} Direction UV", -280, y, inp.outputs["UV Vector"], offset.outputs[0])
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, static_weight.outputs[0], "Directional", -1200, y)
-        color, alpha = _blur_sample(group, inp, uv.outputs[0], weight, label, -60, y, "Directional Blur")
+        color, alpha = _blur_sample(group, inp, uv.outputs[0], weight, label, -60, y, "Directional Blur", "Closest")
         color_terms.append(color); alpha_terms.append(alpha); weight_terms.append(weight)
 
     total_weight = _blur_add_chain(group, weight_terms, vector=False, prefix="Directional Weight Sum", x=3800, y=-340)
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Directional Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_blur_kind"] = "DIRECTIONAL"
     return group
 
@@ -3012,7 +3013,8 @@ def _create_oil_paint(name):
         links.new(center_color, stats.inputs["Color 0"])
         links.new(center_alpha, stats.inputs["Alpha 0"])
         for term in range(1, 10):
-            color, alpha = g.sample(uvs.outputs[f"UV {term}"], label="Sector")
+            # Brush axes turn from pixel to pixel: see _blur_sample.
+            color, alpha = g.sample(uvs.outputs[f"UV {term}"], label="Sector", interpolation="Closest")
             links.new(color, stats.inputs[f"Color {term}"])
             links.new(alpha, stats.inputs[f"Alpha {term}"])
         sectors.append((stats.outputs["Mean"], stats.outputs["Deviation"]))
@@ -3029,6 +3031,7 @@ def _create_oil_paint(name):
     mix = _mix_rgb(group, "MIX", "Oil Paint Factor", g.x + 190 * (g.count // g.rows + 2), 300, fac=inp.outputs["Factor"], color_1=inp.outputs["Color In"], color_2=painted)
     links.new(mix.outputs[0], out.inputs["Color Out"])
     out.location = (mix.location[0] + 240, 300)
+    group["fbp_effect_contract_version"] = 2
     return group
 
 

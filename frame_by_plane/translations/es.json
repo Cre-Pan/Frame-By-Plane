@@ -7427,6 +7427,8 @@
 "Y Floor": "Suelo Y",
 "Y Normalize": "Normalizar Y",
 "Yellow": "Amarillo",
+"Applied before the color effects, because it reads the layer image.": "Se aplica antes de los efectos de color, porque lee la imagen de la capa.",
+"Another effect also reads the layer image and can hide this one.": "Otro efecto también lee la imagen de la capa y puede ocultar este.",
 "Centre: move, rotate and resize · Stops: edit the ends.": "Centro: mover, rotar y redimensionar · Paradas: editar los extremos.",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "Centro: mover y girar el círculo · Paradas: radio interior y exterior.",
 "Z Pie Layout": "Disposición del menú circular Z",

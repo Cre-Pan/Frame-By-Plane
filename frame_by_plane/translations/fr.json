@@ -7402,6 +7402,8 @@
 "Y Floor": "Plancher Y",
 "Y Normalize": "Normaliser Y",
 "Yellow": "Jaune",
+"Applied before the color effects, because it reads the layer image.": "Appliqué avant les effets de couleur, car il lit l'image du calque.",
+"Another effect also reads the layer image and can hide this one.": "Un autre effet lit aussi l'image du calque et peut masquer celui-ci.",
 "Centre: move, rotate and resize · Stops: edit the ends.": "Centre : déplacer, pivoter et redimensionner · Arrêts : modifier les extrémités.",
 "Centre: move and turn the circle · Stops: inner and outer radius.": "Centre : déplacer et tourner le cercle · Arrêts : rayon intérieur et extérieur.",
 "Z Pie Layout": "Disposition du Pie Z",

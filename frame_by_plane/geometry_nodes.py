@@ -196,6 +196,8 @@ from .effects_registry import (
     FBP_EFFECT_REGISTRY_ISSUES,
     fbp_refresh_custom_effect_registry,
     FBP_SHADER_STAGE_ORDER,
+    FBP_EFFECT_START_VALUES,
+    FBP_PIXEL_SIZE_PROPERTIES,
     FBP_SOURCE_READING_EFFECT_RANKS,
     FBP_BASE_EFFECT_MENU_ORDER,
     FBP_3D_EFFECT_MENU_ORDER,
@@ -10284,6 +10286,8 @@ def fbp_add_effect(
             rig, effect_id, sync_items=sync_items
         )
     elif definition.get("kind") == "SHADER":
+        if effect_id in FBP_PIXEL_SIZE_PROPERTIES and not fbp_effect_is_active(rig, effect_id):
+            _fbp_set_effect_start_values(rig, effect_id)
         applied = fbp_apply_shader_effect(
             rig,
             effect_id,
@@ -12919,7 +12923,10 @@ from .effect_shader_routing import (  # noqa: E402
     _fbp_stage_external_target,
     _fbp_stage_external_uv_source,
     _fbp_sync_depth_blur_runtime_inputs,
+    _fbp_set_effect_start_values,
     _fbp_sync_source_texel_inputs,
+    fbp_scale_pixel_size_values,
+    fbp_source_reading_effect_covered,
     fbp_tidy_all_node_views,
     fbp_tidy_effect_group,
     fbp_tidy_layer_material,

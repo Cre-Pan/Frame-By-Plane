@@ -134,9 +134,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "GLASS": ("frame_by_plane.broken_glass", 2),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
-    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),
-    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 3),
-    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 3),
+    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 4),
+    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 4),
+    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 4),
     # Neighbor samples of the layer image are corrected by what the effects
     # evaluated before did to the current pixel (_source_color_change).
     "UNSHARP_MASK": ("frame_by_plane.shader.unsharp_mask", 2),
@@ -144,6 +144,7 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "PENCIL_SKETCH": ("frame_by_plane.shader.pencil_sketch", 2),
     "CHROMATIC_ABERRATION": ("frame_by_plane.shader.chromatic_aberration", 2),
     "RISO_PRINT": ("frame_by_plane.shader.riso_print", 2),
+    "OIL_PAINT": ("frame_by_plane.shader.oil_paint", 2),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -673,18 +674,22 @@ def _uv_center_vector(group, inp, *, prefix, x=-1100, y=0):
 
 
 
-def _blur_sample(group, inp, uv_socket, weight, label, x, y, prefix):
+def _blur_sample(group, inp, uv_socket, weight, label, x, y, prefix, interpolation="Linear"):
     """Create one premultiplied image sample used by an alpha-safe blur.
 
     ``weight`` can be a numeric constant or a node socket. Socket weights let
     Samples disable taps without rebuilding the material node tree.
+
+    Taps that move at random from pixel to pixel need ``Closest``: with Linear,
+    EEVEE reads the jump between neighbors as a huge footprint and picks a tiny
+    mipmap, so thin lines vanish from the blur.
     """
     links = group.links
     image = _node(group, "ShaderNodeTexImage", f"{prefix} {label}", x, y)
     image["fbp_matrix_source_image_node"] = True
-    image["fbp_source_interpolation"] = "Linear"
+    image["fbp_source_interpolation"] = interpolation
     try:
-        image.interpolation = "Linear"
+        image.interpolation = interpolation
         image.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
@@ -1260,12 +1265,12 @@ def _float_style_select(group, links, current_socket, candidate_socket, style_so
 
 
 
-def _source_image_node(group, name, x, y):
+def _source_image_node(group, name, x, y, interpolation="Linear"):
     node = _node(group, "ShaderNodeTexImage", name, x, y)
     node["fbp_matrix_source_image_node"] = True
-    node["fbp_source_interpolation"] = "Linear"
+    node["fbp_source_interpolation"] = interpolation
     try:
-        node.interpolation = "Linear"; node.extension = "EXTEND"
+        node.interpolation = interpolation; node.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
     return node
@@ -2374,9 +2379,11 @@ class _Graph:
         self._feed(node.inputs[0], color)
         return node.outputs[0]
 
-    def sample(self, uv, label="Sample"):
+    def sample(self, uv, label="Sample", interpolation="Linear"):
         x, y = self._place()
-        node = _source_image_node(self.group, f"{self.prefix} {label} {self.count}", x, y)
+        node = _source_image_node(
+            self.group, f"{self.prefix} {label} {self.count}", x, y, interpolation
+        )
         self._feed(node.inputs["Vector"], uv)
         return node.outputs["Color"], node.outputs["Alpha"]
 
