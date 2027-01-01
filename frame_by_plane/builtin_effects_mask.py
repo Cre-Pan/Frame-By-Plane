@@ -16,6 +16,7 @@ from .builtin_effects import (
     _group_io,
     _input,
     _internal_helper_group,
+    _key_color_distance,
     _math,
     _mix_rgb,
     _node,
@@ -174,8 +175,9 @@ def _create_color_mask(name):
 
     Besides the matte it carries a color pass-through. When the key targets the
     whole layer, the color stage routes its final color through ``Color In``;
-    Despill greys the pixels close to the key color (the old Chroma Key
-    behavior) so green or blue fringes do not survive along soft edges.
+    Despill takes the key's hue out of the pixels close to the key color, so
+    green or blue fringes do not survive along soft edges. Despill Reach
+    widens that zone beyond the matte, into the edge pixels that stay.
     """
     group = bpy.data.node_groups.new(name, "ShaderNodeTree")
     _socket(group, "Color In", "INPUT", "NodeSocketColor", default=(0.5, 0.5, 0.5, 1.0))
@@ -188,6 +190,8 @@ def _create_color_mask(name):
     _socket(group, "Factor", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=1.0)
     _socket(group, "Invert", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Despill", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
+    _socket(group, "Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
+    _socket(group, "Despill Reach", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Debug Preview", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=2.0)
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
@@ -195,7 +199,7 @@ def _create_color_mask(name):
     inp, out = _group_io(group)
     links = group.links
 
-    image = _node(group, "ShaderNodeTexImage", "Color Mask Source", -760, 170)
+    image = _node(group, "ShaderNodeTexImage", "Color Mask Source", -2160, 170)
     image["fbp_matrix_source_image_node"] = True
     image["fbp_source_interpolation"] = "Linear"
     try:
@@ -203,7 +207,10 @@ def _create_color_mask(name):
         image.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
-    distance = _vector_math(group, "DISTANCE", "Color Distance", -500, 160, image.outputs["Color"], inp.outputs["Target Color"])
+    distance = _key_color_distance(
+        group, image.outputs["Color"], inp.outputs["Target Color"],
+        inp.outputs["Light Variation"], prefix="Color Key", x=-1800, y=160,
+    )
     safe_softness = _math(group, "MAXIMUM", "Safe Color Softness", -500, -80, value_1=inp.outputs["Softness"], value_2=0.00001)
     upper = _math(group, "ADD", "Color Mask Outer Range", -280, -40, inp.outputs["Tolerance"], safe_softness.outputs[0])
     ramp = _node(group, "ShaderNodeMapRange", "Color Range Mask", -40, 150)
@@ -213,7 +220,7 @@ def _create_color_mask(name):
     ramp.inputs["To Max"].default_value = 0.0
 
     links.new(inp.outputs["UV Vector"], image.inputs["Vector"])
-    links.new(distance.outputs["Value"], ramp.inputs["Value"])
+    links.new(distance, ramp.inputs["Value"])
     links.new(inp.outputs["Tolerance"], ramp.inputs["From Min"])
     links.new(upper.outputs[0], ramp.inputs["From Max"])
 
@@ -221,27 +228,56 @@ def _create_color_mask(name):
     # black Color Mask selects the entire transparent rectangle around artwork.
     # Keep the generated mask constrained to visible source pixels.
     source_alpha = _math(group, "MULTIPLY", "Color Mask Source Alpha", 150, -170, ramp.outputs["Result"], image.outputs["Alpha"])
-    group["fbp_generated_mask_contract_version"] = 3
+    group["fbp_generated_mask_contract_version"] = 4
     _finish_generated_mask(
         group, inp, out, source_alpha.outputs[0], prefix="Color Mask",
         x=330, y=130, availability=inp.outputs["Use Image Sample"],
     )
 
-    # Despill: grey the incoming color where the source is close to the key.
-    # The amount follows the un-inverted key, so Invert never moves the spill.
-    spill = _math(group, "MULTIPLY", "Color Key Spill Zone", 150, 520, source_alpha.outputs[0], inp.outputs["Use Image Sample"])
-    spill_factor = _math(group, "MULTIPLY", "Color Key Spill Factor", 330, 520, spill.outputs[0], inp.outputs["Factor"])
-    spill_amount = _math(group, "MULTIPLY", "Color Key Despill Amount", 510, 520, spill_factor.outputs[0], inp.outputs["Despill"])
-    grey = _node(group, "ShaderNodeRGBToBW", "Color Key Despill Grey", 510, 700)
-    despill = _mix_rgb(group, "MIX", "Color Key Despill", 720, 620, fac=spill_amount.outputs[0], color_1=inp.outputs["Color In"], color_2=grey.outputs[0])
-    links.new(inp.outputs["Color In"], grey.inputs[0])
-    links.new(despill.outputs[0], out.inputs["Color Out"])
+    # Despill: push the incoming color away from the key's hue, where the
+    # source is close to the key. Only the part of the color that leans toward
+    # the key goes, so other hues and greys are untouched. The amount follows
+    # the un-inverted key, so Invert never moves the spill.
+    key_mean = _vector_math(group, "DOT_PRODUCT", "Color Key Mean", -500, 900, inp.outputs["Target Color"], (1 / 3, 1 / 3, 1 / 3))
+    key_grey = _node(group, "ShaderNodeCombineXYZ", "Color Key Grey", -320, 900)
+    for axis in "XYZ":
+        links.new(key_mean.outputs["Value"], key_grey.inputs[axis])
+    key_hue = _vector_math(group, "SUBTRACT", "Color Key Hue", -140, 900, inp.outputs["Target Color"], key_grey.outputs[0])
+    hue_length = _vector_math(group, "LENGTH", "Color Key Hue Strength", 40, 980, key_hue.outputs[0])
+    hue_axis = _vector_math(group, "NORMALIZE", "Color Key Hue Axis", 40, 820, key_hue.outputs[0])
+    # White, grey and black keys have no hue to take out.
+    hue_gate = _math(group, "MULTIPLY", "Color Key Has Hue", 220, 980, hue_length.outputs["Value"], 10.0)
+    hue_gate.use_clamp = True
+
+    reach = _math(group, "MULTIPLY", "Color Key Despill Reach", 220, 1140, hue_length.outputs["Value"], inp.outputs["Despill Reach"])
+    spill_upper = _math(group, "MULTIPLY_ADD", "Color Key Spill Outer Range", 400, 1140, reach.outputs[0], 3.0, upper.outputs[0])
+    spill_ramp = _node(group, "ShaderNodeMapRange", "Color Key Spill Range", 580, 1140)
+    spill_ramp.interpolation_type = "SMOOTHERSTEP"
+    spill_ramp.clamp = True
+    spill_ramp.inputs["To Min"].default_value = 1.0
+    spill_ramp.inputs["To Max"].default_value = 0.0
+    links.new(distance, spill_ramp.inputs["Value"])
+    links.new(inp.outputs["Tolerance"], spill_ramp.inputs["From Min"])
+    links.new(spill_upper.outputs[0], spill_ramp.inputs["From Max"])
+
+    spill = _math(group, "MULTIPLY", "Color Key Spill Zone", 760, 1060, spill_ramp.outputs["Result"], inp.outputs["Use Image Sample"])
+    spill_hue = _math(group, "MULTIPLY", "Color Key Spill Hue", 940, 1060, spill.outputs[0], hue_gate.outputs[0])
+    spill_factor = _math(group, "MULTIPLY", "Color Key Spill Factor", 1120, 1060, spill_hue.outputs[0], inp.outputs["Factor"])
+    spill_amount = _math(group, "MULTIPLY", "Color Key Despill Amount", 1300, 1060, spill_factor.outputs[0], inp.outputs["Despill"])
+    lean = _vector_math(group, "DOT_PRODUCT", "Color Key Spill Lean", 760, 820, inp.outputs["Color In"], hue_axis.outputs[0])
+    lean_toward = _math(group, "MAXIMUM", "Color Key Spill Toward Key", 940, 820, lean.outputs["Value"], 0.0)
+    take = _math(group, "MULTIPLY", "Color Key Spill Taken", 1480, 900, lean_toward.outputs[0], spill_amount.outputs[0])
+    taken = _vector_math(group, "SCALE", "Color Key Spill Color", 1660, 820, hue_axis.outputs[0])
+    links.new(take.outputs[0], taken.inputs["Scale"])
+    despill = _vector_math(group, "SUBTRACT", "Color Key Despill", 1840, 700, inp.outputs["Color In"], taken.outputs[0])
+    clean = _vector_math(group, "MAXIMUM", "Color Key Despill Floor", 2020, 700, despill.outputs[0], (0.0, 0.0, 0.0))
+    links.new(clean.outputs[0], out.inputs["Color Out"])
 
     # Debug Preview 2 (Distance) shows the normalized color distance as alpha;
     # 0 and 1 keep the Final/Matte behavior shared by every generated mask.
     final_alpha = out.inputs["Alpha Out"].links[0].from_socket
     show_distance = _math(group, "GREATER_THAN", "Color Key Distance Preview Active", 1500, 340, value_1=inp.outputs["Debug Preview"], value_2=1.5)
-    distance_norm = _math(group, "MULTIPLY", "Color Key Normalized Distance", 1500, 480, value_1=distance.outputs["Value"], value_2=0.577350269)
+    distance_norm = _math(group, "MULTIPLY", "Color Key Normalized Distance", 1500, 480, value_1=distance, value_2=0.577350269)
     distance_preview = _mix_rgb(group, "MIX", "Color Key Distance Preview", 1700, 380, fac=show_distance.outputs[0], color_1=final_alpha, color_2=distance_norm.outputs[0])
     links.new(distance_preview.outputs[0], out.inputs["Alpha Out"])
     return group
