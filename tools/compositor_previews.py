@@ -27,6 +27,7 @@ PREVIEW_SIZE = 192
 # Effects run on a larger picture, scaled down for smooth dots and lines.
 RENDER_SIZE = PREVIEW_SIZE * 3
 SAMPLES = 64
+BALL_LOCATION = (-0.12, 0.0, -0.22)
 
 # The ball alone goes through these, because they follow the alpha edge. The
 # ones set to True are then laid over the background.
@@ -100,6 +101,14 @@ SETTINGS = {
     "SQUARE_MASK": {"Size": (0.62, 0.62, 0.0), "Feather": 6.0},
     "CIRCLE_MASK": {"Size": (0.75, 0.75, 0.0), "Feather": 6.0},
     "EDGE_DISTANCE_MASK": {"Distance": 90.0},
+}
+
+
+# Depth effects run on the sample scene itself: the ball is 5 units away at its
+# nearest point, the wall 8.
+DEPTH_SETTINGS = {
+    "DEPTH_FOG": {"Start": 5.0, "End": 8.0, "Max Fog": 0.95, "Density": 0.8},
+    "DEPTH_BLUR": {"Focus Distance": 5.3, "Focus Range": 0.5, "Transition": 1.5, "Blur Size": 40.0},
 }
 
 
@@ -190,8 +199,8 @@ def _render(scene, path, file_format):
     settings = scene.render.image_settings
     settings.file_format = file_format
     settings.color_mode = "RGBA"
-    if file_format == "OPEN_EXR":
-        settings.color_depth = "32"
+    # A 16-bit PNG, the default after an EXR, would be read back as linear.
+    settings.color_depth = "32" if file_format == "OPEN_EXR" else "8"
     scene.render.filepath = str(path)
     bpy.ops.render.render(write_still=True, scene=scene.name)
 
@@ -210,15 +219,17 @@ def _render_subject(folder: Path):
 
     bpy.ops.mesh.primitive_uv_sphere_add(segments=128, ring_count=64, radius=1.0)
     ball = bpy.context.object
+    ball.name = "FBP Preview Ball"
     ball.data.polygons.foreach_set("use_smooth", [True] * len(ball.data.polygons))
     bpy.ops.mesh.primitive_plane_add(size=20.0)
     wall = bpy.context.object
+    wall.name = "FBP Preview Wall"
     for item, material in ((ball, _ball_material()), (wall, _wall_material())):
         for collection in tuple(item.users_collection):
             collection.objects.unlink(item)
         scene.collection.objects.link(item)
         item.data.materials.append(material)
-    ball.location = (-0.12, 0.0, -0.22)
+    ball.location = BALL_LOCATION
     wall.rotation_euler = (math.radians(90.0), 0.0, 0.0)
     wall.location = (0.0, 2.0, 0.0)
 
@@ -284,6 +295,56 @@ def _set_preview(tree, pixels):
     preview.image_pixels_float = pixels.ravel().tolist()
 
 
+def _store_preview(scene, tree, key, folder, export):
+    """Render the scene's compositor result and keep it as the thumbnail of tree."""
+    path = folder / f"{key}.png"
+    _render(scene, path, "PNG")
+    image = bpy.data.images.load(str(path))
+    pixels = _downscale(image)
+    bpy.data.images.remove(image)
+    if export is not None:
+        small = bpy.data.images.new(key, PREVIEW_SIZE, PREVIEW_SIZE, alpha=True)
+        small.pixels.foreach_set(pixels.astype(np.float32).ravel())
+        small.filepath_raw = str(export / f"{key}.png")
+        small.file_format = "PNG"
+        small.save()
+    _set_preview(tree, pixels)
+
+
+def add_depth_previews(trees, export: Path | None = None):
+    """Thumbnails of the groups that read the Depth pass, then left unbound.
+
+    Runs after add_previews, which leaves the sample scene in the file.
+    """
+    scene = bpy.data.scenes["FBP Preview Subject"]
+    ball, wall = (scene.objects[name] for name in ("FBP Preview Ball", "FBP Preview Wall"))
+    ball.scale, ball.location = (1.0, 1.0, 1.0), BALL_LOCATION
+    ball.hide_render = wall.hide_render = False
+    scene.render.film_transparent = False
+    view_layer = scene.view_layers[0]
+    view_layer.use_pass_z = True
+    with tempfile.TemporaryDirectory(prefix="fbp_previews_") as temp:
+        for tree in trees:
+            key = tree["fbp_compositor_library_id"]
+            depth = tree.nodes["FBP Render Layers"]
+            depth.scene, depth.layer = scene, view_layer.name
+            comp = bpy.data.node_groups.new("FBP Preview", "CompositorNodeTree")
+            comp.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            scene.compositing_node_group = comp
+            source = comp.nodes.new("CompositorNodeRLayers")
+            source.scene, source.layer = scene, view_layer.name
+            group = comp.nodes.new("CompositorNodeGroup")
+            group.node_tree = tree
+            for name, value in DEPTH_SETTINGS[key].items():
+                group.inputs[name].default_value = value
+            comp.links.new(source.outputs["Image"], group.inputs["Image"])
+            comp.links.new(group.outputs["Image"], comp.nodes.new("NodeGroupOutput").inputs["Image"])
+            _store_preview(scene, tree, key, Path(temp), export)
+            scene.compositing_node_group = None
+            bpy.data.node_groups.remove(comp)
+            depth.scene = None
+
+
 def add_previews(built, export: Path | None = None):
     """Give every (spec, tree) of the library a thumbnail of its effect."""
     unknown = set(SETTINGS) - {spec["key"] for spec, _tree in built}
@@ -322,17 +383,6 @@ def add_previews(built, export: Path | None = None):
                 result = over.outputs[0]
             comp.links.new(result, comp.nodes.new("NodeGroupOutput").inputs["Image"])
 
-            path = folder / f"{key}.png"
-            _render(scene, path, "PNG")
-            image = bpy.data.images.load(str(path))
-            pixels = _downscale(image)
-            bpy.data.images.remove(image)
-            if export is not None:
-                small = bpy.data.images.new(key, PREVIEW_SIZE, PREVIEW_SIZE, alpha=True)
-                small.pixels.foreach_set(pixels.astype(np.float32).ravel())
-                small.filepath_raw = str(export / f"{key}.png")
-                small.file_format = "PNG"
-                small.save()
-            _set_preview(tree, pixels)
+            _store_preview(scene, tree, key, folder, export)
             scene.compositing_node_group = None
             bpy.data.node_groups.remove(comp)

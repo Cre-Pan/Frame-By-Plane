@@ -24,6 +24,10 @@ compositor_previews.py; --export-previews also saves them as PNG files.
 
 Every effect has Image in, Factor, its own controls and Image out. Mask
 effects make the image transparent outside the mask and also output it.
+
+Depth Fog and Depth Blur come from build_compositor_library.py. They read the
+Depth pass of the scene, so they are Scene Effects and group nodes only, never
+strip modifiers, and the add-on binds them to the scene once they are added.
 """
 
 from __future__ import annotations
@@ -38,8 +42,9 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_compositor_library as depth_library  # noqa: E402
 from build_compositor_library import Graph, socket  # noqa: E402
-from compositor_previews import add_previews  # noqa: E402
+from compositor_previews import add_depth_previews, add_previews  # noqa: E402
 
 
 LIBRARY_VERSION = 1
@@ -1616,6 +1621,20 @@ def build_all():
     return trees
 
 
+def build_depth_effects():
+    """Depth Fog and Depth Blur, the same groups as in the depth library."""
+    scene = bpy.context.scene
+    view_layer = scene.view_layers[0]
+    view_layer.use_pass_z = True
+    depth_library.build_mask_core().asset_clear()
+    trees = []
+    for builder in (depth_library.build_depth_blur, depth_library.build_depth_fog):
+        tree = builder(scene, view_layer)
+        tree.asset_data.catalog_id = catalog_uuid(f"Compositing/{CAMERA}")
+        trees.append(tree)
+    return trees
+
+
 def _apply_despill(tree):
     """Insert the despill step between the source and the alpha mask."""
     nodes = tree.nodes
@@ -1661,9 +1680,11 @@ def main() -> int:
         stale.unlink()
 
     built = build_all()
+    depth_trees = build_depth_effects()
     add_previews(built, args.export_previews)
+    add_depth_previews(depth_trees, args.export_previews)
     path = output / LIBRARY_FILENAME
-    bpy.data.libraries.write(str(path), {tree for _spec, tree in built}, fake_user=True, compress=True)
+    bpy.data.libraries.write(str(path), {tree for _spec, tree in built} | set(depth_trees), fake_user=True, compress=True)
     index = {
         "version": LIBRARY_VERSION,
         "blender": bpy.app.version_string,
@@ -1679,10 +1700,19 @@ def main() -> int:
             }
             for spec, tree in built
         },
+        # Kept apart: these need the scene's Depth pass.
+        "depth_groups": {
+            tree["fbp_compositor_library_id"]: {
+                "name": tree.name,
+                "catalog": CAMERA,
+                "description": tree.asset_data.description,
+            }
+            for tree in depth_trees
+        },
     }
     (output / INDEX_FILENAME).write_text(json.dumps(index, indent=1, sort_keys=True), encoding="utf-8")
     write_catalogs(output, {spec["catalog"] for spec, _tree in built})
-    print(f"FBP compositor effects: {len(built)} groups, {path.stat().st_size} bytes -> {path}")
+    print(f"FBP compositor effects: {len(built) + len(depth_trees)} groups, {path.stat().st_size} bytes -> {path}")
     return 0
 
 

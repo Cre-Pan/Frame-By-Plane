@@ -78,6 +78,9 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 ### Compositor effects (Blender 5.3)
 
+- **Depth Fog and Depth Blur in Add Scene Effect:** the two effects that read the scene's depth are now in *Add Scene Effect > Camera & Lens Effects*, with a thumbnail; before they were only in the node editor with the Compositor Tools on. Adding one connects it to the scene, turns on the Z pass and sets its distances from the layers the camera sees; Depth Blur focuses on the camera's depth of field distance, if it is on, or on the selected layer.
+- **Depth Blur without halos:** the sharp subject no longer bleeds into the blurred background, and a blurred foreground spreads softly over what is behind it instead of being cut at its outline. New Foreground and Background amounts and Show Blur, and it works with a transparent film.
+- **Depth Fog with clean edges:** the jagged, speckled outlines around the cut-out planes are smoothed, and there is no light fringe with a transparent film. New Sky amount, to keep the empty background clear, and Show Fog. Density works the right way round: higher is thicker. Effects already in saved files keep their look.
 - **Thumbnails in the Asset Browser:** the 68 Frame By Plane effects for Scene Effects and strip modifiers showed a generic icon. Each one now has a preview of its result on the same sample picture, like Blender's own effects. The effects and their start values are unchanged.
 
 ### Internal

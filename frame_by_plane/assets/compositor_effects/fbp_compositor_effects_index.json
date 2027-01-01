@@ -1,5 +1,5 @@
 {
- "blender": "5.3.0",
+ "blender": "5.3.1",
  "categories": [
   "Camera & Lens Effects",
   "Blur & Sharpen",
@@ -10,6 +10,18 @@
   "Pixel & Print",
   "Mask"
  ],
+ "depth_groups": {
+  "DEPTH_BLUR": {
+   "catalog": "Camera & Lens Effects",
+   "description": "Fake depth of field from the Depth pass: sharp around Focus Distance, blurred in front and behind",
+   "name": "Depth Blur"
+  },
+  "DEPTH_FOG": {
+   "catalog": "Camera & Lens Effects",
+   "description": "Fog from the Depth pass: distant planes fade toward a fog color and lose saturation",
+   "name": "Depth Fog"
+  }
+ },
  "file": "fbp_compositor_effects.blend",
  "groups": {
   "ADAPTIVE_THRESHOLD": {

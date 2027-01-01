@@ -82,7 +82,7 @@ Grease Pencil Drawing Planes and Grease Pencil masks, on the same layers and tim
 
 ### 🎥 Camera and compositing
 
-Distribute layers in depth, generate a perspective or orthographic camera, parallax through camera or layer motion, Image Projector, camera aspect and resolution presets. Blender-native compositor layers, plus **Depth Blur, Depth Fog, Depth Outline, Painterly, Posterize** and masked Blur, Grade and Pixelate in *Add Scene Effect* (Blender 5.3).
+Distribute layers in depth, generate a perspective or orthographic camera, parallax through camera or layer motion, Image Projector, camera aspect and resolution presets. Blender-native compositor layers, plus **Depth Fog** and **Depth Blur** in *Add Scene Effect > Camera & Lens Effects* and Depth Outline, Painterly, Posterize and masked Blur, Grade and Pixelate in the node editor's *Add > Frame By Plane* (Blender 5.3).
 
 ![Compositor](docs/images/description/5-compositor.jpg)
 

@@ -30,13 +30,15 @@ from pathlib import Path
 import bpy
 
 
-LIBRARY_VERSION = 1
+LIBRARY_VERSION = 2
 LIBRARY_FOLDER = "compositor_library"
 LIBRARY_FILENAME = "fbp_compositor.blend"
 INDEX_FILENAME = "fbp_compositor_index.json"
 CATALOG_FILENAME = "blender_assets.cats.txt"
 CATALOG_NAMESPACE = uuid.UUID("5f0b2a8e-7c1d-4e6a-9b3f-0fb9a11e0002")
 RENDER_LAYERS_NODE = "FBP Render Layers"
+# The Depth pass holds 1e10 where the camera sees no surface.
+EMPTY_DEPTH = 1.0e9
 
 # Top-level "Compositing" is skipped by Blender when it builds menus, so the
 # effects show up as Frame by Plane > Effects in Add Scene Effect.
@@ -297,7 +299,7 @@ def effect_shell(name, key, description, controls, scene, view_layer, mask_type=
     depth = render_layers_depth(g, scene, view_layer)
     o = gi.outputs
 
-    def finish(processed):
+    def finish(processed, *, with_alpha=False):
         mask_node = g.node("CompositorNodeGroup", label="Mask", location=(800, -400))
         mask_node.node_tree = bpy.data.node_groups["FBP Mask"]
         g.link(o["Image"], mask_node.inputs["Image"])
@@ -311,7 +313,10 @@ def effect_shell(name, key, description, controls, scene, view_layer, mask_type=
             g.link(o[source], mask_node.inputs[target])
         mask = mask_node.outputs["Mask"]
         amount = g.math("MULTIPLY", mask, o["Factor"], label="Amount", clamp=True)
-        mixed = g.mix_color(amount, o["Image"], processed, label="Apply")
+        if with_alpha:
+            mixed = blend_images(g, amount, o["Image"], processed, label="Apply")
+        else:
+            mixed = g.mix_color(amount, o["Image"], processed, label="Apply")
         show = g.node("CompositorNodeCombineColor", label="Mask View")
         for index in range(3):
             g.link(mask, show.inputs[index])
@@ -339,57 +344,222 @@ def keep_alpha(g, image, color):
     return node.outputs[0]
 
 
+def gray_image(g, value, *, label=""):
+    """A float as an opaque gray image, for nodes that only filter images."""
+    node = g.node("CompositorNodeCombineColor", label=label)
+    for index in range(3):
+        g.link(value, node.inputs[index])
+    node.inputs[3].default_value = 1.0
+    return node.outputs[0]
+
+
+def soft_edges(g, value, size=2.0, *, label="Soft Edges"):
+    """Blur a depth-based factor by about a pixel.
+
+    The Depth pass has no anti-aliasing: every pixel holds the distance of one
+    plane, even where the image blends two. Used as it is, the factor draws
+    jagged, speckled outlines around the cut-out planes.
+    """
+    node = g.node("CompositorNodeBlur", label=label)
+    g.link(value, node.inputs["Image"])
+    node.inputs["Size"].default_value[0] = size
+    node.inputs["Size"].default_value[1] = size
+    node.inputs["Type"].default_value = "Gaussian"
+    return red(g, node.outputs[0])
+
+
+def red(g, image):
+    node = g.node("CompositorNodeSeparateColor", label="Value")
+    g.link(image, node.inputs[0])
+    return node.outputs["Red"]
+
+
+def scale_image(g, image, factor, *, label=""):
+    """Multiply color and alpha (premultiplied images stay premultiplied)."""
+    sep = g.node("CompositorNodeSeparateColor", label=label)
+    g.link(image, sep.inputs[0])
+    node = g.node("CompositorNodeCombineColor", label=label)
+    for index in range(4):
+        g.link(g.math("MULTIPLY", sep.outputs[index], factor), node.inputs[index])
+    return node.outputs[0]
+
+
+def add_images(g, a, b, *, label=""):
+    sep_a = g.node("CompositorNodeSeparateColor", label=label)
+    g.link(a, sep_a.inputs[0])
+    sep_b = g.node("CompositorNodeSeparateColor", label=label)
+    g.link(b, sep_b.inputs[0])
+    node = g.node("CompositorNodeCombineColor", label=label)
+    for index in range(4):
+        g.link(g.math("ADD", sep_a.outputs[index], sep_b.outputs[index]), node.inputs[index])
+    return node.outputs[0]
+
+
+def blend_images(g, factor, a, b, *, label=""):
+    """a -> b by factor, alpha included (the Mix node keeps the alpha of a)."""
+    rest = g.math("SUBTRACT", 1.0, factor)
+    return add_images(g, scale_image(g, a, rest), scale_image(g, b, factor), label=label)
+
+
 def build_depth_blur(scene, view_layer):
     _, g, o, depth, finish = effect_shell(
-        "FBP Depth Blur", "DEPTH_BLUR",
-        "Depth of field from the Depth pass: sharp around Focus Distance, blurred before and after",
+        "Depth Blur", "DEPTH_BLUR",
+        "Fake depth of field from the Depth pass: sharp around Focus Distance, blurred in front and behind",
         (
-            ("Focus Distance", "NodeSocketFloat", dict(default=8.0, minimum=0.0, subtype="DISTANCE")),
-            ("Focus Range", "NodeSocketFloat", dict(default=1.0, minimum=0.0, subtype="DISTANCE")),
-            ("Transition", "NodeSocketFloat", dict(default=6.0, minimum=0.001, subtype="DISTANCE")),
-            ("Blur Size", "NodeSocketFloat", dict(default=24.0, minimum=0.0, maximum=512.0)),
-            ("Blades", "NodeSocketInt", dict(default=6, minimum=0, maximum=16)),
+            ("Focus Distance", "NodeSocketFloat", dict(
+                default=8.0, minimum=0.0, subtype="DISTANCE",
+                description="Distance from the camera of what stays sharp")),
+            ("Focus Range", "NodeSocketFloat", dict(
+                default=1.0, minimum=0.0, subtype="DISTANCE",
+                description="How far in front of and behind Focus Distance the image stays sharp")),
+            ("Transition", "NodeSocketFloat", dict(
+                default=6.0, minimum=0.001, subtype="DISTANCE",
+                description="Distance past the focus range at which the blur reaches its full size")),
+            ("Blur Size", "NodeSocketFloat", dict(
+                default=24.0, minimum=0.0, maximum=512.0, description="Largest blur, in pixels")),
+            ("Foreground", "NodeSocketFloat", dict(
+                default=1.0, minimum=0.0, maximum=1.0, subtype="FACTOR",
+                description="Blur of what is closer than the focus")),
+            ("Background", "NodeSocketFloat", dict(
+                default=1.0, minimum=0.0, maximum=1.0, subtype="FACTOR",
+                description="Blur of what is farther than the focus")),
+            ("Blades", "NodeSocketInt", dict(
+                default=6, minimum=3, maximum=16, description="Sides of the blurred highlights")),
+            ("Show Blur", "NodeSocketBool", dict(
+                default=False, description="Show the blur amount: black is sharp, white is the largest blur")),
         ),
         scene, view_layer,
     )
-    away = g.math("SUBTRACT", g.math("ABSOLUTE", g.math("SUBTRACT", depth, o["Focus Distance"])), o["Focus Range"])
-    amount = g.math("DIVIDE", away, o["Transition"], clamp=True, label="Blur Amount")
-    bokeh = g.node("CompositorNodeBokehImage", label="Bokeh")
-    blades = bokeh.inputs.get("Flaps")
-    if blades is not None:
-        g.link(o["Blades"], blades)
-    blur = g.node("CompositorNodeBokehBlur", label="Bokeh Blur")
-    g.link(o["Image"], blur.inputs["Image"])
-    g.link(bokeh.outputs[0], blur.inputs["Bokeh"])
-    g.link(o["Blur Size"], blur.inputs["Size"])
-    g.link(amount, blur.inputs["Mask"])
-    return finish(blur.outputs[0])
+    bokeh_image = g.node("CompositorNodeBokehImage", label="Bokeh")
+    g.link(o["Blades"], bokeh_image.inputs["Flaps"])
+
+    def bokeh(image, amount, label):
+        node = g.node("CompositorNodeBokehBlur", label=label)
+        g.link(image, node.inputs["Image"])
+        g.link(bokeh_image.outputs[0], node.inputs["Bokeh"])
+        g.link(o["Blur Size"], node.inputs["Size"])
+        g.link(amount, node.inputs["Mask"])
+        return node.outputs[0]
+
+    def divided(image, weight, label):
+        return scale_image(g, image, g.math("DIVIDE", 1.0, g.math("MAXIMUM", weight, 0.0001)), label=label)
+
+    def grown(mask, size, label):
+        node = g.node("CompositorNodeDilateErode", label=label)
+        g.feed(node.inputs["Mask"], mask)
+        g.feed(node.inputs["Size"], size)
+        return node.outputs[0]
+
+    offset = g.math("SUBTRACT", depth, o["Focus Distance"], label="From Focus")
+    far = g.math("DIVIDE", g.math("SUBTRACT", offset, o["Focus Range"]), o["Transition"], clamp=True)
+    far = g.math("MULTIPLY", far, o["Background"], label="Background Blur")
+    near = g.math("DIVIDE", g.math("SUBTRACT", g.math("MULTIPLY", offset, -1.0), o["Focus Range"]), o["Transition"], clamp=True)
+    near = g.math("MULTIPLY", near, o["Foreground"], label="Foreground Blur")
+    is_far = g.math("MULTIPLY", far, 10.0, clamp=True, label="Is Background")
+    is_near = g.math("MULTIPLY", near, 10.0, clamp=True, label="Is Foreground")
+
+    # Background: blur only its own pixels and divide by how many there were,
+    # so the sharp subject does not bleed into it as a halo.
+    far_only = grown(is_far, -1, "Background Only")
+    far_sum = bokeh(scale_image(g, o["Image"], far_only), far, "Blur Background")
+    far_weight = red(g, bokeh(gray_image(g, far_only), far, "Weigh Background"))
+    far_blur = divided(far_sum, far_weight, "Background")
+    has_far = g.math("MULTIPLY", far_weight, 1000.0, clamp=True)
+    base = blend_images(g, g.math("MULTIPLY", soft_edges(g, is_far), has_far), o["Image"], far_blur, label="Background")
+
+    # What the blurred foreground uncovers is filled from around it.
+    reach = g.math("CEIL", o["Blur Size"], label="Reach")
+    near_wide = grown(g.math("GREATER_THAN", near, 0.0), 1, "Foreground Edge")
+    behind = g.math("SUBTRACT", 1.0, near_wide, label="Not Foreground")
+
+    def fill(image, label):
+        """Extend image into the foreground from the nearest pixels around it."""
+        cut = g.node("CompositorNodeSetAlpha", label=label)
+        cut.inputs["Type"].default_value = "Replace Alpha"
+        g.link(image, cut.inputs["Image"])
+        g.link(behind, cut.inputs["Alpha"])
+        node = g.node("CompositorNodeInpaint", label=label)
+        g.link(cut.outputs[0], node.inputs["Image"])
+        g.link(reach, node.inputs["Size"])
+        return node.outputs[0]
+
+    # Inpaint reads alpha as "fill here", so the image's own alpha is filled apart.
+    base_alpha = g.node("CompositorNodeSeparateColor", label="Coverage")
+    g.link(base, base_alpha.inputs[0])
+    fill_alpha = red(g, fill(gray_image(g, base_alpha.outputs["Alpha"]), "Fill Alpha"))
+    filled = g.node("CompositorNodeSetAlpha", label="Filled")
+    filled.inputs["Type"].default_value = "Replace Alpha"
+    g.link(fill(base, "Fill Behind"), filled.inputs["Image"])
+    g.link(fill_alpha, filled.inputs["Alpha"])
+    # The fill has hard, torn borders where two sides meet: smooth them.
+    smooth_fill = g.node("CompositorNodeBlur", label="Smooth Fill")
+    smooth_size = g.node("ShaderNodeCombineXYZ", label="Smooth Fill Size")
+    amount = g.math("MULTIPLY", o["Blur Size"], 0.5)
+    g.link(amount, smooth_size.inputs[0])
+    g.link(amount, smooth_size.inputs[1])
+    g.link(filled.outputs[0], smooth_fill.inputs["Image"])
+    g.link(smooth_size.outputs[0], smooth_fill.inputs["Size"])
+    smooth_fill.inputs["Type"].default_value = "Gaussian"
+    base = blend_images(g, soft_edges(g, near_wide), base, smooth_fill.outputs[0], label="Behind Foreground")
+
+    # Foreground: its blur also spreads over the sharp pixels next to it.
+    spread = grown(near, reach, "Spread Foreground")
+    near_sum = bokeh(scale_image(g, o["Image"], is_near), spread, "Blur Foreground")
+    near_cover = red(g, bokeh(gray_image(g, is_near), spread, "Foreground Coverage"))
+    near_cover = g.math("MINIMUM", near_cover, 1.0)
+    result = add_images(
+        g, scale_image(g, base, g.math("SUBTRACT", 1.0, near_cover)), near_sum, label="Foreground Over")
+
+    shown = g.switch(
+        "RGBA", o["Show Blur"], result, gray_image(g, g.math("MAXIMUM", near, far)), label="Show Blur")
+    return finish(shown, with_alpha=True)
 
 
 def build_depth_fog(scene, view_layer):
     _, g, o, depth, finish = effect_shell(
-        "FBP Depth Fog", "DEPTH_FOG",
-        "Atmospheric depth: fade distant planes toward a fog color and desaturate them",
+        "Depth Fog", "DEPTH_FOG",
+        "Fog from the Depth pass: distant planes fade toward a fog color and lose saturation",
         (
             ("Fog Color", "NodeSocketColor", dict(default=(0.62, 0.70, 0.82, 1.0))),
-            ("Start", "NodeSocketFloat", dict(default=4.0, minimum=0.0, subtype="DISTANCE")),
-            ("End", "NodeSocketFloat", dict(default=40.0, minimum=0.0, subtype="DISTANCE")),
-            ("Density", "NodeSocketFloat", dict(default=1.0, minimum=0.05, maximum=8.0)),
-            ("Max Fog", "NodeSocketFloat", dict(default=0.85, minimum=0.0, maximum=1.0, subtype="FACTOR")),
+            ("Start", "NodeSocketFloat", dict(
+                default=4.0, minimum=0.0, subtype="DISTANCE", description="Distance from the camera where the fog begins")),
+            ("End", "NodeSocketFloat", dict(
+                default=40.0, minimum=0.0, subtype="DISTANCE", description="Distance from the camera where the fog is thickest")),
+            ("Density", "NodeSocketFloat", dict(
+                default=1.0, minimum=0.05, maximum=8.0,
+                description="Above 1 the fog thickens close to Start, below 1 only near End")),
+            ("Max Fog", "NodeSocketFloat", dict(
+                default=0.85, minimum=0.0, maximum=1.0, subtype="FACTOR", description="Fog amount at End")),
+            ("Sky", "NodeSocketFloat", dict(
+                default=1.0, minimum=0.0, maximum=1.0, subtype="FACTOR",
+                description="Fog over the empty background, where there is no plane")),
             ("Desaturate", "NodeSocketFloat", dict(default=0.4, minimum=0.0, maximum=1.0, subtype="FACTOR")),
+            ("Show Fog", "NodeSocketBool", dict(
+                default=False, description="Show the fog amount: black is clear, white is full fog")),
         ),
         scene, view_layer,
     )
     span = g.node("ShaderNodeMapRange", label="Fog Span", clamp=True)
     g.link(depth, span.inputs["Value"])
     g.link(o["Start"], span.inputs["From Min"])
-    g.link(o["End"], span.inputs["From Max"])
-    fog = g.math("MULTIPLY", g.math("POWER", span.outputs["Result"], o["Density"]), o["Max Fog"], label="Fog")
+    g.link(g.math("MAXIMUM", o["End"], g.math("ADD", o["Start"], 0.001)), span.inputs["From Max"])
+    fog = g.math("POWER", span.outputs["Result"], g.math("DIVIDE", 1.0, g.math("MAXIMUM", o["Density"], 0.05)))
+    fog = g.math("MULTIPLY", fog, o["Max Fog"], label="Fog")
+    empty = g.math("GREATER_THAN", depth, EMPTY_DEPTH, label="Empty Background")
+    fog = g.switch("FLOAT", empty, fog, g.math("MULTIPLY", fog, o["Sky"]), label="Sky")
+    fog = soft_edges(g, fog)
     gray = g.node("CompositorNodeRGBToBW", label="Gray")
     g.link(o["Image"], gray.inputs[0])
     desat = g.mix_color(g.math("MULTIPLY", fog, o["Desaturate"]), o["Image"], gray.outputs[0], label="Desaturate")
-    fogged = g.mix_color(fog, desat, o["Fog Color"], label="Fog Mix")
-    return finish(keep_alpha(g, o["Image"], fogged))
+    # The image is premultiplied: fog only what is there, or soft edges over
+    # a transparent film would glow.
+    alpha = g.node("CompositorNodeSeparateColor", label="Coverage")
+    g.link(o["Image"], alpha.inputs[0])
+    color = scale_image(g, o["Fog Color"], alpha.outputs["Alpha"], label="Fog Color")
+    fogged = g.mix_color(fog, desat, color, label="Fog Mix")
+    shown = g.switch(
+        "RGBA", o["Show Fog"], keep_alpha(g, o["Image"], fogged), gray_image(g, fog), label="Show Fog")
+    return finish(shown, with_alpha=True)
 
 
 def build_depth_outline(scene, view_layer):
