@@ -139,7 +139,7 @@ def run():
         assert builtin.fbp_upgrade_stale_effect_groups(
             registry.FBP_EFFECT_REGISTRY, Path(builtin.__file__).parent / "assets"
         ) >= 1
-        assert int(modifier.node_group["fbp_effect_contract_version"]) == 2
+        assert int(modifier.node_group["fbp_effect_contract_version"]) == 3
 
 
 try:

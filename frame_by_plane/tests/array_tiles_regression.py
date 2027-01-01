@@ -161,9 +161,9 @@ def check_add_command(rig, plane):
     for effect_id in ("SCULPT_WAVES", ARRAY, TILES, "INVERT", "ACCORDION_FOLD"):
         assert bpy.ops.fbp.add_effect(effect_id=effect_id) == {'FINISHED'}, effect_id
     configure(rig, ARRAY, fbp_layered_echo_layers=5)
-    assert order() == ["SCULPT_WAVES", TILES, "ACCORDION_FOLD", ARRAY], order()
+    assert order() == ["SCULPT_WAVES", "ACCORDION_FOLD", TILES, ARRAY], order()
     geo.fbp_sync_effect_items(rig)
-    assert order() == ["SCULPT_WAVES", TILES, "ACCORDION_FOLD", ARRAY], order()
+    assert order() == ["SCULPT_WAVES", "ACCORDION_FOLD", TILES, ARRAY], order()
     assert instance_count(plane) == 5, instance_count(plane)
     for effect_id in ("SCULPT_WAVES", ARRAY, TILES, "INVERT", "ACCORDION_FOLD"):
         geo.fbp_remove_effect(rig, effect_id)
@@ -203,7 +203,7 @@ def check_tiles(rig, plane):
 def check_upgrade(rig):
     builtin, registry = module("builtin_effects"), module("effects_registry")
     assets = Path(builtin.__file__).parent / "assets"
-    for effect_id, version in ((ARRAY, 2), (TILES, 3)):
+    for effect_id, version in ((ARRAY, 2), (TILES, 4)):
         geo.fbp_add_effect(rig, effect_id)
         geo.fbp_find_effect_modifier(rig, effect_id).node_group["fbp_effect_contract_version"] = 1
         assert builtin.fbp_upgrade_stale_effect_groups(registry.FBP_EFFECT_REGISTRY, assets) >= 1

@@ -191,6 +191,22 @@ def check_scatter(rig, plane):
         clear(rig)
 
 
+def check_fuzz_on_plane_only(rig, plane):
+    """Fuzz does not grow on the frames and outline added beside the plane."""
+    def strands():
+        return result(plane)[1]
+    add(rig, "FELT_FUZZ")
+    alone = strands()
+    clear(rig)
+    for below in ("FRAME_STACK", "CUTOUT_OUTLINE"):
+        add(rig, below)
+        pieces = strands()
+        add(rig, "FELT_FUZZ")
+        assert evaluated_order(rig) == [below, "FELT_FUZZ"], evaluated_order(rig)
+        assert alone > 0 and strands() - pieces == alone, (below, alone, pieces, strands())
+        clear(rig)
+
+
 def check_crystal_material(rig, plane):
     for effect_id in ("GLASS", "KINETIC_TILES"):
         add(rig, effect_id)
@@ -241,6 +257,7 @@ try:
         check_added_order(layer)
         check_replacers(layer, surface)
         check_scatter(layer, surface)
+        check_fuzz_on_plane_only(layer, surface)
         check_crystal_material(layer, surface)
         check_lattice(layer, surface)
         check_conflict_on_layer(layer)

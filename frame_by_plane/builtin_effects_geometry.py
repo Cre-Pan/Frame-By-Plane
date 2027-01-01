@@ -297,7 +297,9 @@ def _create_felt_fuzz(name):
     # Sampling grid. It is never rendered; a plane an earlier effect already
     # subdivided only gets the missing levels.
     subdivide = _node(group, "GeometryNodeSubdivideMesh", "Fuzz Sampling Grid", -2000, 700)
-    links.new(inp.outputs["Geometry"], subdivide.inputs["Mesh"])
+    # Fuzz grows on the plane, not on the outline or the earlier frames beside it.
+    plane, _pieces = _plane_and_pieces(group, inp.outputs["Geometry"], prefix="Fuzz", x=-3000, y=700)
+    links.new(plane, subdivide.inputs["Mesh"])
     links.new(inp.outputs["Alpha Resolution"], subdivide.inputs["Level"])
     from .adaptive_subdivision import patch_adaptive_subdivision
     patch_adaptive_subdivision(group)
