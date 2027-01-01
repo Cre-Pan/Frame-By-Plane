@@ -5,6 +5,9 @@
   0 x 0 sequence, and a saved one-pixel size is repaired on load.
 * A new effect scales its pixel sizes to the layer image; values the artist
   set are never touched. Built-in presets scale the same way.
+* A new Dot Matrix and its presets keep dark drawings visible.
+* A new Wave Mask, and a reset one, starts where its Detail has an effect; a
+  saved one keeps its look.
 * Neighbor samples follow the color effects evaluated before (checked with a
   Cycles render when FBP_TEST_RENDER=1).
 
@@ -136,6 +139,33 @@ def test_start_values(small, large):
         geo.fbp_remove_effect(rig, "OIL_PAINT")
 
 
+def test_wave_mask_start(rig):
+    roughness = "fbp_wave_mask_detail_roughness"
+
+    def socket():
+        return geo._fbp_find_shader_effect_nodes_for_rig(rig, "WAVE_MASK")[0].inputs["Detail Roughness"].default_value
+
+    for effect_id, values in registry.FBP_EFFECT_START_VALUES.items():
+        assert set(values) <= set(registry.FBP_EFFECT_REGISTRY[effect_id]["property_map"]), effect_id
+    # Files saved before hold an untouched zero: the property default.
+    assert rig.bl_rna.properties[roughness].default == 0.0
+    assert geo.fbp_add_effect(rig, "WAVE_MASK")
+    assert getattr(rig, roughness) == 0.5 and socket() == 0.5
+    assert rig.fbp_wave_mask_detail == 0.0, "a new mask keeps its clean stripes"
+    rig.property_unset(roughness)
+    geo.fbp_update_shader_effect(rig, "WAVE_MASK")
+    geo.fbp_add_effect(rig, "WAVE_MASK")
+    assert getattr(rig, roughness) == 0.0 and socket() == 0.0, "an effect in use must keep its values"
+    if not hasattr(bpy.types, "FBP_OT_reset_active_effect"):
+        bpy.utils.register_class(operators.FBP_OT_ResetActiveEffect)
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    assert bpy.ops.fbp.reset_active_effect(effect_id="WAVE_MASK") == {"FINISHED"}
+    assert getattr(rig, roughness) == 0.5 and socket() == 0.5
+    geo.fbp_remove_effect(rig, "WAVE_MASK")
+
+
 def test_neighbor_samples_follow_earlier_effects(rig, work):
     """After Invert, flat areas must look like the same effect on the inverse."""
     scene = bpy.context.scene
@@ -187,6 +217,27 @@ def test_neighbor_samples_follow_earlier_effects(rig, work):
         assert near(found, plain), (effect_id, found, plain)
 
 
+def test_dot_matrix_dark_drawings(rig):
+    """New Dot Matrix effects and presets keep a dark drawing visible."""
+    assert geo.fbp_add_effect(rig, "DOT_MATRIX")
+    assert abs(rig.fbp_dot_matrix_response - 0.5) < 1e-5
+    assert abs(rig.fbp_dot_matrix_min_size - 0.3) < 1e-5
+    presets = operators.FBP_BUILTIN_EFFECT_PRESETS["DOT_MATRIX"]
+    written = [set(values) - {"fbp_dot_matrix_foreground"} for values in presets.values()]
+    assert all(names == written[0] for names in written), "a preset leaves values of the previous one"
+    for name in ("Printed Dots", "LED Wall"):
+        assert operators._fbp_apply_preset_values(rig, "DOT_MATRIX", presets[name]), name
+        assert rig.fbp_dot_matrix_invert == (name == "Printed Dots"), name
+        assert not rig.fbp_dot_matrix_transparent_background, name
+    geo.fbp_remove_effect(rig, "DOT_MATRIX")
+
+    # Values the artist already chose survive adding the effect again.
+    rig.fbp_dot_matrix_response = 2.0
+    assert geo.fbp_add_effect(rig, "DOT_MATRIX")
+    assert abs(rig.fbp_dot_matrix_response - 2.0) < 1e-5
+    geo.fbp_remove_effect(rig, "DOT_MATRIX")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="fbp_source_reading_") as folder:
         work = Path(folder)
@@ -197,6 +248,8 @@ def main():
         test_order(small)
         test_unloaded_sequence_size(small)
         test_start_values(small, large)
+        test_dot_matrix_dark_drawings(small)
+        test_wave_mask_start(small)
         if os.environ.get("FBP_TEST_RENDER") == "1":
             test_neighbor_samples_follow_earlier_effects(small, work)
     print("FBP_SOURCE_READING_EFFECTS_OK")

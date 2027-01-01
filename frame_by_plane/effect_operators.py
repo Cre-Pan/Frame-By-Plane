@@ -40,6 +40,7 @@ from .effect_schema import (
     new_effect_instance_id,
 )
 from .effects_registry import (
+    FBP_EFFECT_START_VALUES,
     FBP_EFFECT_MESH_WIGGLE,
     FBP_EFFECT_WIND_BENDER,
     FBP_EFFECT_CUTOUT_OUTLINE,
@@ -1019,9 +1020,11 @@ FBP_BUILTIN_EFFECT_PRESETS = {
         "BW Dark": {"fbp_halftone_pattern": "BLENDED", "fbp_halftone_color_mode": "BW_DARK", "fbp_halftone_scale": 80.0, "fbp_halftone_dot_size": 0.9, "fbp_halftone_dot_scale": 0.85, "fbp_halftone_blend": 0.55, "fbp_halftone_softness": 0.32},
     },
     FBP_EFFECT_DOT_MATRIX: {
-        "LED Wall": {"fbp_dot_matrix_scale": 64.0, "fbp_dot_matrix_dot_size": 0.9, "fbp_dot_matrix_min_size": 0.08, "fbp_dot_matrix_max_size": 1.0, "fbp_dot_matrix_response": 0.82, "fbp_dot_matrix_glow": 0.04, "fbp_dot_matrix_shape": "CIRCLE"},
-        "Printed Dots": {"fbp_dot_matrix_scale": 90.0, "fbp_dot_matrix_dot_size": 0.8, "fbp_dot_matrix_response": 1.25, "fbp_dot_matrix_glow": 0.005, "fbp_dot_matrix_use_source_color": False, "fbp_dot_matrix_shape": "CIRCLE"},
-        "Dead Display": {"fbp_dot_matrix_scale": 52.0, "fbp_dot_matrix_dead_pixels": 0.08, "fbp_dot_matrix_flicker": 0.12, "fbp_dot_matrix_glow": 0.06},
+        # Every preset writes the whole look, so switching between them never
+        # leaves the paper, the ink or the dead pixels of the previous one.
+        "LED Wall": {"fbp_dot_matrix_spacing": 0.1, "fbp_dot_matrix_contrast": 1.0, "fbp_dot_matrix_invert": False, "fbp_dot_matrix_use_source_color": True, "fbp_dot_matrix_transparent_background": False, "fbp_dot_matrix_background": (0.0, 0.0, 0.0, 1.0), "fbp_dot_matrix_shape": "CIRCLE", "fbp_dot_matrix_dead_pixels": 0.0, "fbp_dot_matrix_flicker": 0.0, "fbp_dot_matrix_scale": 64.0, "fbp_dot_matrix_dot_size": 0.95, "fbp_dot_matrix_min_size": 0.35, "fbp_dot_matrix_max_size": 1.0, "fbp_dot_matrix_response": 0.5, "fbp_dot_matrix_glow": 0.04},
+        "Printed Dots": {"fbp_dot_matrix_spacing": 0.0, "fbp_dot_matrix_contrast": 1.0, "fbp_dot_matrix_invert": True, "fbp_dot_matrix_use_source_color": False, "fbp_dot_matrix_transparent_background": False, "fbp_dot_matrix_background": (0.87, 0.82, 0.7, 1.0), "fbp_dot_matrix_shape": "CIRCLE", "fbp_dot_matrix_dead_pixels": 0.0, "fbp_dot_matrix_flicker": 0.0, "fbp_dot_matrix_scale": 90.0, "fbp_dot_matrix_dot_size": 1.25, "fbp_dot_matrix_min_size": 0.12, "fbp_dot_matrix_max_size": 1.0, "fbp_dot_matrix_response": 3.5, "fbp_dot_matrix_glow": 0.03, "fbp_dot_matrix_foreground": (0.02, 0.018, 0.03, 1.0)},
+        "Dead Display": {"fbp_dot_matrix_spacing": 0.1, "fbp_dot_matrix_contrast": 1.0, "fbp_dot_matrix_invert": False, "fbp_dot_matrix_use_source_color": True, "fbp_dot_matrix_transparent_background": False, "fbp_dot_matrix_background": (0.0, 0.0, 0.0, 1.0), "fbp_dot_matrix_shape": "CIRCLE", "fbp_dot_matrix_dead_pixels": 0.08, "fbp_dot_matrix_flicker": 0.12, "fbp_dot_matrix_scale": 52.0, "fbp_dot_matrix_dot_size": 0.9, "fbp_dot_matrix_min_size": 0.35, "fbp_dot_matrix_max_size": 1.0, "fbp_dot_matrix_response": 0.5, "fbp_dot_matrix_glow": 0.06},
     },
     FBP_EFFECT_RGB_PIXELS: {
         "Big Pixels": {"fbp_rgb_pixels_scale": 24.0, "fbp_rgb_pixels_strength": 2.0, "fbp_rgb_pixels_mask": 1.0, "fbp_rgb_pixels_stripe_width": 0.8, "fbp_rgb_pixels_row_gap": 0.15, "fbp_rgb_pixels_softness": 0.25},
@@ -2350,6 +2353,7 @@ def _fbp_reset_effect_instance(rig, effect_id, instance_id):
             )
         except FBP_DATA_ERRORS:
             continue
+    values.update(FBP_EFFECT_START_VALUES.get(effect_id, {}))
     for suffix, editor_key, default, _minimum, _maximum, _description in (
         _fbp_effect_animation_contract(effect_id, definition)
     ):
@@ -3097,6 +3101,7 @@ class FBP_OT_ResetActiveEffect(Operator):
             self.report({"WARNING"}, "The selected effect is not active on these layers")
             return {"CANCELLED"}
 
+        start_values = FBP_EFFECT_START_VALUES.get(effect_id, {})
         for rig in compatible:
             if requested_instance_id and _fbp_effect_uses_multi_instances(effect_id):
                 _fbp_reset_effect_instance(rig, effect_id, requested_instance_id)
@@ -3107,6 +3112,7 @@ class FBP_OT_ResetActiveEffect(Operator):
                     if prop is None:
                         continue
                     value = tuple(prop.default_array) if getattr(prop, "is_array", False) else prop.default
+                    value = start_values.get(prop_name, value)
                     fbp_set_rna_property_silent(rig, prop_name, value)
                 except FBP_DATA_ERRORS:
                     continue

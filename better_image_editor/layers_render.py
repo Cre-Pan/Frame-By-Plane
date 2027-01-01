@@ -183,6 +183,10 @@ def mask_values(image):
     return pixels[..., :3].mean(axis=-1) * pixels[..., 3]
 
 
+# The other modes give the layer's own colors: nothing to work out.
+_BLENDED_MODES = {"MULTIPLY", "SCREEN", "OVERLAY", "DARKEN", "LIGHTEN", "ADD", "SUBTRACT", "DIFFERENCE"}
+
+
 def blend_colors(mode, cb, cs):
     if mode == "MULTIPLY":
         return cb * cs
@@ -206,24 +210,26 @@ def blend_colors(mode, cb, cs):
 def merge_step(result, source, alpha, mode):
     """Blend straight ``source`` colors with ``alpha`` (h, w) over the
     premultiplied ``result`` in place."""
-    ab = result[..., 3:4]
-    cb = np.where(ab > 1.0e-6, result[..., :3] / np.where(ab > 1.0e-6, ab, 1.0), 0.0)
-    cs = source[..., :3]
-    mixed = (1.0 - ab) * cs + ab * blend_colors(mode, cb, cs)
+    if not alpha.any():
+        return  # an empty layer
     a = alpha[..., None]
-    result[..., :3] = a * mixed + (1.0 - a) * result[..., :3]
-    result[..., 3:4] = a + (1.0 - a) * ab
+    cs = source[..., :3]
+    if mode in _BLENDED_MODES:
+        ab = result[..., 3:4]
+        cb = np.where(ab > 1.0e-6, result[..., :3] / np.where(ab > 1.0e-6, ab, 1.0), 0.0)
+        cs = (1.0 - ab) * cs + ab * blend_colors(mode, cb, cs)
+    result *= 1.0 - a
+    result[..., :3] += a * cs
+    result[..., 3:4] += a
 
 
 def _cpu_merge(steps, shape):
     result = np.zeros(shape, dtype=np.float32)
     for step in steps:
         if isinstance(step, GroupStep):
-            inner = _cpu_merge(step.steps, shape)
-            alpha = inner[..., 3]
-            source = np.array(inner, copy=True)
-            source[..., :3] = np.where(alpha[..., None] > 1.0e-6, inner[..., :3] / np.where(alpha[..., None] > 1.0e-6, alpha[..., None], 1.0), 0.0)
-            merge_step(result, source, alpha * np.float32(step.layer.opacity), step.layer.blend_mode)
+            source = _cpu_merge(step.steps, shape)
+            unpremultiply(source)
+            merge_step(result, source, source[..., 3] * np.float32(step.layer.opacity), step.layer.blend_mode)
             continue
         source = read_straight(step.image)
         alpha = source[..., 3] if step.lock is None else step.lock.array
