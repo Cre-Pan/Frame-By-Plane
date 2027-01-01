@@ -57,6 +57,7 @@ TESTS = (
     "crystal_silhouette_regression.py",
     "source_reading_effects_regression.py",
     "extend_effects_regression.py",
+    "own_surface_effects_regression.py",
     "module_references_regression.py",
     "effect_stack_order_regression.py",
     "apply_effects_regression.py",

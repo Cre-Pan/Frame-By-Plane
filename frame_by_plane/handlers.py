@@ -1348,6 +1348,16 @@ def fbp_deferred_load_post_rebuild():
         )
 
     try:
+        from .geometry_nodes import fbp_upgrade_generated_surfaces
+        fbp_upgrade_generated_surfaces()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "generated_surface_load_upgrade",
+            "Could not update saved image effects above 3D effects",
+            exc,
+        )
+
+    try:
         # Keyframed Opacity on Color Planes saved by an earlier version.
         from .materials import fbp_bind_animated_color_plane_opacity
         for scene in tuple(getattr(bpy.data, "scenes", ()) or ()):

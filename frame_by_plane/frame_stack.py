@@ -1224,8 +1224,13 @@ def _sync_atlas(rig, modifier, plane, material, source_node, source_image, timin
         fbp_warn("Could not write the Frame Stack atlas", exc)
         return None
 
-    frame_material = fbp_frame_stack_material(rig)
-    if frame_material is not None:
+    geo = _geo()
+    interface_inputs = geo._fbp_interface_inputs(modifier.node_group)
+    shown = geo._fbp_modifier_input_get(modifier, interface_inputs.get("Stack Material", ""))
+    # With image effects in the stack the slices show a copy of the material.
+    for frame_material in dict.fromkeys((fbp_frame_stack_material(rig), shown)):
+        if frame_material is None:
+            continue
         texture = _material_node(frame_material, "fbp_frame_stack_atlas_node")
         if texture is not None and texture.image is not image:
             texture.image = image
