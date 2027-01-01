@@ -3236,9 +3236,11 @@ def test_effect_stack_evaluation_order(_module):
             sorted(geo._fbp_shader_effect_id(node) for node in geo._fbp_shader_effect_nodes(material))
             for _socket, material in _effect_stage_materials(geo, rig).get(mesh.name, ())
         ]
-        assert consumed, "Paper Shards must read the cumulative lower-stack material"
+        assert consumed, "Paper Shards must show the image effects of the stack"
         for effect_ids in consumed:
-            assert effect_ids == ["BRIGHTNESS_CONTRAST", "HUE_SATURATION"], effect_ids
+            # Shards keep their own material under the rows above, so it
+            # brings those rows along (the stages only repaint the drawing).
+            assert effect_ids == ["BRIGHTNESS_CONTRAST", "HUE_SATURATION", "VIGNETTE"], effect_ids
 
         # Hiding a lower row must also reach the copied material the Mesh row reads.
         assert geo.fbp_set_effect_visible(rig, "BRIGHTNESS_CONTRAST", False)

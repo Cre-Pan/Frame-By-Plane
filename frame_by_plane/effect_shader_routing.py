@@ -51,6 +51,7 @@ from .geometry_nodes import (  # noqa: E402 - geometry_nodes imports this module
     _fbp_material_is_owned,
     _fbp_material_layer_alpha_source,
     _fbp_node_socket,
+    _fbp_own_surface_node,
     _fbp_plane,
     _fbp_primary_color_shader,
     _fbp_scene_camera,
@@ -146,6 +147,9 @@ def _fbp_procedural_color_source(material, *, create=False):
     """Return a stable color source for solid and gradient FBP materials."""
     if not material or not material.node_tree:
         return None
+    own_color = _fbp_own_surface_node(material, "Color In")
+    if own_color is not None:
+        return own_color.outputs[0]
     image_node = _fbp_shader_image_node(material)
     if image_node:
         return _fbp_node_socket(image_node.outputs, "Color")
@@ -154,31 +158,6 @@ def _fbp_procedural_color_source(material, *, create=False):
         return _fbp_node_socket(ramp.outputs, "Color")
 
     nodes = material.node_tree.nodes
-    # Mesh effects that generate new faces or instances store the sampled
-    # source result in named attributes. Use that real per-element color as the
-    # input to every Image/Mask effect below the Mesh row.
-    attribute_node_names = []
-    try:
-        if str(material.get("fbp_attribute_color_name", "") or ""):
-            attribute_node_names.append("FBP Sampled Instance Color")
-        if str(material.get("fbp_text_matrix_color_attribute", "") or ""):
-            attribute_node_names.append("FBP Text Matrix Color")
-    except FBP_DATA_ERRORS:
-        pass
-    attribute_node_names.extend((
-        "FBP Glass Source Color",
-        "FBP Crystal Source Color",
-    ))
-    for node_name in attribute_node_names:
-        attribute = nodes.get(node_name)
-        if attribute is None:
-            continue
-        color_output = _fbp_node_socket(
-            getattr(attribute, "outputs", ()), "Color"
-        )
-        if color_output is not None:
-            return color_output
-
     source = nodes.get("FBP_Procedural_Color_Source")
     if source and getattr(source, "type", "") == "RGB":
         # Files saved before the color sync fix can hold a stale source color:
@@ -237,6 +216,9 @@ def _fbp_material_color_source(material, *, create=False):
 
 
 def _fbp_material_color_target(material):
+    own_color = _fbp_own_surface_node(material, "Color Out")
+    if own_color is not None:
+        return own_color.inputs[0]
     shader = _fbp_primary_color_shader(material)
     if not shader:
         return None
@@ -248,6 +230,9 @@ def _fbp_material_color_target(material):
 
 
 def _fbp_material_uv_target(material):
+    own_uv = _fbp_own_surface_node(material, "UV Out")
+    if own_uv is not None:
+        return own_uv.inputs[0]
     image_node = _fbp_shader_image_node(material)
     if image_node:
         return _fbp_node_socket(image_node.inputs, "Vector")

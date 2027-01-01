@@ -4443,6 +4443,7 @@ def fbp_update_geometry_effect(
                 else ""
             ),
         ) or updated
+        _fbp_sync_mixed_stage_kept_materials(rig)
 
     alpha_changed = False
     if (definition.get("alpha_aware") or definition.get("image_aware")) and sync_alpha:
@@ -7384,6 +7385,21 @@ def fbp_update_shader_effect(
     return changed
 
 
+def _fbp_own_surface_node(material, name):
+    """Return one routing node of a generated surface's material, or ``None``.
+
+    Generated pieces (yarn, glyphs, shards, slices, outlines...) keep their own
+    shading: ``effect_materials._fbp_wire_own_surface`` marks where the image
+    effects plug into it. Layer materials never have these nodes.
+    """
+    try:
+        if not material or not material.node_tree or not material.get("fbp_own_surface", False):
+            return None
+        return material.node_tree.nodes.get(f"FBP Own Surface {name}")
+    except FBP_DATA_ERRORS:
+        return None
+
+
 def _fbp_material_base_alpha_source(material, image_node):
     """Return the alpha source *before* the optional layer-opacity node.
 
@@ -7394,6 +7410,9 @@ def _fbp_material_base_alpha_source(material, image_node):
     node_tree = getattr(material, "node_tree", None) if material else None
     if not node_tree:
         return None
+    own_alpha = _fbp_own_surface_node(material, "Alpha In")
+    if own_alpha is not None:
+        return own_alpha.outputs[0]
     if image_node:
         native_mask = node_tree.nodes.get("FBP_Native_Frame_Alpha")
         if native_mask and getattr(native_mask, "type", "") == "MATH":
@@ -7509,6 +7528,9 @@ def _fbp_material_alpha_targets(material):
     node_tree = getattr(material, "node_tree", None) if material else None
     if not node_tree:
         return []
+    own_alpha = _fbp_own_surface_node(material, "Alpha Out")
+    if own_alpha is not None:
+        return [own_alpha.inputs[0]]
     try:
         shader_node = _fbp_active_surface_node(material)
         if shader_node is None:
@@ -10859,6 +10881,30 @@ def fbp_upgrade_shader_chains():
     return upgraded
 
 
+def fbp_upgrade_generated_surfaces():
+    """Give saved mixed stacks back the material of their generated pieces.
+
+    Files made before image effects passed through yarn, glyphs, shards or
+    slices hold stages that repaint those pieces with the layer.
+    """
+    upgraded = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()):
+        if not getattr(rig, "is_fbp_control", False):
+            continue
+        try:
+            stages = _fbp_mixed_shader_stage_modifiers(_fbp_plane(rig, repair=False))
+            if not stages or not _fbp_own_surface_materials(rig) or all(
+                stage.node_group.nodes.get("FBP Keep Material Pick 00") is not None
+                for stage in stages
+            ):
+                continue
+            _fbp_refresh_mixed_pipeline(rig)
+            upgraded += 1
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn(f"Could not update the mixed effects of {getattr(rig, 'name', 'a layer')}", exc)
+    return upgraded
+
+
 def fbp_rewire_upgraded_shader_effects(effect_ids):
     """Connect swapped shader groups that gained sockets or settings.
 
@@ -13003,6 +13049,7 @@ if f"{__package__}.effect_materials" in sys.modules:
     importlib.reload(sys.modules[f"{__package__}.effect_materials"])
 from .effect_materials import (  # noqa: E402
     _fbp_apply_geometry_material_composites,
+    _fbp_own_surface_materials,
     _FBP_COMPOSITE_MATERIAL_INDEX,
     _fbp_ensure_attribute_color_material,
     _fbp_ensure_crystal_material,
@@ -13259,6 +13306,7 @@ from .effect_operators import (  # noqa: E402
     _fbp_select_only,
     _fbp_sync_effect_shell_values,
     _fbp_sync_mixed_effect_pipeline,
+    _fbp_sync_mixed_stage_kept_materials,
     fbp_apply_effect_stack_snapshot,
     fbp_apply_effect_state_snapshot,
     fbp_can_move_effect,
