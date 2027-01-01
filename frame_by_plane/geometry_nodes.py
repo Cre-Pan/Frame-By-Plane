@@ -3928,7 +3928,7 @@ def _fbp_ensure_geometry_effect_group(rig, effect_id, modifier):
         if effect_id in ADAPTIVE_SUBDIVISION_EFFECTS:
             # Groups saved before 10.1 subdivide again what an earlier
             # effect already subdivided; upgrade them in place.
-            patch_adaptive_subdivision(current)
+            patch_adaptive_subdivision(current, effect_id)
         if not (definition.get("alpha_aware") or definition.get("private_group")):
             return current
         owned = _fbp_owned_geometry_group(rig, effect_id, current, current)
@@ -3943,7 +3943,7 @@ def _fbp_ensure_geometry_effect_group(rig, effect_id, modifier):
     if not source:
         return None
     if effect_id in ADAPTIVE_SUBDIVISION_EFFECTS:
-        patch_adaptive_subdivision(source)
+        patch_adaptive_subdivision(source, effect_id)
     target = source
     if definition.get("alpha_aware") or definition.get("private_group"):
         target = _fbp_owned_geometry_group(rig, effect_id, source, current)

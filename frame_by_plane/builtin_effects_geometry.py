@@ -9,6 +9,7 @@ import math
 
 import bpy
 
+from .adaptive_subdivision import budget_level, face_estimate
 from .builtin_effects import (
     FBP_FRAME_STACK_RUNTIME_INPUTS,
     FBP_FRAME_STACK_TABLE_WIDTH,
@@ -1393,6 +1394,10 @@ def _create_glass(name):
 
 # Bisection steps of the Crystal silhouette: 6 leave 1/128 of a grid cell.
 CRYSTAL_CUT_STEPS = 6
+# Front faces of the densest Crystal: 4 ** 10.
+CRYSTAL_FACE_BUDGET = 1048576
+# Faces that Frame Stack copies in full; heavier slices stay instances.
+FRAME_STACK_FACE_BUDGET = 262144
 # Edge Width passes to plane units: the bevel the default viewport quality drew
 # when the width was still measured in grid cells.
 CRYSTAL_EDGE_WIDTH = 0.02
@@ -1557,7 +1562,13 @@ def _create_crystal(name):
     scanned = store("BOOLEAN", cut_name, "Mark Transparent Crystal Canvas", -3720, 700, scanned, outside)
     is_cut = named("BOOLEAN", cut_name, "Crystal Cut Vertices", -3280, 300)
     visible_cells = delete("FACE", "Cull Transparent Crystal Canvas", -3720, 540, scanned, is_cut)
-    dense = subdivide("Refine Crystal Alpha Region", -3500, 540, visible_cells, dense_level.outputs[0])
+    # Each level makes the painted region four times denser. Two past the scan
+    # (1024 cells across the canvas) are always allowed; more only while the
+    # painted region is small enough for the budget.
+    _sample, painted_cells = face_estimate(group, visible_cells, "Crystal Painted", -5060, 1100)
+    room = budget_level(group, painted_cells, CRYSTAL_FACE_BUDGET, "Crystal Painted", -3900, 1100, minimum=2.0)
+    dense_within = _math(group, "MINIMUM", "Crystal Dense Level Within Budget", -3720, 180, dense_level.outputs[0], room)
+    dense = subdivide("Refine Crystal Alpha Region", -3500, 540, visible_cells, dense_within.outputs[0])
     dense = store("BOOLEAN", cut_name, "Mark Crystal Cut Vertices", -3280, 540, dense, outside)
     silhouette = delete("FACE", "Cut Crystal Silhouette", -3060, 540, dense, is_cut)
 
@@ -1947,7 +1958,7 @@ def _create_crystal(name):
     links.new(crisp_edges.outputs["Mesh"], clean.inputs["Geometry"])
     links.new(clean.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_crystal_contract_version"] = 12
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_image_geometry_contract_version"] = 2
     return group
 
@@ -2590,7 +2601,19 @@ def _create_frame_stack(name):
     # ---- Atlas path: instances of the plane, one atlas cell each. ----
     ay = 2400
     proto = _node(group, "GeometryNodeGeometryToInstance", "Frame Stack Slice", -2460, ay)
-    links.new(inp.outputs["Geometry"], proto.inputs["Geometry"])
+    # Stitches have no UVs of their own, only the point of the plane they
+    # show: kept on each copy, it tells the material where to read the frame.
+    stitch_uv = _node(group, "GeometryNodeInputNamedAttribute", "Frame Stack Stitch UV", -2900, ay - 200)
+    stitch_uv.data_type = "FLOAT_VECTOR"
+    stitch_uv.inputs["Name"].default_value = "fbp_yarn_uv"
+    store_stitch = _node(group, "GeometryNodeStoreNamedAttribute", "Store Frame Stack Stitch UV", -2680, ay)
+    store_stitch.data_type = "FLOAT_VECTOR"
+    store_stitch.domain = "INSTANCE"
+    store_stitch.inputs["Name"].default_value = "fbp_frame_stack_uv"
+    links.new(inp.outputs["Geometry"], store_stitch.inputs["Geometry"])
+    links.new(stitch_uv.outputs["Exists"], store_stitch.inputs["Selection"])
+    links.new(stitch_uv.outputs["Attribute"], store_stitch.inputs["Value"])
+    links.new(store_stitch.outputs["Geometry"], proto.inputs["Geometry"])
     duplicates = _node(group, "GeometryNodeDuplicateElements", "Frame Stack Slices", -2240, ay)
     duplicates.domain = "INSTANCE"
     links.new(proto.outputs["Instances"], duplicates.inputs["Geometry"])
@@ -2667,7 +2690,15 @@ def _create_frame_stack(name):
     store_opacity.data_type = "FLOAT"
     store_opacity.domain = "INSTANCE"
     store_opacity.inputs["Name"].default_value = "fbp_frame_stack_alpha"
-    links.new(store_rect.outputs["Geometry"], store_opacity.inputs["Geometry"])
+    # The material reads the cell from the mesh or from the instance, and the
+    # alpha of a missing colour is 1: the cell height travels on its own.
+    store_height = _node(group, "GeometryNodeStoreNamedAttribute", "Store Frame Stack Cell Height", 2570, ay - 200)
+    store_height.data_type = "FLOAT"
+    store_height.domain = "INSTANCE"
+    store_height.inputs["Name"].default_value = "fbp_frame_stack_cell_height"
+    links.new(store_rect.outputs["Geometry"], store_height.inputs["Geometry"])
+    links.new(dv, store_height.inputs["Value"])
+    links.new(store_height.outputs["Geometry"], store_opacity.inputs["Geometry"])
     links.new(atlas_opacity, store_opacity.inputs["Value"])
     a_translation, a_rotation, _a_scale, a_scale_vector = _frame_stack_transform(
         group, index.outputs[0], inp, prefix="Frame Stack Slice", x=1800, y=ay + 1200,
@@ -2686,7 +2717,18 @@ def _create_frame_stack(name):
     atlas_flag.domain = "POINT"
     atlas_flag.inputs["Name"].default_value = "fbp_frame_stack_atlas"
     atlas_flag.inputs["Value"].default_value = 1.0
-    links.new(realize.outputs["Geometry"], atlas_flag.inputs["Geometry"])
+    # Every realized slice is a full copy of what reaches this effect. A plane
+    # costs nothing, a knitted or Crystal mesh fills the memory: those slices
+    # stay instances and the material reads the cell from the instance.
+    _sample, input_faces = face_estimate(group, inp.outputs["Geometry"], "Frame Stack Input", 1600, ay + 2000)
+    stack_faces = _math(group, "MULTIPLY", "Frame Stack Total Faces", 2900, ay + 1800, input_faces, safe_count.outputs[0])
+    heavy = _math(group, "GREATER_THAN", "Frame Stack Is Heavy", 3120, ay + 1800, value_1=stack_faces.outputs[0], value_2=float(FRAME_STACK_FACE_BUDGET))
+    slice_geometry = _node(group, "GeometryNodeSwitch", "Frame Stack Slice Copies", 3230, ay + 300)
+    slice_geometry.input_type = "GEOMETRY"
+    links.new(heavy.outputs[0], slice_geometry.inputs["Switch"])
+    links.new(realize.outputs["Geometry"], slice_geometry.inputs["False"])
+    links.new(place.outputs["Instances"], slice_geometry.inputs["True"])
+    links.new(slice_geometry.outputs["Output"], atlas_flag.inputs["Geometry"])
     # The material reads the plane UV from its own attribute. UVMap itself is
     # pointed into the slice's atlas cell, so Solid view in Texture color mode,
     # which draws the active image through UVMap, shows each slice's drawing
@@ -2730,7 +2772,12 @@ def _create_frame_stack(name):
     atlas_uv.inputs["Name"].default_value = "UVMap"
     links.new(keep_uv.outputs["Geometry"], atlas_uv.inputs["Geometry"])
     links.new(cell_uv.outputs["Vector"], atlas_uv.inputs["Value"])
-    atlas_slices = atlas_uv.outputs["Geometry"]
+    slice_output = _node(group, "GeometryNodeSwitch", "Frame Stack Slice Output", 4440, ay)
+    slice_output.input_type = "GEOMETRY"
+    links.new(heavy.outputs[0], slice_output.inputs["Switch"])
+    links.new(atlas_uv.outputs["Geometry"], slice_output.inputs["False"])
+    links.new(keep_uv.outputs["Geometry"], slice_output.inputs["True"])
+    atlas_slices = slice_output.outputs["Output"]
 
     # ---- Video path: one decoded movie frame per slice, per vertex. ----
     vy = -1200
@@ -2827,7 +2874,14 @@ def _create_frame_stack(name):
     links.new(glow.outputs["Geometry"], key_store.inputs["Geometry"])
     links.new(inp.outputs["Luminance Opacity"], key_store.inputs["Value"])
     slice_material = _node(group, "GeometryNodeSetMaterial", "Frame Stack Material", 4220, 600)
-    links.new(key_store.outputs["Geometry"], slice_material.inputs["Geometry"])
+    # Effects above that rebuild the plane hand on the faces marked as pieces.
+    piece = _node(group, "GeometryNodeStoreNamedAttribute", "Mark Frame Stack Slices", 4110, 800)
+    piece.data_type = "BOOLEAN"
+    piece.domain = "FACE"
+    piece.inputs["Name"].default_value = "fbp_piece"
+    piece.inputs["Value"].default_value = True
+    links.new(key_store.outputs["Geometry"], piece.inputs["Geometry"])
+    links.new(piece.outputs["Geometry"], slice_material.inputs["Geometry"])
     links.new(inp.outputs["Stack Material"], slice_material.inputs["Material"])
 
     # ---- Outline: the frame of slice 0 and of the last slice, and the
@@ -2943,8 +2997,8 @@ def _create_frame_stack(name):
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     out.location = (4700, 400)
     group["fbp_hidden_inputs"] = list(FBP_FRAME_STACK_RUNTIME_INPUTS)
-    group["fbp_frame_stack_contract_version"] = 5
-    group["fbp_effect_contract_version"] = 5
+    group["fbp_frame_stack_contract_version"] = 6
+    group["fbp_effect_contract_version"] = 6
     return group
 
 
