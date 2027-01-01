@@ -23,7 +23,9 @@ from .runtime import (
     fbp_warn,
 )
 
+from .mesh_effect_order import FBP_MESH_PIECE_EFFECTS
 from .geometry_nodes import (  # defined before geometry_nodes imports this module
+    _fbp_geometry_effect_id_for_modifier,
     _fbp_is_enabled,
     _fbp_plane,
     _fbp_select_effect_row,
@@ -1250,6 +1252,25 @@ def _fbp_select_lattice_helper(rig, helper, *, context=None):
         return False
 
 
+def _fbp_place_new_lattice(plane, modifier, detail_modifier):
+    """Bend the plane before the effects that cover it with separate pieces.
+
+    Blender's Lattice moves only real mesh: after Text Matrix, Array or tufts it
+    changes nothing, and its detail subdivides every strand of Felt Fuzz.
+    """
+    target = next(
+        (
+            index for index, item in enumerate(plane.modifiers)
+            if _fbp_geometry_effect_id_for_modifier(item) in FBP_MESH_PIECE_EFFECTS
+        ),
+        -1,
+    )
+    for item in (modifier, detail_modifier):
+        index = list(plane.modifiers).index(item) if item is not None else -1
+        if 0 <= target < index:
+            plane.modifiers.move(index, target)
+
+
 def _fbp_apply_lattice_effect(rig, *, select=False):
     """Create or repair a complete, editable Lattice setup transactionally."""
     issue = _fbp_lattice_compatibility_issue(rig)
@@ -1341,6 +1362,9 @@ def _fbp_apply_lattice_effect(rig, *, select=False):
         except FBP_DATA_ERRORS as exc:
             detail_modifier = None
             fbp_warn("Could not update optional Lattice mesh detail", exc)
+
+        if created_modifier:
+            _fbp_place_new_lattice(plane, modifier, detail_modifier)
 
         if not _fbp_lattice_contract_is_valid(rig, plane, helper, modifier):
             raise RuntimeError("Blender did not accept the Lattice modifier binding")

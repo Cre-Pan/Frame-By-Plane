@@ -88,6 +88,7 @@ from .effect_instances import (
 )
 
 from .effect_schema import (
+    FBP_BORDER_SOCKETS,
     FBP_EFFECT_SCHEMA_VERSION,
     assign_effect_group_id,
     assign_effect_instance_id,
@@ -97,6 +98,7 @@ from .effect_schema import (
     new_effect_instance_id,
 )
 
+from .mesh_effect_order import fbp_mesh_effect_conflict, fbp_place_new_mesh_effect
 from .effects_registry import (
     FBP_EFFECT_MESH_WIGGLE,
     FBP_EFFECT_STOP_MOTION_CRUMPLE,
@@ -1484,6 +1486,10 @@ FBP_FRAME_SYNC_SHADER_EFFECT_IDS = tuple(
     if definition.get("kind") == "SHADER"
     and (definition.get("image_aware") or definition.get("mask_source_aware"))
 )
+# Shader effects with Border inputs, moved by Extend.
+FBP_BORDER_AWARE_EFFECT_IDS = frozenset((
+    FBP_EFFECT_BLOOM, FBP_EFFECT_EDGE_DISTANCE_MASK, FBP_EFFECT_STAINED_GLASS,
+))
 # Hot-path sets: avoid rebuilding temporary sets in frame-change and render
 # handlers. Keep the public tuples above for deterministic diagnostics/output.
 FBP_GEOMETRY_EFFECT_ID_SET = frozenset(
@@ -4468,29 +4474,24 @@ def fbp_update_mesh_wiggle_modifier(rig, modifier=None):
     return fbp_update_geometry_effect(rig, FBP_EFFECT_MESH_WIGGLE, modifier)
 
 
-def _fbp_order_around_array(order, effect_id):
-    """Return the stack order (top first) that lets Array copy a finished layer.
+def _fbp_place_new_mesh_effect(order, effect_id):
+    """Return the stack order (top first) with a new Mesh effect where it works."""
+    return fbp_place_new_mesh_effect(
+        order, [_fbp_effect_ref_effect_id(token) for token in order], effect_id
+    )
 
-    Array outputs instances. Mesh effects evaluated after it ignore the copies
-    or, when they rebuild the plane, have nothing to work on. So a new Array
-    goes above the other Mesh effects, and a new Mesh effect below Array.
-    """
-    order = list(order)
-    ids = [_fbp_effect_ref_effect_id(token) for token in order]
-    if effect_id not in ids or fbp_effect_definition(effect_id).get("kind") != "GEOMETRY":
-        return order
-    source = ids.index(effect_id)
-    if effect_id == FBP_EFFECT_LAYERED_ECHO:
-        target = next(
-            index for index, item in enumerate(ids)
-            if fbp_effect_definition(item).get("kind") == "GEOMETRY"
-        )
-    else:
-        target = ids.index(FBP_EFFECT_LAYERED_ECHO) if FBP_EFFECT_LAYERED_ECHO in ids else -1
-        if source > target:
-            return order
-    order.insert(target, order.pop(source))
-    return order
+
+def fbp_mesh_effect_conflict_for_rig(rig, effect_id):
+    """Why a Mesh effect does nothing on this layer (see fbp_mesh_effect_conflict)."""
+    if fbp_effect_definition(effect_id).get("kind") != "GEOMETRY":
+        return "", ""
+    ids = [_fbp_effect_ref_effect_id(token) for token in _fbp_mixed_effect_tokens(rig)]
+    return fbp_mesh_effect_conflict(effect_id, [
+        item for item in ids
+        if fbp_effect_definition(item).get("kind") == "GEOMETRY"
+        and _fbp_stored_effect_visibility(rig, item, True)
+        and _fbp_geometry_effect_has_visible_work(rig, item)
+    ])
 
 
 def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
@@ -4835,6 +4836,40 @@ def fbp_refresh_plane_uv_geometry_sampling(rig):
     return changed
 
 
+def fbp_refresh_extend_shader_sampling(rig):
+    """Match the image samples of the shader effects to the Extend strips.
+
+    The validation cache trusts a sample for a few seconds, which would leave
+    the strips wrong until the next frame change: it is dropped first.
+    """
+    if rig is None:
+        return False
+    active = set(_fbp_runtime_effect_ids(rig)).intersection(FBP_FRAME_SYNC_SHADER_EFFECT_IDS)
+    if not active:
+        return False
+    for material in _fbp_plane_materials(rig):
+        for node in _fbp_shader_effect_nodes(material):
+            try:
+                key = _fbp_node_group_cache_key(node.node_tree)
+            except FBP_DATA_ERRORS:
+                continue
+            _FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE.pop(key, None)
+    return _fbp_sync_shader_image_sources(rig, active_effect_ids=active)
+
+
+def fbp_refresh_extended_layers():
+    """Give the effects of saved extended layers the samples they need now."""
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()):
+        try:
+            if bool(getattr(rig, "is_fbp_control", False)) and any(
+                float(getattr(rig, f"fbp_extend_{side}", 0.0) or 0.0) > 1.0e-8
+                for side in ("left", "right", "bottom", "top")
+            ):
+                fbp_refresh_extend_shader_sampling(rig)
+        except FBP_DATA_ERRORS:
+            continue
+
+
 def fbp_refresh_aspect_dependent_effect_grids(rig):
     """Refresh Auto Height grids after Crop/Extend changes plane aspect.
 
@@ -5162,7 +5197,157 @@ def _fbp_sync_private_offset_animation(source_node, node_group, image_nodes):
     ), True
 
 
-def _fbp_private_source_quick_signature(source_node, image_key, image_user, node_group):
+def _fbp_extended_sampling_mode(rig, source_node):
+    """Wrap mode the image samples of ``rig`` need outside the picture.
+
+    Extend draws the strips it adds with UVs outside 0-1, wrapped by the layer
+    texture. Samples that repeat the border pixel instead paint those strips
+    with one color, usually transparent, so the added area disappears. None
+    means the layer adds no strips and every sample keeps its own mode.
+    """
+    if rig is None or source_node is None:
+        return None
+    try:
+        if max(
+            float(getattr(rig, f"fbp_extend_{side}", 0.0) or 0.0)
+            for side in ("left", "right", "bottom", "top")
+        ) <= 1.0e-8:
+            return None
+        mode = str(getattr(source_node, "extension", "") or "").upper()
+    except FBP_DATA_ERRORS:
+        return None
+    return mode if mode in {"REPEAT", "MIRROR", "CLIP", "EXTEND"} else None
+
+
+_FBP_EXTEND_LIMIT_KEY = "fbp_extend_sample_limits"
+_FBP_EXTEND_LIMIT_NODE_KEY = "fbp_extend_limit_for"
+
+
+def _fbp_extended_sampling_limits(rig, source_node, wrap_mode):
+    """UV range the image samples may read, or None without limits.
+
+    A texture wraps on all four sides, Extend may enlarge only some. Close to
+    the other borders Repeat would blur in the opposite side of the picture and
+    Transparent would fade it out, so samples stop at the last pixel there.
+    """
+    if wrap_mode not in {"REPEAT", "CLIP"}:
+        return None
+    try:
+        width, height = (max(1, int(value)) for value in source_node.image.size[:2])
+        extended = [
+            float(getattr(rig, f"fbp_extend_{side}", 0.0) or 0.0) > 1.0e-8
+            for side in ("left", "bottom", "right", "top")
+        ]
+    except FBP_DATA_ERRORS:
+        return None
+    if all(extended):
+        return None
+    half_x, half_y = 0.5 / width, 0.5 / height
+    picture = (half_x, half_y, 1.0 - half_x, 1.0 - half_y)
+    return tuple(
+        (-10000.0 if index < 2 else 10000.0) if extended[index] else picture[index]
+        for index in range(4)
+    )
+
+
+def _fbp_sync_extended_sampling_limits(node_group, image_nodes, limits):
+    """Put the UV limits in front of every image sample, or take them out."""
+    state = "" if limits is None else ",".join(f"{value:.9g}" for value in limits)
+    try:
+        if str(node_group.get(_FBP_EXTEND_LIMIT_KEY, "") or "") == state:
+            return False
+        nodes, links = node_group.nodes, node_group.links
+        incoming = {link.to_socket.as_pointer(): link.from_socket for link in links}
+        previous = {}
+        for node in tuple(nodes):
+            if str(node.get(_FBP_EXTEND_LIMIT_NODE_KEY, "") or ""):
+                previous.setdefault(str(node[_FBP_EXTEND_LIMIT_NODE_KEY]), {})[node.operation] = node
+        for image_node in image_nodes:
+            vector = image_node.inputs["Vector"]
+            pair = previous.pop(image_node.name, {})
+            low, high = pair.get("MAXIMUM"), pair.get("MINIMUM")
+            if limits is None or low is None or high is None:
+                # The limits sit between the sample and the UV it had before.
+                source = incoming.get((low.inputs[0] if low is not None else vector).as_pointer())
+                for node in pair.values():
+                    nodes.remove(node)
+                if source is None:
+                    continue
+                if limits is None:
+                    links.new(source, vector)
+                    continue
+                low = nodes.new("ShaderNodeVectorMath")
+                high = nodes.new("ShaderNodeVectorMath")
+                for index, (node, operation) in enumerate(((low, "MAXIMUM"), (high, "MINIMUM"))):
+                    node.operation = operation
+                    node.hide = True
+                    node.label = "Extend Limit"
+                    node.location = (image_node.location.x - 180, image_node.location.y - 40 * index)
+                    node[_FBP_EXTEND_LIMIT_NODE_KEY] = image_node.name
+                    node.parent = image_node.parent
+                links.new(source, low.inputs[0])
+                links.new(low.outputs[0], high.inputs[0])
+                links.new(high.outputs[0], vector)
+            low.inputs[1].default_value = (limits[0], limits[1], -10000.0)
+            high.inputs[1].default_value = (limits[2], limits[3], 10000.0)
+        node_group[_FBP_EXTEND_LIMIT_KEY] = state
+        return True
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not limit the image samples of an extended layer", exc)
+        return False
+
+
+# A border this far away never shows: the added strip repeats UVs of the picture,
+# so the border of the picture is only a seam there.
+_FBP_NO_BORDER_UV = 16.0
+
+
+def _fbp_extend_border_uv(rig, effect_id, wrap_mode):
+    """UV position of the left, right, bottom and top border of the layer.
+
+    The borders of the picture (0 and 1) move to the outer edge of the strips
+    Extend adds. Transparent strips are empty, so the picture keeps its own
+    border there; only Bloom, whose halo fills them, uses the whole layer.
+    """
+    borders = [0.0, 1.0, 0.0, 1.0]
+    extend = [
+        max(0.0, float(getattr(rig, f"fbp_extend_{side}", 0.0) or 0.0))
+        for side in ("left", "right", "bottom", "top")
+    ]
+    if wrap_mode is None or (wrap_mode == "CLIP" and effect_id != FBP_EFFECT_BLOOM):
+        return borders
+    cropped = any(
+        float(getattr(rig, f"fbp_crop_{side}", 0.0) or 0.0) > 1.0e-8
+        for side in ("left", "right", "bottom", "top")
+    )
+    for index, amount in enumerate(extend):
+        if amount > 1.0e-8:
+            # Extend amounts are in half widths of the picture. Cropped layers
+            # build their strips from UVs inside the picture.
+            reach = _FBP_NO_BORDER_UV if cropped else amount * 0.5
+            borders[index] += reach if index % 2 else -reach
+    return borders
+
+
+def _fbp_sync_extend_border_inputs(rig, node, effect_id, source_node):
+    """Tell a shader effect that reacts to the layer border where it is."""
+    if rig is None or effect_id not in FBP_BORDER_AWARE_EFFECT_IDS:
+        return False
+    changed = False
+    try:
+        values = _fbp_extend_border_uv(rig, effect_id, _fbp_extended_sampling_mode(rig, source_node))
+        for (socket_name, _default), value in zip(FBP_BORDER_SOCKETS, values, strict=True):
+            socket = _fbp_node_socket(getattr(node, "inputs", ()), socket_name)
+            if socket is None or _fbp_effect_values_equal(socket.default_value, value):
+                continue
+            socket.default_value = value
+            changed = True
+    except FBP_DATA_ERRORS:
+        pass
+    return changed
+
+
+def _fbp_private_source_quick_signature(source_node, image_key, image_user, node_group, wrap=(None, None)):
     """Identity of everything a private sample copies, without its nodes.
 
     None when the timing curve and the samples' stored copy of it differ, so
@@ -5183,6 +5368,7 @@ def _fbp_private_source_quick_signature(source_node, image_key, image_user, node
         )
         return (
             image_key,
+            wrap,
             curve_signature,
             str(getattr(source_node, "projection", "FLAT") or "FLAT"),
             float(getattr(source_node, "projection_blend", 0.0) or 0.0),
@@ -5233,7 +5419,7 @@ def _fbp_private_source_scene_stamp():
         return None
 
 
-def _fbp_sync_private_shader_source(material, node_group):
+def _fbp_sync_private_shader_source(material, node_group, rig=None):
     """Synchronize private image samples with a bounded validation cache.
 
     A sequence image datablock advances internally; copying the same ImageUser
@@ -5254,6 +5440,8 @@ def _fbp_sync_private_shader_source(material, node_group):
     except FBP_DATA_ERRORS:
         image_key = None
     image_user = getattr(source_node, "image_user", None) if source_node else None
+    wrap_mode = _fbp_extended_sampling_mode(rig, source_node)
+    wrap_limits = _fbp_extended_sampling_limits(rig, source_node, wrap_mode)
     now = time.monotonic()
     window = _fbp_private_source_window(group_key)
     # Fast path for playback: with native sample timing nothing changes from
@@ -5280,7 +5468,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         if stamp is not None and len(cached) > 3 and cached[3] == stamp:
             return bool(source_image), False
         quick = _fbp_private_source_quick_signature(
-            source_node, image_key, image_user, node_group
+            source_node, image_key, image_user, node_group, (wrap_mode, wrap_limits)
         )
         if quick is not None and quick == cached[2]:
             if group_key is not None and stamp is not None:
@@ -5309,13 +5497,15 @@ def _fbp_sync_private_shader_source(material, node_group):
     try:
         source_signature = (
             image_key,
+            wrap_mode,
+            wrap_limits,
             str(getattr(source_node, "projection", "FLAT") or "FLAT"),
             float(getattr(source_node, "projection_blend", 0.0) or 0.0),
             tuple(user_signature),
             len(image_nodes),
         )
     except FBP_DATA_ERRORS:
-        source_signature = (image_key, tuple(user_signature), len(image_nodes))
+        source_signature = (image_key, wrap_mode, wrap_limits, tuple(user_signature), len(image_nodes))
     if (
         not offset_changed
         and cached and cached[0] == source_signature and now - float(cached[1]) < window
@@ -5323,6 +5513,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         return bool(source_image), False
 
     changed = offset_changed
+    changed = _fbp_sync_extended_sampling_limits(node_group, image_nodes, wrap_limits) or changed
     for image_node in image_nodes:
         try:
             if getattr(image_node, "image", None) is not source_image:
@@ -5342,7 +5533,7 @@ def _fbp_sync_private_shader_source(material, node_group):
                         image_node.get("fbp_source_interpolation", "Closest") or "Closest"
                     )
                     desired_extension = str(
-                        image_node.get("fbp_source_extension", "EXTEND") or "EXTEND"
+                        wrap_mode or image_node.get("fbp_source_extension", "EXTEND") or "EXTEND"
                     ).upper()
                     if desired_extension not in {"REPEAT", "EXTEND", "CLIP", "MIRROR"}:
                         desired_extension = "EXTEND"
@@ -5363,7 +5554,7 @@ def _fbp_sync_private_shader_source(material, node_group):
         _FBP_PRIVATE_IMAGE_SOURCE_SYNC_CACHE[group_key] = (
             source_signature,
             now,
-            _fbp_private_source_quick_signature(source_node, image_key, image_user, node_group),
+            _fbp_private_source_quick_signature(source_node, image_key, image_user, node_group, (wrap_mode, wrap_limits)),
             stamp,
         )
     if changed:
@@ -5782,7 +5973,7 @@ def _fbp_sync_shader_image_sources(
                 )
             else:
                 has_image, source_changed = _fbp_sync_private_shader_source(
-                    material, getattr(node, "node_tree", None)
+                    material, getattr(node, "node_tree", None), rig
                 )
                 use_image = _fbp_node_socket(getattr(node, "inputs", ()), "Use Image Sample")
                 if use_image is not None:
@@ -5790,6 +5981,9 @@ def _fbp_sync_shader_image_sources(
                     if not _fbp_effect_values_equal(getattr(use_image, "default_value", None), desired):
                         use_image.default_value = desired
                         source_changed = True
+                source_changed = _fbp_sync_extend_border_inputs(
+                    rig, node, _effect_id, _fbp_shader_image_node(material)
+                ) or source_changed
             if bool(definition.get("uses_source_texel", False)):
                 source_changed = _fbp_sync_source_texel_inputs(
                     rig, node, material=material
@@ -10498,7 +10692,7 @@ def fbp_add_effect(
     if applied and definition.get("kind") in {"SHADER", "GEOMETRY"}:
         mixed_order = _fbp_mixed_effect_tokens(rig)
         if not was_active and not fbp_effect_group_id_for_rig(rig, effect_id, normalize=False):
-            mixed_order = _fbp_order_around_array(mixed_order, effect_id)
+            mixed_order = _fbp_place_new_mesh_effect(mixed_order, effect_id)
         if mixed_order:
             _fbp_apply_mixed_effect_order(rig, mixed_order)
         else:
@@ -12652,6 +12846,7 @@ class FBP_OT_FitShadowCanvas(Operator):
                 except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
                     pass
                 fbp_refresh_aspect_dependent_effect_grids(rig)
+                fbp_refresh_extend_shader_sampling(rig)
                 fbp_sync_mattes_for_source_bounds(
                     rig, scene=getattr(context, "scene", None)
                 )

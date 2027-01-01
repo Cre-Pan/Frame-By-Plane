@@ -1303,12 +1303,10 @@ def set_plane_mesh_extension(rig, left=0.0, right=0.0, bottom=0.0, top=0.0, mode
         else:
             xs = [x0 - (left * base_x), x0, x1, x1 + (right * base_x)]
             ys = [y0 - (bottom * base_y), y0, y1, y1 + (top * base_y)]
-            if mode in {'REPEAT', 'MIRROR', 'TRANSPARENT'}:
-                ux = [u0 - left / 2.0, u0, u1, u1 + right / 2.0]
-                uy = [v0 - bottom / 2.0, v0, v1, v1 + top / 2.0]
-            else:
-                ux = [u0, u0, u1, u1]
-                uy = [v0, v0, v1, v1]
+            # The texture wraps the strips, Edge Pixel included: UVs that keep
+            # going give cells and patterns of the image effects room there.
+            ux = [u0 - left / 2.0, u0, u1, u1 + right / 2.0]
+            uy = [v0 - bottom / 2.0, v0, v1, v1 + top / 2.0]
             x_uvs = [(ux[index], ux[index + 1]) for index in range(3)]
             y_uvs = [(uy[index], uy[index + 1]) for index in range(3)]
         columns = len(xs)

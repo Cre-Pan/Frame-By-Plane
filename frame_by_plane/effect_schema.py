@@ -448,3 +448,11 @@ def effect_group_id(owner):
         return str(owner.get(FBP_EFFECT_GROUP_KEY, "") or "")
     except FBP_DATA_ERRORS:
         return ""
+
+
+# Inputs of the effects that react to the border of the layer, with the value
+# they have on a layer that Extend does not enlarge.
+FBP_BORDER_SOCKETS = (
+    ("Border Left", 0.0), ("Border Right", 1.0),
+    ("Border Bottom", 0.0), ("Border Top", 1.0),
+)

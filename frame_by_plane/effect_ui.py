@@ -177,6 +177,7 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     fbp_effect_ids_for_rig,
     FBP_SOURCE_READING_EFFECT_RANKS,
     fbp_effect_input_source,
+    fbp_mesh_effect_conflict_for_rig,
     fbp_source_reading_effect_covered,
     fbp_effect_instance_animation_item,
     fbp_effect_is_active,
@@ -3831,6 +3832,13 @@ _FBP_IMAGE_SETTINGS_DRAWERS = _fbp_settings_drawer_table((
 ))
 
 
+_MESH_CONFLICT_HINTS = {
+    "MOVE_UP": "Hidden by an effect above that rebuilds the plane. Move this one above it:",
+    "MOVE_DOWN": "An effect below has already replaced the plane. Move this one below it:",
+    "EXCLUSIVE": "Cannot be combined with this effect. Hide one of the two:",
+}
+
+
 def fbp_draw_effect_settings(
     layout, rig, effect_id, selected_count=1, present_count=None, context=None,
     instance_id="", native=False,
@@ -4113,6 +4121,12 @@ def fbp_draw_effect_settings(
                     )
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
+
+    conflict, other_id = fbp_mesh_effect_conflict_for_rig(rig, effect_id)
+    if conflict:
+        hint_row(box, _MESH_CONFLICT_HINTS[conflict], icon="ERROR", alert=True)
+        other_row = box.row(align=True)
+        other_row.label(text=_fbp_effect_display_label(other_id), icon="BLANK1")
 
     if effect_id in FBP_SOURCE_READING_EFFECT_RANKS:
         if fbp_source_reading_effect_covered(rig, effect_id):

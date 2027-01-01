@@ -10,6 +10,8 @@ import math
 import bpy
 
 from .builtin_effects import (
+    _border_distances,
+    _border_sockets,
     ASCII_ATLAS_COLUMNS,
     ASCII_PRESETS,
     STAINED_GLASS_PALETTE,
@@ -796,6 +798,7 @@ def _create_bloom(name):
     _socket(group, "Texel Y", "INPUT", "NodeSocketFloat", default=0.001, minimum=0.0, maximum=1.0)
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
+    _border_sockets(group)
     inp, out = _group_io(group)
     links = group.links
 
@@ -887,11 +890,7 @@ def _create_bloom(name):
     # drawing close to the border would show a straight cut.
     border = _node(group, "ShaderNodeSeparateXYZ", "Bloom Border Coordinates", x, -900)
     links.new(inp.outputs["UV Vector"], border.inputs[0])
-    sides = []
-    for axis, offset in (("X", 0), ("Y", -180)):
-        centered = _math(group, "SUBTRACT", f"Bloom Border Center {axis}", x + 170, -900 + offset, value_1=border.outputs[axis], value_2=0.5)
-        absolute = _math(group, "ABSOLUTE", f"Bloom Border Offset {axis}", x + 340, -900 + offset, centered.outputs[0])
-        sides.append(_math(group, "SUBTRACT", f"Bloom Border Distance {axis}", x + 510, -900 + offset, value_1=0.5, value_2=absolute.outputs[0]).outputs[0])
+    sides = _border_distances(group, inp, border.outputs["X"], border.outputs["Y"], "Bloom", x + 340, -900)
     side_x = _math(group, "MULTIPLY", "Bloom Border Distance X Scaled", x + 680, -900, sides[0], image_aspect.outputs[0])
     nearest = _math(group, "MINIMUM", "Bloom Nearest Border", x + 850, -980, side_x.outputs[0], sides[1])
     fade_width = _math(group, "MULTIPLY_ADD", "Bloom Border Fade Width", x + 680, -1160, inp.outputs["Size"], 0.5, 0.0001)
@@ -926,7 +925,7 @@ def _create_bloom(name):
 
     links.new(final.outputs[0], out.inputs["Color Out"])
     links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     return group
 
 
@@ -2290,6 +2289,8 @@ def _create_stained_glass(name):
     _socket(group, "Debug Mode", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=2.0)
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
+    _border_sockets(group)
+    group["fbp_effect_contract_version"] = 2
     inp, out = _group_io(group)
     inp.location = (-4200, 0)
     out.location = (5200, 0)
@@ -2411,12 +2412,9 @@ def _create_stained_glass(name):
             tap += 1
 
     # Window frame: distance to the plane border in half-widths.
-    ux_inv = _math(group, "SUBTRACT", "Frame Right", 1400, -1700, value_1=1.0, value_2=uv.outputs["X"])
-    uy_inv = _math(group, "SUBTRACT", "Frame Top", 1400, -1860, value_1=1.0, value_2=uv.outputs["Y"])
-    fx = _math(group, "MINIMUM", "Frame X", 1580, -1700, uv.outputs["X"], ux_inv.outputs[0])
-    fy = _math(group, "MINIMUM", "Frame Y", 1580, -1860, uv.outputs["Y"], uy_inv.outputs[0])
-    fy_phys = _math(group, "MULTIPLY", "Frame Y Physical", 1760, -1860, fy.outputs[0], inv_aspect.outputs[0])
-    frame = _math(group, "MINIMUM", "Frame Distance", 1940, -1780, fx.outputs[0], fy_phys.outputs[0])
+    fx, fy = _border_distances(group, inp, uv.outputs["X"], uv.outputs["Y"], "Frame", 1400, -1700)
+    fy_phys = _math(group, "MULTIPLY", "Frame Y Physical", 1760, -1860, fy, inv_aspect.outputs[0])
+    frame = _math(group, "MINIMUM", "Frame Distance", 1940, -1780, fx, fy_phys.outputs[0])
     safe_half = _math(group, "MAXIMUM", "Safe Half Width", 1940, -1960, value_1=half.outputs[0], value_2=0.00001)
     frame_units = _math(group, "DIVIDE", "Frame Half Widths", 2120, -1780, frame.outputs[0], safe_half.outputs[0])
     with_frame = _math(group, "MINIMUM", "Border With Frame", 2300, -1600, nearest, frame_units.outputs[0])

@@ -12,7 +12,7 @@ from pathlib import Path
 import bpy
 
 from .runtime import FBP_DATA_ERRORS
-from .effect_schema import FBP_EFFECT_SCHEMA_VERSION
+from .effect_schema import FBP_BORDER_SOCKETS, FBP_EFFECT_SCHEMA_VERSION
 from .node_sockets import node_input as _input, node_output as _output
 
 from .matrix_presets import (
@@ -126,18 +126,21 @@ BUILTIN_EFFECT_IDS = {
 # (asset id prefix, contract). Stale groups fail _builtin_group_is_complete and
 # fbp_upgrade_stale_effect_groups swaps them when a file is opened.
 _BUILTIN_EFFECT_CONTRACTS = {
+    # The picture border moves with the strips Extend adds (_border_sockets).
+    "EDGE_DISTANCE_MASK": ("frame_by_plane.shader.edge_distance_mask", 2),
+    "STAINED_GLASS": ("frame_by_plane.shader.stained_glass", 2),
     "HALFTONE": ("frame_by_plane.shader.halftone", 2),
     "SLICE_SHIFT": ("frame_by_plane.shader.slice_shift", 2),
-    "PAPER_SHARDS": ("frame_by_plane.paper_shards", 2),
+    "PAPER_SHARDS": ("frame_by_plane.paper_shards", 3),
     # Strands are ribbons bent once and instanced instead of one tube each, and
     # every strand is tested against the image alpha.
-    "FELT_FUZZ": ("frame_by_plane.felt_fuzz", 2),
-    "FIBER_TUFTS": ("frame_by_plane.fiber_tufts", 2),
+    "FELT_FUZZ": ("frame_by_plane.felt_fuzz", 3),
+    "FIBER_TUFTS": ("frame_by_plane.fiber_tufts", 3),
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
-    "FRAME_STACK": ("frame_by_plane.frame_stack", 6),
-    "GLASS": ("frame_by_plane.broken_glass", 2),
+    "FRAME_STACK": ("frame_by_plane.frame_stack", 7),
+    "GLASS": ("frame_by_plane.broken_glass", 3),
     # Tiles at rest stay flat and the back can be closed.
-    "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 3),
+    "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 4),
     # Copies scaled down to nothing are left out.
     "LAYERED_ECHO": ("frame_by_plane.array", 2),
     # The silhouette follows the alpha contour, the edge width no longer
@@ -146,6 +149,13 @@ _BUILTIN_EFFECT_CONTRACTS = {
     # Projects along the layer's depth axis, stays above convex targets and
     # fades out towards Max Distance.
     "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),
+    # They follow the surface the effects below leave, and hand on the pieces
+    # those effects added (_plane_and_pieces).
+    "TEXT_MATRIX": ("frame_by_plane.text_matrix", 2),
+    "SPHERE_SCREEN": ("frame_by_plane.image_solids", 2),
+    "KNIT_CROCHET": ("frame_by_plane.knit_crochet", 2),
+    # The outline is marked as a piece added to the plane.
+    "CUTOUT_OUTLINE": ("frame_by_plane.cutout_outline", 2),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 4),
@@ -162,8 +172,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     # Light Variation, and a despill that only takes out the key's hue.
     "COLOR_MASK": ("frame_by_plane.shader.color_mask", 2),
     "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
-    # Bloom samples the highlights around each pixel and adds its own alpha.
-    "BLOOM": ("frame_by_plane.shader.bloom", 2),
+    # Bloom samples the highlights around each pixel and adds its own alpha; the
+    # halo also reaches the strips Extend adds.
+    "BLOOM": ("frame_by_plane.shader.bloom", 3),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -614,7 +625,135 @@ def _aspect_remesh(group, geometry_socket, level_socket, *, prefix, x, y, triang
     return node.outputs["Geometry"]
 
 
-def _alpha_geometry_mask(group, group_input, *, prefix="Alpha", x=-1500, y=240, keep_partial=False):
+# Set on the faces an effect adds beside the plane as real mesh (outline, fuzz).
+# Instances need no mark: the plane itself is never an instance.
+FBP_PIECE_ATTRIBUTE = "fbp_piece"
+
+
+def _mark_pieces(group, geometry_socket, *, prefix, x, y):
+    """Mark generated faces, so the effects above do not take them for the plane."""
+    mark = _node(group, "GeometryNodeStoreNamedAttribute", f"{prefix} Mark Pieces", x, y)
+    mark.data_type = "BOOLEAN"
+    mark.domain = "FACE"
+    mark.inputs["Name"].default_value = FBP_PIECE_ATTRIBUTE
+    mark.inputs["Value"].default_value = True
+    group.links.new(geometry_socket, mark.inputs["Geometry"])
+    return mark.outputs["Geometry"]
+
+
+def _plane_and_pieces(group, geometry_socket, *, prefix, x, y):
+    """Split the input into the layer's surface and what effects below added to it.
+
+    Effects that replace the surface work on the first and hand on the second.
+    Measured together, the pieces would shift and stretch the image.
+    """
+    links = group.links
+    components = _node(group, "GeometryNodeSeparateComponents", f"{prefix} Input Parts", x, y)
+    piece = _node(group, "GeometryNodeInputNamedAttribute", f"{prefix} Is Piece", x, y - 220)
+    piece.data_type = "BOOLEAN"
+    piece.inputs["Name"].default_value = FBP_PIECE_ATTRIBUTE
+    split = _node(group, "GeometryNodeSeparateGeometry", f"{prefix} Plane Surface", x + 220, y)
+    split.domain = "FACE"
+    pieces = _node(group, "GeometryNodeJoinGeometry", f"{prefix} Pieces Below", x + 440, y - 120)
+    links.new(geometry_socket, components.inputs[0])
+    links.new(components.outputs["Mesh"], split.inputs["Geometry"])
+    links.new(piece.outputs["Attribute"], split.inputs["Selection"])
+    links.new(split.outputs["Selection"], pieces.inputs["Geometry"])
+    links.new(components.outputs["Instances"], pieces.inputs["Geometry"])
+    return split.outputs["Inverted"], pieces.outputs["Geometry"]
+
+
+def _surface_below(group, plane_socket, bounds, *, prefix, x, y):
+    """Look straight down at the plane from each point.
+
+    Returns ``(hit, uv, rise)``: whether there is surface under the point, its
+    ``UVMap`` and how far to move the point along Z to lie on it. Reading the
+    UVs there, instead of from the position in the bounds, keeps the image in
+    place on a folded, cut, cropped or broken plane.
+    """
+    links = group.links
+    position = _node(group, "GeometryNodeInputPosition", f"{prefix} Ray Point", x, y)
+    parts = _node(group, "ShaderNodeSeparateXYZ", f"{prefix} Ray Point Parts", x + 200, y)
+    upper = _node(group, "ShaderNodeSeparateXYZ", f"{prefix} Ray Upper Bound", x, y - 180)
+    lower = _node(group, "ShaderNodeSeparateXYZ", f"{prefix} Ray Lower Bound", x, y - 340)
+    start_z = _math(group, "ADD", f"{prefix} Ray Start Height", x + 200, y - 180, value_1=upper.outputs["Z"], value_2=0.01)
+    depth = _math(group, "SUBTRACT", f"{prefix} Ray Depth", x + 200, y - 340, upper.outputs["Z"], lower.outputs["Z"])
+    length = _math(group, "ADD", f"{prefix} Ray Length", x + 400, y - 340, value_1=depth.outputs[0], value_2=0.02)
+    start = _node(group, "ShaderNodeCombineXYZ", f"{prefix} Ray Start", x + 400, y)
+    uv = _node(group, "GeometryNodeInputNamedAttribute", f"{prefix} Surface UVMap", x + 400, y + 180)
+    uv.data_type = "FLOAT_VECTOR"
+    uv.inputs["Name"].default_value = "UVMap"
+    ray = _node(group, "GeometryNodeRaycast", f"{prefix} Surface Below", x + 620, y)
+    ray.data_type = "FLOAT_VECTOR"
+    ray.inputs["Ray Direction"].default_value = (0.0, 0.0, -1.0)
+    hit = _node(group, "ShaderNodeSeparateXYZ", f"{prefix} Surface Point", x + 840, y - 160)
+    rise = _math(group, "SUBTRACT", f"{prefix} Surface Rise", x + 1040, y - 160, hit.outputs["Z"], parts.outputs["Z"])
+    found = _math(group, "MULTIPLY", f"{prefix} Surface Rise If Found", x + 1240, y - 160, rise.outputs[0], ray.outputs["Is Hit"])
+    links.new(position.outputs["Position"], parts.inputs[0])
+    links.new(bounds.outputs["Max"], upper.inputs[0])
+    links.new(bounds.outputs["Min"], lower.inputs[0])
+    links.new(parts.outputs["X"], start.inputs["X"])
+    links.new(parts.outputs["Y"], start.inputs["Y"])
+    links.new(start_z.outputs[0], start.inputs["Z"])
+    links.new(plane_socket, ray.inputs["Target Geometry"])
+    links.new(uv.outputs["Attribute"], _input(ray, "Attribute"))
+    links.new(start.outputs[0], ray.inputs["Source Position"])
+    links.new(length.outputs[0], ray.inputs["Ray Length"])
+    links.new(ray.outputs["Hit Position"], hit.inputs[0])
+    return ray.outputs["Is Hit"], _output(ray, "Attribute"), found.outputs[0]
+
+
+_CRYSTAL_MATERIAL_ATTRIBUTES = (
+    ("fbp_crystal_color", "FLOAT_COLOR"),
+    ("fbp_crystal_influence", "FLOAT"),
+    ("fbp_crystal_pattern", "FLOAT"),
+    ("fbp_crystal_depth", "FLOAT"),
+    ("fbp_crystal_local", "FLOAT_VECTOR"),
+    ("fbp_crystal_axis", "FLOAT_VECTOR"),
+    ("fbp_crystal_edge", "FLOAT_VECTOR"),
+)
+
+
+def _keep_crystal_material(group, mesh_socket, source_socket, *, prefix, x, y):
+    """Copy what the Crystal material reads from a crystal below onto a rebuilt mesh.
+
+    The rebuilt faces keep the Crystal material but not its attributes, and it
+    renders black without them. Without a crystal below nothing is added.
+    """
+    links = group.links
+    geometry = mesh_socket
+    reads = []
+    for index, (name, data_type) in enumerate(_CRYSTAL_MATERIAL_ATTRIBUTES):
+        value = _node(group, "GeometryNodeInputNamedAttribute", f"{prefix} {name}", x, y - 180 * index)
+        value.data_type = data_type
+        value.inputs["Name"].default_value = name
+        reads.append(value)
+        sample = _node(group, "GeometryNodeSampleNearestSurface", f"{prefix} Sample {name}", x + 220, y - 180 * index)
+        sample.data_type = data_type
+        store = _node(group, "GeometryNodeStoreNamedAttribute", f"{prefix} Store {name}", x + 440 + 200 * index, y)
+        store.data_type = data_type
+        store.domain = "POINT"
+        store.inputs["Name"].default_value = name
+        links.new(source_socket, sample.inputs["Mesh"])
+        links.new(value.outputs["Attribute"], sample.inputs["Value"])
+        links.new(geometry, store.inputs["Geometry"])
+        links.new(sample.outputs["Value"], store.inputs["Value"])
+        geometry = store.outputs["Geometry"]
+    has_crystal = _node(group, "GeometryNodeSampleIndex", f"{prefix} Has Crystal", x, y + 220)
+    has_crystal.data_type = "BOOLEAN"
+    links.new(source_socket, has_crystal.inputs["Geometry"])
+    links.new(reads[0].outputs["Exists"], has_crystal.inputs["Value"])
+    switch = _node(group, "GeometryNodeSwitch", f"{prefix} Keep Crystal", x + 2000, y)
+    switch.input_type = "GEOMETRY"
+    links.new(has_crystal.outputs["Value"], switch.inputs["Switch"])
+    links.new(mesh_socket, switch.inputs["False"])
+    links.new(geometry, switch.inputs["True"])
+    return switch.outputs["Output"]
+
+
+def _alpha_geometry_mask(
+    group, group_input, *, prefix="Alpha", x=-1500, y=240, keep_partial=False, scatter=False,
+):
     """Build the shared image-alpha to temporary mesh contract.
 
     The returned mesh is an aspect-balanced copy with transparent faces
@@ -626,12 +765,28 @@ def _alpha_geometry_mask(group, group_input, *, prefix="Alpha", x=-1500, y=240, 
     of its corners is opaque. Scatter effects need this so the edge of the
     silhouette is not left empty; they then drop the stray points themselves
     with ``_drop_transparent_points``.
+
+    ``scatter`` reads a surface already shaped by an effect below as it is: the
+    coarse copy would miss the shards of Broken Glass and float off a wave.
     """
     links = group.links
+    plane = None
+    if scatter:
+        plane, _pieces = _plane_and_pieces(group, group_input.outputs["Geometry"], prefix=prefix, x=x - 700, y=y)
     remeshed = _aspect_remesh(
-        group, group_input.outputs["Geometry"], group_input.outputs["Alpha Resolution"],
+        group, plane or group_input.outputs["Geometry"], group_input.outputs["Alpha Resolution"],
         prefix=f"{prefix} Alpha", x=x, y=y, triangulate=False,
     )
+    if scatter:
+        size = _node(group, "GeometryNodeAttributeDomainSize", f"{prefix} Surface Size", x, y + 220)
+        shaped = _math(group, "GREATER_THAN", f"{prefix} Surface Is Shaped", x + 200, y + 220, value_1=_output(size, "Face Count", 2), value_2=1.0)
+        choose = _node(group, "GeometryNodeSwitch", f"{prefix} Surface To Cover", x + 400, y + 120)
+        choose.input_type = "GEOMETRY"
+        links.new(plane, size.inputs["Geometry"])
+        links.new(shaped.outputs[0], choose.inputs["Switch"])
+        links.new(remeshed, choose.inputs["False"])
+        links.new(plane, choose.inputs["True"])
+        remeshed = choose.outputs["Output"]
     named_uv = _node(group, "GeometryNodeInputNamedAttribute", f"{prefix} UVMap", x, y - 360)
     try:
         named_uv.data_type = "FLOAT_VECTOR"
@@ -1538,6 +1693,32 @@ def _periodic_line(group, coordinate_socket, scale_socket, width_socket, prefix,
     line.use_clamp = True
     return line.outputs[0]
 
+
+
+def _border_sockets(group):
+    """Add the UV position of the four layer borders, 0 and 1 without Extend.
+
+    The add-on moves them to the outer edge of the strips Extend adds
+    (``_fbp_sync_extend_border_inputs``). Call it after every other socket:
+    saved files match sockets by their creation number.
+    """
+    for name, default in FBP_BORDER_SOCKETS:
+        _socket(group, name, "INPUT", "NodeSocketFloat", default=default)
+
+
+def _border_distances(group, inp, x_socket, y_socket, prefix, x, y):
+    """Return the UV distance to the nearest vertical and horizontal border."""
+    result = []
+    for index, (axis, socket, low, high) in enumerate((
+        ("X", x_socket, "Border Left", "Border Right"),
+        ("Y", y_socket, "Border Bottom", "Border Top"),
+    )):
+        row = y - index * 180
+        from_low = _math(group, "SUBTRACT", f"{prefix} {low} Distance", x, row, socket, inp.outputs[low])
+        from_high = _math(group, "SUBTRACT", f"{prefix} {high} Distance", x, row - 80, inp.outputs[high], socket)
+        nearest = _math(group, "MINIMUM", f"{prefix} {axis} Border Distance", x + 170, row, from_low.outputs[0], from_high.outputs[0])
+        result.append(nearest.outputs[0])
+    return result
 
 
 def _rim_image_sample(group, uv_output, vector_offset, name, x, y):
