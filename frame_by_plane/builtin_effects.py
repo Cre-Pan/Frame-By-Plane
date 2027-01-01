@@ -97,6 +97,7 @@ BUILTIN_EFFECT_IDS = {
     "WIND_BENDER",
     "CUTOUT_OUTLINE",
     "THICKNESS",
+    "FELT_FUZZ",
     "FIBER_TUFTS",
     "PAPER_SHARDS",
     "SPHERE_SCREEN",
@@ -128,6 +129,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "HALFTONE": ("frame_by_plane.shader.halftone", 2),
     "SLICE_SHIFT": ("frame_by_plane.shader.slice_shift", 2),
     "PAPER_SHARDS": ("frame_by_plane.paper_shards", 2),
+    # Strands are ribbons bent once and instanced instead of one tube each, and
+    # every strand is tested against the image alpha.
+    "FELT_FUZZ": ("frame_by_plane.felt_fuzz", 2),
     "FIBER_TUFTS": ("frame_by_plane.fiber_tufts", 2),
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
     "FRAME_STACK": ("frame_by_plane.frame_stack", 5),
@@ -2815,6 +2819,7 @@ def create_builtin_effect_group(effect_id, definition, asset_dir):
         "WIND_BENDER": lambda: _create_wind_bender(canonical_name),
         "CUTOUT_OUTLINE": lambda: _create_cutout_outline(canonical_name),
         "THICKNESS": lambda: _create_extrude(canonical_name),
+        "FELT_FUZZ": lambda: _create_felt_fuzz(canonical_name),
         "FIBER_TUFTS": lambda: _create_fiber_tufts(canonical_name),
         "PAPER_SHARDS": lambda: _create_paper_shards(canonical_name),
         "SPHERE_SCREEN": lambda: _create_sphere_screen(canonical_name),
@@ -2956,6 +2961,7 @@ from .builtin_effects_geometry import (  # noqa: E402
     _create_crystal,
     _create_cutout_outline,
     _create_extrude,
+    _create_felt_fuzz,
     _create_fiber_tufts,
     _create_frame_stack,
     _create_glass,

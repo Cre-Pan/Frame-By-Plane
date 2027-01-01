@@ -5,6 +5,8 @@ builders, reloads this module with itself and dispatches to them from
 ``create_builtin_effect_group``.
 """
 
+import math
+
 import bpy
 
 from .builtin_effects import (
@@ -269,6 +271,223 @@ def _create_text_matrix(name):
     links.new(join_output.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_text_matrix_uv_version"] = 3
     group["fbp_text_matrix_rows_version"] = 1
+    return group
+
+
+def _create_felt_fuzz(name):
+    """Curled felt strands over the opaque pixels, joined to the untouched plane.
+
+    A strand is bent once and instanced: the curl phase that varies over the
+    surface is only a turn around the strand's own axis. Thin strands are flat
+    ribbons (4 triangles at the default subdivisions, where a tube takes 12)
+    in a few twisted variants, so none of the fuzz vanishes edge-on.
+    """
+    twists = 8
+    group = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    # Same order as the group of earlier versions: a saved modifier finds its
+    # inputs, and their keyframes, by position.
+    _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
+    _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
+    _socket(group, "Render Density", "INPUT", "NodeSocketFloat", default=50000.0, minimum=0.0, maximum=3000000.0)
+    _socket(group, "Viewport %", "INPUT", "NodeSocketFloat", default=0.05, minimum=0.0, maximum=1.0)
+    _socket(group, "Fuzz Length", "INPUT", "NodeSocketFloat", default=0.04, minimum=0.0, maximum=10.0)
+    _socket(group, "Subdivisions", "INPUT", "NodeSocketInt", default=3, minimum=2, maximum=64)
+    _socket(group, "Fuzz Radius", "INPUT", "NodeSocketFloat", default=0.0005, minimum=0.00001, maximum=1.0)
+    _socket(group, "Curl Amount", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=600.0)
+    _socket(group, "Seed", "INPUT", "NodeSocketInt", default=0, minimum=0, maximum=2147483647)
+    _socket(group, "Fuzz Material", "INPUT", "NodeSocketMaterial")
+    _socket(group, "Alpha Threshold", "INPUT", "NodeSocketFloat", default=0.05, minimum=0.0, maximum=1.0)
+    _socket(group, "Alpha Resolution", "INPUT", "NodeSocketInt", default=5, minimum=0, maximum=6)
+    _socket(group, "Use Alpha Mask", "INPUT", "NodeSocketBool", default=True)
+    _socket(group, "Spread", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.570796)
+    inp, out = _group_io(group)
+    links = group.links
+
+    # Sampling grid. It is never rendered; a plane an earlier effect already
+    # subdivided only gets the missing levels.
+    subdivide = _node(group, "GeometryNodeSubdivideMesh", "Fuzz Sampling Grid", -2000, 700)
+    links.new(inp.outputs["Geometry"], subdivide.inputs["Mesh"])
+    links.new(inp.outputs["Alpha Resolution"], subdivide.inputs["Level"])
+    from .adaptive_subdivision import patch_adaptive_subdivision
+    patch_adaptive_subdivision(group)
+
+    named_uv = _node(group, "GeometryNodeInputNamedAttribute", "Fuzz UVMap", -2400, 200)
+    named_uv.data_type = "FLOAT_VECTOR"
+    named_uv.inputs["Name"].default_value = "UVMap"
+    image_texture = _node(group, "GeometryNodeImageTexture", "FBP Alpha Image Texture", -2200, 200)
+    image_texture["fbp_alpha_image_node"] = True
+    image_texture.extension = "EXTEND"
+    image_texture.interpolation = "Linear"
+    links.new(_output(named_uv, "Attribute", 0), _input(image_texture, "Vector"))
+    opaque = _math(group, "GREATER_THAN", "Fuzz Opaque Pixel", -1960, 200, _output(image_texture, "Alpha"), inp.outputs["Alpha Threshold"])
+    mask_off = _math(group, "SUBTRACT", "Fuzz Mask Off", -1960, 20, value_1=1.0, value_2=inp.outputs["Use Alpha Mask"])
+    visible = _math(group, "MAXIMUM", "Fuzz Visible", -1780, 200, opaque.outputs[0], mask_off.outputs[0])
+
+    # Read on a face, a point value is the mean of the corners. Passing the
+    # mask through faces and points again grows it by one ring, so lines
+    # thinner than a cell are not skipped.
+    source = visible.outputs[0]
+    on_domain = {}
+    for label, domain in (("Corner", "POINT"), ("Face", "FACE"), ("Grown", "POINT")):
+        node = _node(group, "GeometryNodeFieldOnDomain", f"Fuzz {label} Mask", -1600 + 180 * len(on_domain), 200)
+        node.data_type = "FLOAT"
+        node.domain = domain
+        links.new(source, _input(node, "Value"))
+        source = on_domain[label] = _output(node, "Value")
+    near_opaque = _math(group, "GREATER_THAN", "Fuzz Near Opaque", -1040, 200, value_1=source, value_2=0.0)
+
+    face_area = _node(group, "GeometryNodeInputMeshFaceArea", "Fuzz Face Area", -1600, -40)
+    opaque_area = _math(group, "MULTIPLY", "Fuzz Opaque Face Area", -1240, -40, face_area.outputs[0], on_domain["Corner"])
+    # Thin or tiny shapes can measure almost nothing; the floor bounds how many
+    # points are scattered only to be dropped.
+    floor_area = _math(group, "MULTIPLY", "Fuzz Near Face Area", -1240, -200, face_area.outputs[0], near_opaque.outputs[0])
+    totals = []
+    for label, field, y in (("Opaque", opaque_area, 480), ("Near", floor_area, 160)):
+        total = _node(group, "GeometryNodeAttributeStatistic", f"Fuzz {label} Area", -860, y)
+        total.data_type = "FLOAT"
+        total.domain = "FACE"
+        links.new(subdivide.outputs["Mesh"], total.inputs["Geometry"])
+        links.new(field.outputs[0], _input(total, "Attribute"))
+        totals.append(_output(total, "Sum"))
+    least_area = _math(group, "MULTIPLY", "Fuzz Least Area", -660, 160, value_1=totals[1], value_2=0.1)
+    area = _math(group, "MAXIMUM", "Fuzz Area", -480, 400, totals[0], least_area.outputs[0])
+    safe_area = _math(group, "MAXIMUM", "Fuzz Safe Area", -300, 400, value_1=area.outputs[0], value_2=1e-9)
+    strand_count = _instanced_effect_density(group, inp, prefix="Fuzz", x=-720, y=960)
+    density = _math(group, "DIVIDE", "Fuzz Count To Density", -120, 500, strand_count, safe_area.outputs[0])
+
+    distribute = _node(group, "GeometryNodeDistributePointsOnFaces", "Distribute Fibers", 80, 700)
+    distribute.distribute_method = "RANDOM"
+    links.new(subdivide.outputs["Mesh"], distribute.inputs["Mesh"])
+    links.new(near_opaque.outputs[0], distribute.inputs["Selection"])
+    links.new(density.outputs[0], distribute.inputs["Density"])
+    links.new(inp.outputs["Seed"], distribute.inputs["Seed"])
+    hidden = _math(group, "SUBTRACT", "Fuzz Hidden", 80, 400, value_1=1.0, value_2=visible.outputs[0])
+    strands = _node(group, "GeometryNodeDeleteGeometry", "Drop Transparent Strands", 300, 700)
+    strands.domain = "POINT"
+    links.new(distribute.outputs["Points"], strands.inputs["Geometry"])
+    links.new(hidden.outputs[0], strands.inputs["Selection"])
+
+    # One strand, bent into a helix that opens from the root.
+    end = _node(group, "ShaderNodeCombineXYZ", "Fiber Length", -2000, -500)
+    links.new(inp.outputs["Fuzz Length"], end.inputs["Z"])
+    line = _node(group, "GeometryNodeCurvePrimitiveLine", "Fiber Line", -1800, -500)
+    links.new(end.outputs[0], line.inputs["End"])
+    resample = _node(group, "GeometryNodeResampleCurve", "Fiber Subdivisions", -1600, -500)
+    links.new(line.outputs["Curve"], resample.inputs["Curve"])
+    links.new(inp.outputs["Subdivisions"], resample.inputs["Count"])
+    spline = _node(group, "GeometryNodeSplineParameter", "Root to Tip", -2200, -760)
+    factor = _output(spline, "Factor")
+    turns = _math(group, "MULTIPLY", "Curl Angle", -2000, -760, factor, inp.outputs["Curl Amount"])
+    angle = _math(group, "MULTIPLY", "Turns to Radians", -1820, -760, value_1=turns.outputs[0], value_2=math.tau)
+    curl_limit = _math(group, "MINIMUM", "Curl Radius Limit", -2200, -960, value_1=inp.outputs["Curl Amount"], value_2=1.0)
+    length_radius = _math(group, "MULTIPLY", "Length Radius", -2200, -1120, value_1=inp.outputs["Fuzz Length"], value_2=0.18)
+    curl_radius = _math(group, "MULTIPLY", "Curl Radius", -2000, -1000, length_radius.outputs[0], curl_limit.outputs[0])
+    opening = _math(group, "MULTIPLY", "Anchor Root", -1820, -960, curl_radius.outputs[0], factor)
+    offset = _node(group, "ShaderNodeCombineXYZ", "Helix Offset", -1260, -800)
+    for axis, operation, y in (("X", "COSINE", -700), ("Y", "SINE", -880)):
+        wave = _math(group, operation, f"Curl {axis}", -1640, y, angle.outputs[0])
+        scaled = _math(group, "MULTIPLY", f"{axis} Offset", -1450, y, wave.outputs[0], opening.outputs[0])
+        links.new(scaled.outputs[0], offset.inputs[axis])
+    curl = _node(group, "GeometryNodeSetPosition", "Curl Fibers", -1060, -500)
+    links.new(resample.outputs["Curve"], curl.inputs["Geometry"])
+    links.new(offset.outputs[0], curl.inputs["Offset"])
+
+    variants = _node(group, "GeometryNodeDuplicateElements", "Fiber Twist Variants", -860, -500)
+    variants.domain = "SPLINE"
+    variants.inputs["Amount"].default_value = twists
+    links.new(curl.outputs["Geometry"], variants.inputs["Geometry"])
+    twist = _math(group, "MULTIPLY", "Fiber Twist", -860, -720, value_1=_output(variants, "Duplicate Index"), value_2=math.pi / twists)
+    tilt = _node(group, "GeometryNodeSetCurveTilt", "Twist Fibers", -660, -500)
+    links.new(variants.outputs["Geometry"], tilt.inputs["Curve"])
+    links.new(twist.outputs[0], tilt.inputs["Tilt"])
+    split = _node(group, "GeometryNodeSplitToInstances", "Split Fiber Variants", -460, -500)
+    split.domain = "CURVE"
+    index = _node(group, "GeometryNodeInputIndex", "Fiber Variant Index", -660, -720)
+    links.new(tilt.outputs["Curve"], _input(split, "Geometry"))
+    links.new(index.outputs[0], split.inputs["Group ID"])
+
+    # The ribbon is as wide as the tube looks on average. Yarn-like strands
+    # keep the tube, because there a flat shape would show.
+    half_width = _math(group, "MULTIPLY", "Ribbon Half Width", -1060, -1000, value_1=inp.outputs["Fuzz Radius"], value_2=1.3)
+    other_side = _math(group, "MULTIPLY", "Ribbon Other Side", -880, -1100, value_1=half_width.outputs[0], value_2=-1.0)
+    ribbon = _node(group, "GeometryNodeCurvePrimitiveLine", "Ribbon Profile", -480, -1000)
+    for socket_name, side, y in (("Start", half_width, -960), ("End", other_side, -1100)):
+        point = _node(group, "ShaderNodeCombineXYZ", f"Ribbon {socket_name}", -680, y)
+        links.new(side.outputs[0], point.inputs["X"])
+        links.new(point.outputs[0], ribbon.inputs[socket_name])
+    tube = _node(group, "GeometryNodeCurvePrimitiveCircle", "Fiber Profile", -480, -1240)
+    tube.inputs["Resolution"].default_value = 3
+    links.new(inp.outputs["Fuzz Radius"], tube.inputs["Radius"])
+    is_yarn = _math(group, "GREATER_THAN", "Fiber Is Yarn", -480, -820, value_1=inp.outputs["Fuzz Radius"], value_2=0.002)
+    profile = _node(group, "GeometryNodeSwitch", "Ribbon or Tube", -260, -900)
+    profile.input_type = "GEOMETRY"
+    links.new(is_yarn.outputs[0], profile.inputs["Switch"])
+    links.new(ribbon.outputs["Curve"], profile.inputs["False"])
+    links.new(tube.outputs["Curve"], profile.inputs["True"])
+    strand_mesh = _node(group, "GeometryNodeCurveToMesh", "Fiber Mesh", -60, -500)
+    links.new(split.outputs["Instances"], strand_mesh.inputs["Curve"])
+    links.new(profile.outputs["Output"], strand_mesh.inputs["Profile Curve"])
+    material = _node(group, "GeometryNodeSetMaterial", "Plane Material on Fuzz", 140, -500)
+    links.new(strand_mesh.outputs["Mesh"], material.inputs["Geometry"])
+    links.new(inp.outputs["Fuzz Material"], material.inputs["Material"])
+
+    # Neighbouring strands curl alike: the phase is a smooth noise.
+    noise = _node(group, "ShaderNodeTexNoise", "Random Curl Phase", 80, 180)
+    noise.noise_dimensions = "4D"
+    noise.inputs["Scale"].default_value = 11.0
+    noise.inputs["Detail"].default_value = 0.0
+    noise.inputs["Roughness"].default_value = 0.0
+    position = _node(group, "GeometryNodeInputPosition", "Fiber Position", -120, 180)
+    links.new(position.outputs[0], noise.inputs["Vector"])
+    links.new(inp.outputs["Seed"], noise.inputs["W"])
+    phase = _math(group, "MULTIPLY", "Phase to Radians", 280, 180, value_1=noise.outputs[0], value_2=math.tau)
+    phase_euler = _node(group, "ShaderNodeCombineXYZ", "Curl Phase Euler", 460, 180)
+    links.new(phase.outputs[0], phase_euler.inputs["Z"])
+
+    minus_spread = _math(group, "MULTIPLY", "Fuzz Opposite Spread", 80, -80, value_1=inp.outputs["Spread"], value_2=-1.0)
+    lean = _node(group, "FunctionNodeRandomValue", "Fuzz Lean", 460, -60)
+    lean.data_type = "FLOAT_VECTOR"
+    for socket_name, side, y in (("Min", minus_spread.outputs[0], -60), ("Max", inp.outputs["Spread"], -220)):
+        bound = _node(group, "ShaderNodeCombineXYZ", f"Fuzz Lean {socket_name}", 280, y)
+        links.new(side, bound.inputs["X"])
+        links.new(side, bound.inputs["Y"])
+        links.new(bound.outputs[0], _input(lean, socket_name))
+    links.new(inp.outputs["Seed"], _input(lean, "Seed"))
+    rotation = distribute.outputs["Rotation"]
+    for label, euler, y in (("Lean", _output(lean, "Value"), -60), ("Curl Phase", phase_euler.outputs[0], 180)):
+        turn = _node(group, "FunctionNodeEulerToRotation", f"Fuzz {label} Rotation", 660, y)
+        links.new(euler, turn.inputs["Euler"])
+        rotate = _node(group, "FunctionNodeRotateRotation", f"Apply Fuzz {label}", 860, y)
+        rotate.rotation_space = "LOCAL"
+        links.new(rotation, rotate.inputs["Rotation"])
+        links.new(turn.outputs[0], rotate.inputs["Rotate By"])
+        rotation = rotate.outputs[0]
+
+    variant = _node(group, "FunctionNodeRandomValue", "Fiber Variant", 660, -260)
+    variant.data_type = "INT"
+    _input(variant, "Min").default_value = 0
+    _input(variant, "Max").default_value = twists - 1
+    links.new(inp.outputs["Seed"], _input(variant, "Seed"))
+    instance = _node(group, "GeometryNodeInstanceOnPoints", "Instance Fibers", 1080, 700)
+    instance.inputs["Pick Instance"].default_value = True
+    links.new(strands.outputs["Geometry"], instance.inputs["Points"])
+    links.new(material.outputs["Geometry"], instance.inputs["Instance"])
+    links.new(_output(variant, "Value"), instance.inputs["Instance Index"])
+    links.new(rotation, instance.inputs["Rotation"])
+    # Realized on purpose: the strands read the plane material through their own
+    # UVMap, and full-size renders trace one mesh faster than many instances.
+    realize = _node(group, "GeometryNodeRealizeInstances", "Realize Fibers", 1280, 700)
+    links.new(instance.outputs["Instances"], realize.inputs["Geometry"])
+
+    join = _node(group, "GeometryNodeJoinGeometry", "Join Base and Fuzz", 1480, 700)
+    join["fbp_preserve_unmasked_geometry"] = True
+    links.new(inp.outputs["Geometry"], join.inputs["Geometry"])
+    links.new(realize.outputs["Geometry"], join.inputs["Geometry"])
+    links.new(join.outputs["Geometry"], out.inputs["Geometry"])
+    # The strands carry the mask, so the generic alpha patch has nothing to add.
+    from .geometry_nodes import FBP_ALPHA_MASK_PATCH_VERSION
+    group["fbp_alpha_mask_patch_version"] = FBP_ALPHA_MASK_PATCH_VERSION
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
