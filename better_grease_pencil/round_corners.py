@@ -14,6 +14,8 @@ open strokes are never rounded.
 
 from __future__ import annotations
 
+from math import radians
+
 import bpy
 from bpy.props import EnumProperty, FloatProperty, IntProperty
 from bpy.types import Operator
@@ -42,6 +44,9 @@ _HANDLE_NAMES = ("position", "handle_left", "handle_right", "handle_type_left", 
 # A corner reaches at most this share of a side whose other end is not
 # rounded, and half of a side rounded at both ends.
 _SIDE_LIMIT = 0.98
+# Points turning less than this (degrees) already look smooth: rounding them
+# would only multiply the points, 26 times over at every repeat.
+_SMOOTH_TURN = 8.0
 # Width change per pixel of mouse movement, as a share of the precision.
 _PRECISION = 0.1
 
@@ -190,6 +195,15 @@ def _corner_points_3d(a, v, b, corner_type, corner_points, curve_type, circle=0.
     ]
 
 
+def _turns(before, after):
+    """Whether the path really turns where cubic ``before`` meets ``after``."""
+    incoming = before[3] - (before[2] if (before[3] - before[2]).length > 1.0e-7 else before[0])
+    outgoing = (after[1] if (after[1] - after[0]).length > 1.0e-7 else after[3]) - after[0]
+    if incoming.length < 1.0e-9 or outgoing.length < 1.0e-9:
+        return False
+    return incoming.angle(outgoing) >= radians(_SMOOTH_TURN)
+
+
 def round_stroke(stroke, corners, width, corner_type, corner_points):
     """``stroke`` (from read_stroke) with the points ``corners`` rounded.
 
@@ -205,6 +219,7 @@ def round_stroke(stroke, corners, width, corner_type, corner_points):
         return None
     corners = {i for i in corners if cyclic or 0 < i < count - 1}
     segments = [_segment(points, i, bezier) for i in range(count if cyclic else count - 1)]
+    corners = {i for i in corners if _turns(segments[(i - 1) % count], segments[i])}
     lengths = [(s[3] - s[0]).length for s in segments]
     # How far each corner reaches: the same along both its sides.
     reach = {}
@@ -391,12 +406,16 @@ class BGP_OT_GPRoundCorners(Operator):
                     targets.append((drawing, index, stroke, corners))
         return targets
 
-    def _apply(self, targets):
+    def _apply(self, targets, restore=False):
+        """Round ``targets``; ``restore`` undoes an earlier width of the same drag."""
         changed = 0
         for drawing, index, stroke, corners in targets:
             rounded = round_stroke(stroke, corners, self.width, self.corner_type, self.corner_points)
-            write_stroke(drawing, index, rounded if rounded is not None else stroke)
-            changed += rounded is not None
+            if rounded is not None:
+                write_stroke(drawing, index, rounded)
+                changed += 1
+            elif restore:
+                write_stroke(drawing, index, stroke)
         return changed
 
     def execute(self, context):
@@ -446,7 +465,7 @@ class BGP_OT_GPRoundCorners(Operator):
 
     def _update(self, context):
         try:
-            self._apply(self._targets)
+            self._apply(self._targets, restore=True)
         except DATA_ERRORS as exc:
             warn_once("round_corners.modal", "Round Corners could not change the strokes", exc)
         tip = bpy.app.translations.pgettext_iface
