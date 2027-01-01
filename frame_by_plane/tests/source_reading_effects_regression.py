@@ -107,7 +107,8 @@ def test_unloaded_sequence_size(rig):
     for socket in ("Texel X", "Texel Y"):
         node.inputs[socket].default_value = 1.0
     geo._fbp_plane_materials(rig)[0]["fbp_shader_chain_wiring_version"] = 4
-    geo.fbp_repair_effect_assets(rig)
+    assert geo.fbp_upgrade_shader_chains() == 1
+    assert geo.fbp_upgrade_shader_chains() == 0
     assert texel(rig, "EDGE_DETECT")[1] == size
     for effect_id in ("DEPTH_BLUR", "DITHER", "EDGE_DETECT"):
         geo.fbp_remove_effect(rig, effect_id)

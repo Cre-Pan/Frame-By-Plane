@@ -10721,6 +10721,36 @@ def fbp_resync_geometry_effects():
     return synced
 
 
+def fbp_upgrade_shader_chains():
+    """Rewire layers saved with an older shader evaluation order.
+
+    The Effects panel repairs only the layer it shows; the others would keep
+    the old result until somebody selects them.
+    """
+    upgraded = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()):
+        if not getattr(rig, "is_fbp_control", False):
+            continue
+        try:
+            outdated = any(
+                int(material.get("fbp_shader_chain_wiring_version", 0) or 0) < FBP_SHADER_CHAIN_WIRING_VERSION
+                and _fbp_shader_effect_nodes(material)
+                for material in _fbp_plane_materials(rig)
+            )
+            if not outdated or not fbp_repair_effect_assets(rig):
+                continue
+            upgraded += 1
+            # Mixed stacks hold copies of the layer material: copy it again.
+            owner_id = _fbp_effect_stack_owner_id(rig)
+            for material in tuple(bpy.data.materials) if owner_id else ():
+                if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner_id:
+                    material["fbp_effect_composite_signature"] = ""
+            _fbp_sync_mixed_effect_pipeline(rig)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn(f"Could not update the effect chain of {getattr(rig, 'name', 'a layer')}", exc)
+    return upgraded
+
+
 def fbp_rewire_upgraded_shader_effects(effect_ids):
     """Connect swapped shader groups that gained sockets or settings.
 
