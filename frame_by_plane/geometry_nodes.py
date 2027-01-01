@@ -10774,6 +10774,47 @@ def fbp_resync_geometry_effects():
     return synced
 
 
+def fbp_rewire_upgraded_shader_effects(effect_ids):
+    """Connect swapped shader groups that gained sockets or settings.
+
+    A group swap keeps the links of the old sockets only. An effect that now
+    reads the layer's pixels, writes its alpha or has new settings needs its
+    material wired again and its Modifiers-panel inputs rebuilt.
+    """
+    from .effect_shells import fbp_shell_rebuild_if_outdated
+    shader_ids = [
+        effect_id for effect_id in effect_ids or ()
+        if fbp_effect_definition(effect_id).get("kind") == "SHADER"
+    ]
+    rewired = 0
+    for rig in tuple(getattr(bpy.data, "objects", ()) or ()) if shader_ids else ():
+        for effect_id in shader_ids:
+            definition = fbp_effect_definition(effect_id)
+            key = str(definition.get("enabled_key", "") or "")
+            try:
+                if not key or not rig.get(key, False):
+                    continue
+                alpha_name = str(definition.get("alpha_output_socket", "") or "")
+                outputs = [
+                    _fbp_node_socket(node.outputs, alpha_name)
+                    for node in _fbp_find_shader_effect_nodes_for_rig(rig, effect_id)
+                ] if alpha_name else []
+                unwired = any(socket is not None and not socket.is_linked for socket in outputs)
+                if unwired:
+                    rewired += bool(fbp_apply_shader_effect(rig, effect_id, sync_items=False))
+                rewired += bool(fbp_shell_rebuild_if_outdated(rig, effect_id))
+                if unwired:
+                    # Mixed stacks hold copies of the layer material: copy it again.
+                    owner_id = _fbp_effect_stack_owner_id(rig)
+                    for material in tuple(bpy.data.materials) if owner_id else ():
+                        if str(material.get("fbp_effect_composite_owner_id", "") or "") == owner_id:
+                            material["fbp_effect_composite_signature"] = ""
+                    _fbp_sync_mixed_effect_pipeline(rig)
+            except FBP_DATA_ERRORS as exc:
+                fbp_warn(f"Could not reconnect {definition.get('label', effect_id)}", exc)
+    return rewired
+
+
 def fbp_remove_effect(rig, effect_id, *, sync_items=True):
     effect_id = fbp_normalize_effect_id(effect_id)
     removed_gp_canvas = None

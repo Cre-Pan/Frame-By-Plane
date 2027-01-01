@@ -16,6 +16,8 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Effects no longer change place in the stack by themselves:** when image and mesh effects were mixed on a layer, an effect copied to other layers could move to another position at the next refresh, which changed the look of the layer.
 - **Recolor, Gradient Map and Gradient Light show all their settings with several layers selected:** their panel stopped at the Color Ramp with an error, and edits of the ramp were not copied to the other selected layers.
 
+- **Bloom has a real glow:** it only tinted the bright areas. Now the light of the highlights spreads around them and past the edges of the drawing, in Cycles and EEVEE. New Size and Samples settings and three presets (Soft Glow, Neon, Street Lamp). Glow Color tints the color of the highlights instead of replacing it, and Threshold follows the brightness the eye sees. The glow fades out before the picture border, so a drawing close to it shows no straight cut. Bloom already on saved layers is updated when the file opens and keeps its settings and keyframes; the look changes, because the glow is new. The glow reads the original picture: color effects evaluated before Bloom stay visible but do not recolor it.
+
 ### Surface Conform
 
 - **It works as soon as you choose the target:** added without a target, the effect was saved as if it had been hidden, so choosing the target did nothing and switching the eye back on left the render off. The same could happen to Accordion Fold, Sculpt Waves and the other mesh effects that pause while their strength is zero.
