@@ -17,7 +17,10 @@ so Blender lists the effects inside its own menus.
 
 Usage:
     blender -b --factory-startup --python-exit-code 1 \\
-        --python tools/build_compositor_effects.py -- [--output DIR]
+        --python tools/build_compositor_effects.py -- [--output DIR] [--export-previews DIR]
+
+Every asset gets a thumbnail of the effect on a sample picture, rendered by
+compositor_previews.py; --export-previews also saves them as PNG files.
 
 Every effect has Image in, Factor, its own controls and Image out. Mask
 effects make the image transparent outside the mask and also output it.
@@ -36,6 +39,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_compositor_library import Graph, socket  # noqa: E402
+from compositor_previews import add_previews  # noqa: E402
 
 
 LIBRARY_VERSION = 1
@@ -1641,6 +1645,7 @@ def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--export-previews", type=Path, default=None)
     return parser.parse_args(argv)
 
 
@@ -1656,6 +1661,7 @@ def main() -> int:
         stale.unlink()
 
     built = build_all()
+    add_previews(built, args.export_previews)
     path = output / LIBRARY_FILENAME
     bpy.data.libraries.write(str(path), {tree for _spec, tree in built}, fake_user=True, compress=True)
     index = {

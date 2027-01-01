@@ -52,6 +52,20 @@ index = effects.library_index()
 for key, data in index["groups"].items():
     assert data["catalog"] in categories, (key, data["catalog"])
 
+# Every asset carries a thumbnail for the Asset Browser, and not a blank one.
+library_path = effects.library_folder() / index["file"]
+with bpy.data.libraries.load(str(library_path), link=True, assets_only=True) as (found, wanted):
+    wanted.node_groups = list(found.node_groups)
+no_preview = []
+for group in wanted.node_groups:
+    preview = group.preview
+    pixels = preview.image_pixels_float[:] if preview else ()
+    if not pixels or max(pixels[:-1]) - min(pixels[:-1]) < 0.1:
+        no_preview.append(group.name)
+report("without_preview", no_preview)
+assert len(wanted.node_groups) == len(entries) and not no_preview, no_preview
+bpy.data.libraries.remove(wanted.node_groups[0].library)
+
 scene = bpy.context.scene
 scene.render.resolution_x, scene.render.resolution_y = 64, 36
 scene.render.resolution_percentage = 100
