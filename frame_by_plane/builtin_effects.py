@@ -134,15 +134,15 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "FELT_FUZZ": ("frame_by_plane.felt_fuzz", 3),
     "FIBER_TUFTS": ("frame_by_plane.fiber_tufts", 3),
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
-    "FRAME_STACK": ("frame_by_plane.frame_stack", 6),
+    "FRAME_STACK": ("frame_by_plane.frame_stack", 7),
     "GLASS": ("frame_by_plane.broken_glass", 3),
     # Tiles at rest stay flat and the back can be closed.
     "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 4),
     # Copies scaled down to nothing are left out.
     "LAYERED_ECHO": ("frame_by_plane.array", 2),
-    # The silhouette follows the alpha contour and the edge width no longer
-    # depends on the grid density.
-    "CRYSTAL": ("frame_by_plane.crystal", 3),
+    # The silhouette follows the alpha contour, the edge width no longer
+    # depends on the grid density and the densest settings have a face budget.
+    "CRYSTAL": ("frame_by_plane.crystal", 4),
     # Projects along the layer's depth axis, stays above convex targets and
     # fades out towards Max Distance.
     "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),

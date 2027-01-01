@@ -310,7 +310,7 @@ def check_prepared_library():
                 assets._fbp_append_builtin_from_effects_library = append
             assert source is not None, effect_id
             if effect_id in subdivision.ADAPTIVE_SUBDIVISION_EFFECTS:
-                subdivision.patch_adaptive_subdivision(source)
+                subdivision.patch_adaptive_subdivision(source, effect_id)
             shells.fbp_extend_geometry_group(source, effect_id)
             expected = group_contents(source)
             for key, value in expected.items():
