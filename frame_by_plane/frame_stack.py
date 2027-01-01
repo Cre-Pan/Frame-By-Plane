@@ -37,7 +37,7 @@ from .runtime import FBP_DATA_ERRORS, fbp_ensure_node_tree, fbp_release_orphan_i
 
 
 FBP_FRAME_STACK_EFFECT_ID = "FRAME_STACK"
-FBP_FRAME_STACK_MATERIAL_VERSION = 3
+FBP_FRAME_STACK_MATERIAL_VERSION = 4
 # Pixels of one atlas; larger stacks get smaller cells. Renders may use more.
 _ATLAS_PIXEL_BUDGET = 8 * 1024 * 1024
 _RENDER_ATLAS_PIXEL_BUDGET = 16 * 1024 * 1024
@@ -697,10 +697,44 @@ def _build_material(material):
             item.inputs[1].default_value = b
         return item
 
-    uv = attribute("fbp_frame_stack_uv", "FBP Frame Stack UV", 400.0)
-    rect = attribute("fbp_frame_stack_cell", "FBP Frame Stack Cell", 100.0)
+    def copy_attribute(name, label, y):
+        return node("ShaderNodeAttribute", label, (x - 220, y), attribute_type="INSTANCER", attribute_name=name)
+
+    def slice_attribute(name, label, y):
+        """Read a value from the slice's mesh or, for a heavy slice, its copy.
+
+        Slices of a heavy mesh stay instances, which carry these values
+        themselves. Only one of the two sources exists, the other reads zero.
+        """
+        mesh = attribute(name, label, y)
+        copy = copy_attribute(name, f"{label} Copy", y)
+        total = node("ShaderNodeVectorMath", f"{label} Sum", (x + 110, y), operation="ADD")
+        links.new(mesh.outputs["Color"], total.inputs[0])
+        links.new(copy.outputs["Color"], total.inputs[1])
+        return total.outputs["Vector"]
+
+    def add_fac(mesh_output, copy, label, y):
+        total = math_node("ADD", label, (x + 110, y))
+        links.new(mesh_output, total.inputs[0])
+        links.new(copy.outputs["Fac"], total.inputs[1])
+        return total.outputs[0]
+
+    uv = slice_attribute("fbp_frame_stack_uv", "FBP Frame Stack UV", 400.0)
+    rect = slice_attribute("fbp_frame_stack_cell", "FBP Frame Stack Cell", 100.0)
+    # The alpha of a colour attribute reads 1 where the attribute is missing,
+    # so the cell height cannot be summed there: it is a value of its own.
+    cell_height = add_fac(
+        attribute("fbp_frame_stack_cell_height", "FBP Frame Stack Cell Height", -60.0).outputs["Fac"],
+        copy_attribute("fbp_frame_stack_cell_height", "FBP Frame Stack Cell Height Copy", -60.0),
+        "FBP Frame Stack Cell Height Sum", -60.0,
+    )
     color_attr = attribute("fbp_frame_stack_color", "FBP Frame Stack Color", -200.0)
-    alpha_attr = attribute("fbp_frame_stack_alpha", "FBP Frame Stack Alpha", -400.0)
+    alpha_mesh = attribute("fbp_frame_stack_alpha", "FBP Frame Stack Alpha", -400.0)
+    slice_alpha = add_fac(
+        alpha_mesh.outputs["Fac"],
+        copy_attribute("fbp_frame_stack_alpha", "FBP Frame Stack Alpha Copy", -400.0),
+        "FBP Frame Stack Alpha Sum", -400.0,
+    )
     atlas_attr = attribute("fbp_frame_stack_atlas", "FBP Frame Stack Atlas Flag", -600.0)
     glow_attr = attribute("fbp_frame_stack_glow", "FBP Frame Stack Glow", -800.0)
     key_attr = attribute("fbp_frame_stack_key", "FBP Frame Stack Key", -1000.0)
@@ -709,9 +743,9 @@ def _build_material(material):
     wrap.outputs[0].default_value = 0.0
 
     split_uv = node("ShaderNodeSeparateXYZ", "UV Parts", (x + 220, 400.0))
-    links.new(uv.outputs["Vector"], split_uv.inputs[0])
+    links.new(uv, split_uv.inputs[0])
     split_rect = node("ShaderNodeSeparateColor", "Cell Parts", (x + 220, 100.0))
-    links.new(rect.outputs["Color"], split_rect.inputs[0])
+    links.new(rect, split_rect.inputs[0])
     # Wrap modes: 0 Extend (clamp), 1 Clip, 2 Repeat, 3 Mirror.
     is_repeat = math_node("COMPARE", "Is Repeat", (x + 220, 900.0), b=2.0)
     is_repeat.inputs[2].default_value = 0.1
@@ -755,7 +789,7 @@ def _build_material(material):
         return mapped.outputs[0], inside.outputs[0]
 
     atlas_u, inside_u = axis(split_uv.outputs["X"], split_rect.outputs["Red"], split_rect.outputs["Blue"], "U", 400.0)
-    atlas_v, inside_v = axis(split_uv.outputs["Y"], split_rect.outputs["Green"], rect.outputs["Alpha"], "V", -100.0)
+    atlas_v, inside_v = axis(split_uv.outputs["Y"], split_rect.outputs["Green"], cell_height, "V", -100.0)
     atlas_uv = node("ShaderNodeCombineXYZ", "Atlas UV", (x + 1540, 200.0))
     links.new(atlas_u, atlas_uv.inputs["X"])
     links.new(atlas_v, atlas_uv.inputs["Y"])
@@ -799,7 +833,7 @@ def _build_material(material):
 
     atlas_alpha = math_node("MULTIPLY", "Atlas Alpha", (x + 2640, 0.0))
     links.new(texture.outputs["Alpha"], atlas_alpha.inputs[0])
-    links.new(alpha_attr.outputs["Fac"], atlas_alpha.inputs[1])
+    links.new(slice_alpha, atlas_alpha.inputs[1])
     keyed = math_node("MULTIPLY", "Keyed Alpha", (x + 3080, 0.0), clamp=True)
     links.new(atlas_alpha.outputs[0], keyed.inputs[0])
     links.new(factor.outputs[0], keyed.inputs[1])
@@ -809,7 +843,7 @@ def _build_material(material):
 
     alpha = node("ShaderNodeMix", "Alpha", (x + 3520, -200.0), data_type="FLOAT")
     links.new(atlas_attr.outputs["Fac"], alpha.inputs["Factor"])
-    links.new(alpha_attr.outputs["Fac"], alpha.inputs["A"])
+    links.new(slice_alpha, alpha.inputs["A"])
     links.new(clipped.outputs[0], alpha.inputs["B"])
     color = node("ShaderNodeMix", "Color", (x + 3520, 200.0), data_type="RGBA")
     links.new(atlas_attr.outputs["Fac"], color.inputs["Factor"])
