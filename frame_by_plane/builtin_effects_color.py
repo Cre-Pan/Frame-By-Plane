@@ -31,6 +31,8 @@ from .builtin_effects import (
     _debug_color,
     _finish_alpha_safe_blur,
     _float_style_select,
+    _graded_luma_average,
+    _graded_sample,
     _group_io,
     _input,
     _internal_helper_group,
@@ -57,6 +59,7 @@ from .builtin_effects import (
     _sobel_gradient,
     _sobel_magnitude,
     _socket,
+    _source_color_change,
     _source_image_node,
     _vector_math,
 )
@@ -129,9 +132,10 @@ def _create_depth_blur(name):
             ((index + 0.5) / tap_count) ** 0.5, f"Depth {label}", base_x, y)
         image = _node(group, "ShaderNodeTexImage", f"Depth Blur {label}", base_x + 560, y)
         image["fbp_matrix_source_image_node"] = True
-        image["fbp_source_interpolation"] = "Linear"
+        # Closest on purpose: see _blur_sample.
+        image["fbp_source_interpolation"] = "Closest"
         try:
-            image.interpolation = "Linear"
+            image.interpolation = "Closest"
             image.extension = "EXTEND"
         except (AttributeError, TypeError, ValueError):
             pass
@@ -175,7 +179,7 @@ def _create_depth_blur(name):
     links.new(color_mix.outputs[0], out.inputs["Color Out"])
     links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
     group["fbp_depth_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     return group
 
 
@@ -223,14 +227,14 @@ def _create_gaussian_blur(name):
         static_weight = _math(group, "EXPONENT", f"Gaussian {label} Gaussian", -1500, y - 80, falloff.outputs[0])
         uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index, distance.outputs[0], f"Gaussian {label}", -760, y)
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, static_weight.outputs[0], "Gaussian", -1100, y)
-        color, alpha = _blur_sample(group, inp, uv, weight, label, -170, y, "Gaussian Blur")
+        color, alpha = _blur_sample(group, inp, uv, weight, label, -170, y, "Gaussian Blur", "Closest")
         color_terms.append(color); alpha_terms.append(alpha); weight_terms.append(weight)
 
     total_weight = _blur_add_chain(group, weight_terms, vector=False, prefix="Gaussian Weight Sum", x=3800, y=-340)
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Gaussian Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_blur_kind"] = "GAUSSIAN"
     return group
 
@@ -289,14 +293,14 @@ def _create_directional_blur(name):
         links.new(position.outputs[0], _input(offset, "Scale", 3))
         uv = _vector_math(group, "ADD", f"{label} Direction UV", -280, y, inp.outputs["UV Vector"], offset.outputs[0])
         weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, static_weight.outputs[0], "Directional", -1200, y)
-        color, alpha = _blur_sample(group, inp, uv.outputs[0], weight, label, -60, y, "Directional Blur")
+        color, alpha = _blur_sample(group, inp, uv.outputs[0], weight, label, -60, y, "Directional Blur", "Closest")
         color_terms.append(color); alpha_terms.append(alpha); weight_terms.append(weight)
 
     total_weight = _blur_add_chain(group, weight_terms, vector=False, prefix="Directional Weight Sum", x=3800, y=-340)
     _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms,
         total_weight=total_weight, enabled_socket=enabled.outputs[0], prefix="Directional Blur")
     group["fbp_blur_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_blur_kind"] = "DIRECTIONAL"
     return group
 
@@ -1166,6 +1170,7 @@ def _create_unsharp_mask(name):
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     inp, out = _group_io(group); links = group.links
     average_luma = _local_luma_average(group, inp, inp.outputs["Radius"], "Unsharp", -1500, 420)
+    average_luma = _graded_luma_average(group, inp, average_luma, "Unsharp", 400, -900)
     source_luma = _node(group, "ShaderNodeRGBToBW", "Unsharp Source Luminance", 1450, 300)
     detail = _math(group, "SUBTRACT", "Unsharp Luminance Detail", 1650, 300, source_luma.outputs[0], average_luma)
     scaled = _math(group, "MULTIPLY", "Unsharp Detail Amount", 1840, 300, detail.outputs[0], inp.outputs["Amount"])
@@ -1180,6 +1185,7 @@ def _create_unsharp_mask(name):
     for index in range(3):
         links.new(scaled.outputs[0], detail_color.inputs[index])
     links.new(mix.outputs[0], out.inputs["Color Out"])
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -1220,6 +1226,7 @@ def _create_adaptive_threshold(name):
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     inp, out = _group_io(group); links = group.links
     average = _local_luma_average(group, inp, inp.outputs["Radius"], "Adaptive Threshold", -1500, 420)
+    average = _graded_luma_average(group, inp, average, "Adaptive Threshold", 400, -900)
     source = _node(group, "ShaderNodeRGBToBW", "Adaptive Source Luminance", 1450, 360)
     cutoff = _math(group, "ADD", "Adaptive Cutoff", 1650, 160, average, inp.outputs["Offset"])
     delta = _math(group, "SUBTRACT", "Adaptive Delta", 1840, 360, source.outputs[0], cutoff.outputs[0])
@@ -1237,6 +1244,7 @@ def _create_adaptive_threshold(name):
     links.new(mask, invert.inputs[1])
     for index in range(3): links.new(invert_mix.outputs[0], bw.inputs[index])
     links.new(final.outputs[0], out.inputs["Color Out"])
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -1284,6 +1292,7 @@ def _create_pencil_sketch(name):
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
     inp, out = _group_io(group); links = group.links
     average = _local_luma_average(group, inp, inp.outputs["Radius"], "Pencil", -1500, 420)
+    average = _graded_luma_average(group, inp, average, "Pencil", 400, -900)
     source = _node(group, "ShaderNodeRGBToBW", "Pencil Source Luminance", 1450, 360)
     safe_average = _math(group, "MAXIMUM", "Pencil Safe Average", 1650, 160, value_1=average, value_2=0.00001)
     divide = _math(group, "DIVIDE", "Pencil Color Dodge", 1840, 360, source.outputs[0], safe_average.outputs[0])
@@ -1305,6 +1314,7 @@ def _create_pencil_sketch(name):
     for index in range(3):
         links.new(sketch.outputs[0], sketch_color.inputs[index])
     links.new(final.outputs[0], out.inputs["Color Out"])
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -1414,12 +1424,17 @@ def _create_chromatic_aberration(name):
     group=bpy.data.node_groups.new(name,"ShaderNodeTree")
     for n,t,d,mi,ma in (("Color In","NodeSocketColor",(.5,.5,.5,1),None,None),("UV Vector","NodeSocketVector",None,None,None),("Distance","NodeSocketFloat",3,0,128),("Angle","NodeSocketFloat",0,-6.283,6.283),("Factor","NodeSocketFloat",1,0,1),("Texel X","NodeSocketFloat",.001,0,1),("Texel Y","NodeSocketFloat",.001,0,1)):_socket(group,n,"INPUT",t,default=d,minimum=mi,maximum=ma)
     _socket(group,"Color Out","OUTPUT","NodeSocketColor");inp,out=_group_io(group);links=group.links;cos=_math(group,"COSINE","CA Cos",-900,400, inp.outputs["Angle"]);sin=_math(group,"SINE","CA Sin",-900,250, inp.outputs["Angle"]);dx=_math(group,"MULTIPLY","CA DX",-720,400, cos.outputs[0], inp.outputs["Distance"]);dy=_math(group,"MULTIPLY","CA DY",-720,250, sin.outputs[0], inp.outputs["Distance"]);tx=_math(group,"MULTIPLY","CA TX",-540,400, dx.outputs[0], inp.outputs["Texel X"]);ty=_math(group,"MULTIPLY","CA TY",-540,250, dy.outputs[0], inp.outputs["Texel Y"]);off=_node(group,"ShaderNodeCombineXYZ","CA Offset",-360,320);uvr=_vector_math(group,"ADD","CA Red UV",-180,420, inp.outputs["UV Vector"], off.outputs[0]);uvb=_vector_math(group,"SUBTRACT","CA Blue UV",-180,180, inp.outputs["UV Vector"], off.outputs[0]);red=_source_image_node(group,"CA Red",20,420);blue=_source_image_node(group,"CA Blue",20,180);sr=_node(group,"ShaderNodeSeparateColor","CA Red Split",220,420);ss=_node(group,"ShaderNodeSeparateColor","CA Source Split",220,300);sb=_node(group,"ShaderNodeSeparateColor","CA Blue Split",220,180);comb=_node(group,"ShaderNodeCombineColor","CA Combine",440,300);mix=_mix_rgb(group,"MIX","CA Factor",660,300, fac=inp.outputs["Factor"], color_1=inp.outputs["Color In"], color_2=comb.outputs[0])
+    change = _source_color_change(group, inp, "CA", -200, -60)
+    graded_red = _graded_sample(group, red.outputs["Color"], change, "CA Red", 220, 620)
+    graded_blue = _graded_sample(group, blue.outputs["Color"], change, "CA Blue", 220, 20)
     for n in (sr, ss, sb, comb):
         try:
             n.mode = 'RGB'
         except (AttributeError, TypeError, ValueError):
             pass
-    links.new(tx.outputs[0],off.inputs["X"]); links.new(ty.outputs[0],off.inputs["Y"]); links.new(uvr.outputs[0],red.inputs["Vector"]); links.new(uvb.outputs[0],blue.inputs["Vector"]); links.new(red.outputs["Color"],sr.inputs[0]); links.new(inp.outputs["Color In"],ss.inputs[0]); links.new(blue.outputs["Color"],sb.inputs[0]); links.new(sr.outputs["Red"],comb.inputs[0]); links.new(ss.outputs["Green"],comb.inputs[1]); links.new(sb.outputs["Blue"],comb.inputs[2]); links.new(mix.outputs[0],out.inputs["Color Out"]); return group
+    links.new(tx.outputs[0],off.inputs["X"]); links.new(ty.outputs[0],off.inputs["Y"]); links.new(uvr.outputs[0],red.inputs["Vector"]); links.new(uvb.outputs[0],blue.inputs["Vector"]); links.new(graded_red,sr.inputs[0]); links.new(inp.outputs["Color In"],ss.inputs[0]); links.new(graded_blue,sb.inputs[0]); links.new(sr.outputs["Red"],comb.inputs[0]); links.new(ss.outputs["Green"],comb.inputs[1]); links.new(sb.outputs["Blue"],comb.inputs[2]); links.new(mix.outputs[0],out.inputs["Color Out"])
+    group["fbp_effect_contract_version"] = 2
+    return group
 
 
 def _create_gradient_light(name):
@@ -3132,7 +3147,8 @@ def _create_oil_paint(name):
         links.new(center_color, stats.inputs["Color 0"])
         links.new(center_alpha, stats.inputs["Alpha 0"])
         for term in range(1, 10):
-            color, alpha = g.sample(uvs.outputs[f"UV {term}"], label="Sector")
+            # Brush axes turn from pixel to pixel: see _blur_sample.
+            color, alpha = g.sample(uvs.outputs[f"UV {term}"], label="Sector", interpolation="Closest")
             links.new(color, stats.inputs[f"Color {term}"])
             links.new(alpha, stats.inputs[f"Alpha {term}"])
         sectors.append((stats.outputs["Mean"], stats.outputs["Deviation"]))
@@ -3149,6 +3165,7 @@ def _create_oil_paint(name):
     mix = _mix_rgb(group, "MIX", "Oil Paint Factor", g.x + 190 * (g.count // g.rows + 2), 300, fac=inp.outputs["Factor"], color_1=inp.outputs["Color In"], color_2=painted)
     links.new(mix.outputs[0], out.inputs["Color Out"])
     out.location = (mix.location[0] + 240, 300)
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -3227,6 +3244,7 @@ def _create_riso_print(name):
         blended = g.math("ADD", g.math("MULTIPLY", g.math("SUBTRACT", three, two), inp.outputs["Use Ink 3"]), two, label=f"Ink {index + 1} Separation")
         return g.clamp01(blended, label=f"Ink {index + 1} Density")
 
+    change = _source_color_change(group, inp, "Riso", -700, 1600)
     layers = []
     for index, (ink_name, drift, screen) in enumerate((
         ("Ink 1", 0.3, 15.0), ("Ink 2", 2.4, 75.0), ("Ink 3", 4.4, 45.0),
@@ -3235,6 +3253,7 @@ def _create_riso_print(name):
         direction = g.combine(g.math("COSINE", angle), g.math("SINE", angle), label=f"{ink_name} Direction")
         shift = g.texel_offset(inp, g.vector("SCALE", direction, scale=inp.outputs["Misregistration"]), label=f"{ink_name} Shift")
         color, alpha = g.sample(g.vector("ADD", uv, shift), label=f"{ink_name} Source")
+        color = _graded_sample(group, color, change, f"Riso {ink_name}", *g._place())
         need = g.vector("SUBTRACT", white, color, label=f"{ink_name} Need")
         density = g.math("MULTIPLY", separate_inks(need, index), alpha, label=f"{ink_name} Visible")
 
@@ -3282,4 +3301,5 @@ def _create_riso_print(name):
     mix = _mix_rgb(group, "MIX", "Riso Factor", g.x + 190 * (g.count // g.rows + 2), 300, fac=inp.outputs["Factor"], color_1=inp.outputs["Color In"], color_2=printed)
     links.new(mix.outputs[0], out.inputs["Color Out"])
     out.location = (mix.location[0] + 240, 300)
+    group["fbp_effect_contract_version"] = 2
     return group

@@ -254,6 +254,7 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     fbp_remove_effect_instance,
     fbp_rename_effect_group_transactional,
     fbp_reset_effect_animation_state,
+    fbp_scale_pixel_size_values,
     fbp_selected_effect_ids,
     fbp_selected_effect_instances,
     fbp_set_effect_debug_mode,
@@ -3224,8 +3225,12 @@ class FBP_OT_ApplyEffectPreset(Operator):
             instance_id = str(self.instance_id or "") if index == 0 else ""
             if _fbp_effect_uses_multi_instances(self.effect_id) and not instance_id:
                 instance_id = fbp_active_effect_instance_id(rig)
+            rig_values = (
+                values if self.user_preset
+                else fbp_scale_pixel_size_values(rig, self.effect_id, values)
+            )
             changed += int(_fbp_apply_preset_values(
-                rig, self.effect_id, values, instance_id=instance_id
+                rig, self.effect_id, rig_values, instance_id=instance_id
             ))
         if not changed:
             self.report({"INFO"}, "The selected preset is already applied")

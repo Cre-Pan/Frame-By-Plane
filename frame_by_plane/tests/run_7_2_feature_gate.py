@@ -48,8 +48,10 @@ TESTS = (
     "edge_pixel_crop_regression.py",
     "append_reconcile_regression.py",
     "wind_adaptive_subdivision_regression.py",
+    "surface_conform_regression.py",
     "effect_speed_regression.py",
     "crystal_silhouette_regression.py",
+    "source_reading_effects_regression.py",
     "module_references_regression.py",
     "effect_stack_order_regression.py",
 )

@@ -1311,6 +1311,16 @@ def fbp_deferred_load_post_rebuild():
         )
 
     try:
+        from .geometry_nodes import fbp_migrate_surface_conform_rigs
+        fbp_migrate_surface_conform_rigs()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "surface_conform_load_migration",
+            "Could not update saved Surface Conform layers",
+            exc,
+        )
+
+    try:
         from .builtin_effects import fbp_upgrade_stale_effect_groups
         upgraded_ids = set()
         if fbp_upgrade_stale_effect_groups(
@@ -1324,6 +1334,16 @@ def fbp_deferred_load_post_rebuild():
         fbp_warn_once(
             "stale_effect_load_upgrade",
             "Could not update saved effect groups",
+            exc,
+        )
+
+    try:
+        from .geometry_nodes import fbp_upgrade_shader_chains
+        fbp_upgrade_shader_chains()
+    except (ImportError,) + FBP_DATA_ERRORS as exc:
+        fbp_warn_once(
+            "shader_chain_load_upgrade",
+            "Could not update the order of saved color effects",
             exc,
         )
 
