@@ -835,10 +835,10 @@ def _register_sculpt_waves_properties():
 def _register_kinetic_tiles_properties():
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_subdivision = IntProperty(
         name="Viewport", description="Aspect-balanced quad remesh detail controlling the visible tile count",
-        default=3, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
+        default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_playback_subdivision = IntProperty(
         name="Playback", description="Maximum tile remesh detail evaluated during timeline playback",
-        default=2, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
+        default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_render_subdivision = IntProperty(
         name="Render", description="Tile remesh detail used for final rendering",
         default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
@@ -872,15 +872,18 @@ def _register_kinetic_tiles_properties():
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_shade_smooth = BoolProperty(
         name="Shade Smooth", description="Smooth-shade tile tops and side walls",
         default=False, update=_effect_setting('KINETIC_TILES'))
+    _FBP_OBJECT_RNA.fbp_kinetic_tiles_close_back = BoolProperty(
+        name="Close Back", description="Close raised tiles behind, for shots where the camera sees the back of the layer",
+        default=False, update=_effect_setting('KINETIC_TILES'))
 
 
 def _register_layered_echo_properties():
     _FBP_OBJECT_RNA.fbp_layered_echo_layers = IntProperty(
         name="Viewport", description="Number of shared textured plane instances shown while editing",
-        default=8, min=1, soft_max=64, max=512, options={'ANIMATABLE'}, update=_effect_setting('LAYERED_ECHO'))
+        default=16, min=1, soft_max=64, max=512, options={'ANIMATABLE'}, update=_effect_setting('LAYERED_ECHO'))
     _FBP_OBJECT_RNA.fbp_layered_echo_playback_layers = IntProperty(
         name="Playback", description="Maximum number of array layers evaluated during timeline playback",
-        default=6, min=1, soft_max=64, max=512, update=_effect_setting('LAYERED_ECHO'))
+        default=16, min=1, soft_max=64, max=512, update=_effect_setting('LAYERED_ECHO'))
     _FBP_OBJECT_RNA.fbp_layered_echo_render_layers = IntProperty(
         name="Render", description="Number of array layers evaluated for final rendering",
         default=16, min=1, soft_max=128, max=512, update=_effect_setting('LAYERED_ECHO'))

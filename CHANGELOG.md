@@ -14,6 +14,12 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 - **Blender no longer crashes when an add-on is installed, updated or disabled with the Modifiers tab open:** Frame By Plane and Better Grease Pencil each added a header-less child panel to Blender's Geometry Nodes modifier panel. Blender 5.3.1 then animated the modifier panels without end, on every object with a Geometry Nodes modifier, and crashed when any add-on removed a panel meanwhile. The controls an effect cannot show as modifier inputs (curves, colour ramps, Crop buttons, the effect's mask) are now in one panel at the top of the Modifiers tab that follows the active modifier; Flat Strokes has its own panel there. This also stops the constant redraw of the Properties editor. Before they unregister, the add-ons also end any panel animation still running.
 
+- **Array and Kinetic Tiles no longer turn black in Cycles:** the transparency limit Frame By Plane raises for a render now counts every Array copy and every tile wall a ray can cross, also together, with Frame Stack or keyframed, up to Blender's maximum of 1024 (it stopped at 128). The image does not change where it was already right.
+- **Array no longer hides or ignores other mesh effects:** a mesh effect added after Array is evaluated before it, so every copy shows it. If the order is changed by hand, Kinetic Tiles, Sculpt Waves, Accordion Fold and Image Relief no longer make the layer disappear.
+- **Array leaves out copies scaled down to nothing:** with a negative Scale Step and many copies they drew a trail of dots behind the stack.
+- **Array and Kinetic Tiles show in the viewport what they render:** by default the viewport and playback now use the same number of copies and tiles as the render (16 copies, level 4). Final renders do not change.
+- **Kinetic Tiles, Close Back:** a new option closes raised tiles behind, for shots where the camera sees the back of the layer. Tiles at rest no longer carry walls of zero height.
+
 ### Performance
 
 - **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.

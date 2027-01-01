@@ -49,6 +49,7 @@ TESTS = (
     "append_reconcile_regression.py",
     "wind_adaptive_subdivision_regression.py",
     "effect_speed_regression.py",
+    "array_tiles_regression.py",
 )
 
 

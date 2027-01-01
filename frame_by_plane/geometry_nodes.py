@@ -4429,6 +4429,26 @@ def fbp_update_mesh_wiggle_modifier(rig, modifier=None):
     return fbp_update_geometry_effect(rig, FBP_EFFECT_MESH_WIGGLE, modifier)
 
 
+def _fbp_place_before_array(rig, effect_id, modifier):
+    """Put a new Mesh effect before the layer's Array, which copies its result.
+
+    Array outputs instances. Mesh effects evaluated after it ignore the copies
+    or, when they rebuild the plane, have nothing to work on.
+    """
+    if effect_id == FBP_EFFECT_LAYERED_ECHO:
+        return False
+    array = fbp_find_effect_modifier(rig, FBP_EFFECT_LAYERED_ECHO)
+    if array is None:
+        return False
+    modifiers = modifier.id_data.modifiers
+    names = [item.name for item in modifiers]
+    source, target = names.index(modifier.name), names.index(array.name)
+    if source < target:
+        return False
+    modifiers.move(source, target)
+    return True
+
+
 def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
     effect_id = fbp_normalize_effect_id(effect_id)
     definition = fbp_effect_definition(effect_id)
@@ -4454,6 +4474,8 @@ def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
             return False
 
     _fbp_remove_duplicate_effect_modifiers(rig, effect_id, modifier)
+    if created_modifier:
+        _fbp_place_before_array(rig, effect_id, modifier)
 
     previous_group = getattr(modifier, "node_group", None)
     node_group = source_group

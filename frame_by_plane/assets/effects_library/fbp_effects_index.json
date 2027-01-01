@@ -1,5 +1,5 @@
 {
- "blender": "5.2.5 LTS",
+ "blender": "5.2.6 LTS",
  "groups": {
   "FBP_GN_Accordion_Fold_6130": "fbp_effects_02.blend",
   "FBP_GN_Array_670": "fbp_effects_03.blend",
@@ -71,7 +71,7 @@
   "FBP_SH_Invert_450": "fbp_effects_11.blend",
   "FBP_SH_Kaleidoscope_6014": "fbp_effects_04.blend",
   "FBP_SH_Layer_Blend_593": "fbp_effects_10.blend",
-  "FBP_SH_Lens_Warp_6014": "fbp_effects_03.blend",
+  "FBP_SH_Lens_Warp_6014": "fbp_effects_04.blend",
   "FBP_SH_Luma_Matte_552": "fbp_effects_10.blend",
   "FBP_SH_Luminance_Mask_640": "fbp_effects_11.blend",
   "FBP_SH_Mosaic_Jitter_6026": "fbp_effects_04.blend",

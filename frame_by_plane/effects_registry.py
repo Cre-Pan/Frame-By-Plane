@@ -834,7 +834,7 @@ FBP_EFFECT_REGISTRY = {
         "enabled_key": "fbp_effect_kinetic_tiles", "private_group": True, "builtin": True,
         "required_input_sockets": (
             "Geometry", "Subdivision", "Pattern", "Gap", "Thickness",
-            "Motion", "Frequency", "Phase", "Shade Smooth",
+            "Motion", "Frequency", "Phase", "Shade Smooth", "Close Back",
         ),
         "property_map": {
             "fbp_kinetic_tiles_subdivision": "Subdivision",
@@ -845,6 +845,7 @@ FBP_EFFECT_REGISTRY = {
             "fbp_kinetic_tiles_frequency": "Frequency",
             "fbp_kinetic_tiles_phase": "Phase",
             "fbp_kinetic_tiles_shade_smooth": "Shade Smooth",
+            "fbp_kinetic_tiles_close_back": "Close Back",
         },
         "extra_properties": (
             "fbp_kinetic_tiles_playback_subdivision",
