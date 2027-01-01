@@ -15,6 +15,7 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 ## 🆕 What's new in 10.1.1
 
 - 🩺 **Crash fix:** Blender no longer crashes when an add-on is installed or updated with a project open. For this one update, install from a new, empty file.
+- 💎 **Better effects:** Crystal follows the drawing and is much lighter, Bloom has a real glow, Color Key finds the background by itself, and blurs no longer erase color effects.
 - ⚡ **Faster effects:** adding one takes about a third of the time, and the timeline is smoother with Mesh Wiggle and animated mesh effects.
 - 👋 **Welcome splash:** a deck of cards to flip through, one for Frame By Plane and one per add-on.
 - 🎛️ Curves, color ramps, Crop buttons and masks of an effect are in one panel at the top of the Modifiers tab.
