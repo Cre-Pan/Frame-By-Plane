@@ -764,31 +764,165 @@ def _create_dither(name):
     return group
 
 
+# Average light a highlight leaves around it, scaled so that Intensity 1 reads as
+# a clear halo around a small light.
+BLOOM_HALO_GAIN = 3.0
+
+
 def _create_bloom(name):
-    """Lightweight highlight bloom/glow, designed to stay shader-only."""
+    """Alpha-safe glow of the source highlights that spreads past the silhouette.
+
+    Up to 25 taps on a per-pixel turned spiral gather the highlights around
+    each pixel. The halo is added on top of ``Color In``, so the color effects
+    evaluated before Bloom stay visible; only the halo reads the source image.
+    """
     group = bpy.data.node_groups.new(name, "ShaderNodeTree")
     _socket(group, "Color In", "INPUT", "NodeSocketColor", default=(0.5, 0.5, 0.5, 1.0))
+    _socket(group, "Alpha In", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=1.0)
+    _socket(group, "UV Vector", "INPUT", "NodeSocketVector")
+    _socket(group, "Use Image Sample", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     _socket(group, "Threshold", "INPUT", "NodeSocketFloat", default=0.72, minimum=0.0, maximum=1.0)
     _socket(group, "Softness", "INPUT", "NodeSocketFloat", default=0.18, minimum=0.001, maximum=1.0)
+    _socket(group, "Size", "INPUT", "NodeSocketFloat", default=0.2, minimum=0.0, maximum=1.0)
     _socket(group, "Intensity", "INPUT", "NodeSocketFloat", default=0.65, minimum=0.0, maximum=4.0)
-    _socket(group, "Glow Color", "INPUT", "NodeSocketColor", default=(1.0, 0.82, 0.48, 1.0))
+    _socket(group, "Glow Color", "INPUT", "NodeSocketColor", default=(1.0, 0.95, 0.85, 1.0))
+    _socket(group, "Samples", "INPUT", "NodeSocketInt", default=17, minimum=3, maximum=25)
     _socket(group, "Factor", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=1.0)
+    _socket(group, "Texel X", "INPUT", "NodeSocketFloat", default=0.001, minimum=0.0, maximum=1.0)
+    _socket(group, "Texel Y", "INPUT", "NodeSocketFloat", default=0.001, minimum=0.0, maximum=1.0)
     _socket(group, "Color Out", "OUTPUT", "NodeSocketColor")
+    _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
     inp, out = _group_io(group)
     links = group.links
 
-    luma = _node(group, "ShaderNodeRGBToBW", "Bloom Luminance", -720, 180)
-    above = _math(group, "SUBTRACT", "Highlights Above Threshold", -520, 180, luma.outputs[0], inp.outputs["Threshold"])
-    safe_soft = _math(group, "MAXIMUM", "Safe Bloom Softness", -520, -20, value_1=inp.outputs["Softness"], value_2=0.001)
-    normalized = _math(group, "DIVIDE", "Bloom Region", -320, 180, above.outputs[0], safe_soft.outputs[0])
-    clamp_low = _math(group, "MAXIMUM", "Bloom Region Minimum", -120, 180, value_1=normalized.outputs[0], value_2=0.0)
-    clamp = _math(group, "MINIMUM", "Bloom Region Maximum", 80, 180, value_1=clamp_low.outputs[0], value_2=1.0)
-    amount = _math(group, "MULTIPLY", "Bloom Amount", 280, 180, clamp.outputs[0], inp.outputs["Intensity"])
-    glow = _mix_rgb(group, "ADD", "Bloom Glow", 500, 80, fac=amount.outputs[0], color_1=inp.outputs["Color In"], color_2=inp.outputs["Glow Color"])
-    final = _mix_rgb(group, "MIX", "Bloom Factor", 720, 80, fac=inp.outputs["Factor"], color_1=inp.outputs["Color In"], color_2=glow.outputs[0])
+    # Threshold and Softness are picked on the brightness the eye sees, while
+    # the samples are linear: convert the two ends of the ramp once.
+    high = _math(group, "ADD", "Bloom Highlight End", -2300, 1100, inp.outputs["Threshold"], inp.outputs["Softness"])
+    high_limit = _math(group, "MINIMUM", "Bloom Highlight End Limit", -2120, 1100, value_1=high.outputs[0], value_2=1.0)
+    low_limit = _math(group, "MINIMUM", "Bloom Highlight Start", -2120, 1240, value_1=inp.outputs["Threshold"], value_2=0.98)
+    high_linear = _math(group, "POWER", "Bloom Linear End", -1940, 1100, value_1=high_limit.outputs[0], value_2=2.2).outputs[0]
+    low_linear = _math(group, "POWER", "Bloom Linear Start", -1940, 1240, value_1=low_limit.outputs[0], value_2=2.2).outputs[0]
 
-    links.new(inp.outputs["Color In"], luma.inputs[0])
+    def highlight(color, label, x, y):
+        luma = _node(group, "ShaderNodeRGBToBW", f"{label} Luminance", x, y)
+        ramp = _node(group, "ShaderNodeMapRange", f"{label} Highlight", x + 170, y)
+        ramp.interpolation_type = "SMOOTHSTEP"
+        links.new(color, luma.inputs[0])
+        links.new(luma.outputs[0], ramp.inputs["Value"])
+        links.new(low_linear, ramp.inputs["From Min"])
+        links.new(high_linear, ramp.inputs["From Max"])
+        return ramp.outputs["Result"]
+
+    # Size is a share of the image height, so the same value looks the same on
+    # a small sketch and on a 4K scan.
+    image_aspect = _math(group, "DIVIDE", "Bloom Image Aspect", -2300, 700, inp.outputs["Texel Y"], inp.outputs["Texel X"])
+    size_x = _math(group, "DIVIDE", "Bloom Size X", -2120, 700, inp.outputs["Size"], image_aspect.outputs[0])
+    radius_vector = _node(group, "ShaderNodeCombineXYZ", "Bloom Radius Vector", -1940, 700)
+    links.new(size_x.outputs[0], radius_vector.inputs["X"])
+    links.new(inp.outputs["Size"], radius_vector.inputs["Y"])
+    safe_samples = _math(group, "MAXIMUM", "Bloom Safe Samples", -2300, 880, value_1=inp.outputs["Samples"], value_2=1.0)
+    step = _math(group, "DIVIDE", "Bloom Step", -2120, 880, value_1=1.0, value_2=safe_samples.outputs[0]).outputs[0]
+    noise = _node(group, "ShaderNodeTexWhiteNoise", "Bloom Pixel Noise", -2300, 500)
+    noise.noise_dimensions = "3D"
+    links.new(inp.outputs["UV Vector"], noise.inputs["Vector"])
+    channels = _node(group, "ShaderNodeSeparateColor", "Bloom Pixel Noise Channels", -2120, 500)
+    links.new(noise.outputs["Color"], channels.inputs[0])
+    angle = _math(group, "MULTIPLY", "Bloom Pixel Turn", -1940, 500, value_1=channels.outputs[0], value_2=6.283185307179586).outputs[0]
+    slide = channels.outputs[1]
+
+    # Distances grow linearly, so the taps crowd around the center: a bright
+    # core with a long tail. Each tap slides inside its own ring at every pixel.
+    color_terms, weight_terms = [], []
+    for index in range(25):
+        label = f"Tap {index + 1}"
+        y = 610 - index * 190
+        ring = _math(group, "ADD", f"Bloom {label} Ring", -1700, y, value_1=slide, value_2=float(index))
+        distance = _math(group, "MULTIPLY", f"Bloom {label} Distance", -1530, y, ring.outputs[0], step)
+        # (1 - distance squared) squared: the halo ends without a visible rim.
+        square = _math(group, "MULTIPLY", f"Bloom {label} Distance Squared", -1360, y - 90, distance.outputs[0], distance.outputs[0])
+        falloff = _math(group, "SUBTRACT", f"Bloom {label} Falloff", -1190, y - 90, value_1=1.0, value_2=square.outputs[0])
+        smooth = _math(group, "MULTIPLY", f"Bloom {label} Smooth Falloff", -1020, y - 90, falloff.outputs[0], falloff.outputs[0])
+        weight = _blur_dynamic_weight(group, inp.outputs["Samples"], index, smooth.outputs[0], "Bloom", -850, y - 90)
+        uv = _blur_spiral_uv(group, inp, angle, radius_vector.outputs[0], index, distance.outputs[0], f"Bloom {label}", -1190, y)
+        image = _source_image_node(group, f"Bloom {label}", -620, y)
+        # Nothing shines in from outside the picture.
+        image["fbp_source_extension"] = "CLIP"
+        image.extension = "CLIP"
+        # Linear would use mipmaps on the GPU, and the turned taps pick the
+        # smallest ones: small highlights would fade away before Threshold.
+        image["fbp_source_interpolation"] = "Closest"
+        image.interpolation = "Closest"
+        links.new(uv, image.inputs["Vector"])
+        light = _math(group, "MULTIPLY", f"{label} Light", 60, y - 60, highlight(image.outputs["Color"], f"Bloom {label}", -330, y - 60), image.outputs["Alpha"])
+        lit = _vector_math(group, "SCALE", f"{label} Lit Color", 230, y, image.outputs["Color"])
+        links.new(light.outputs[0], _input(lit, "Scale", 3))
+        weighted = _vector_math(group, "SCALE", f"{label} Color Weight", 400, y, lit.outputs[0])
+        links.new(weight, _input(weighted, "Scale", 3))
+        color_terms.append(weighted.outputs[0])
+        weight_terms.append(weight)
+    color_sum = _blur_add_chain(group, color_terms, vector=True, prefix="Bloom Color Sum", x=620, y=350)
+    weight_sum = _blur_add_chain(group, weight_terms, vector=False, prefix="Bloom Weight Sum", x=620, y=-340)
+
+    x = 4400
+    strength = _math(group, "MULTIPLY", "Bloom Strength", x, -500, inp.outputs["Intensity"], inp.outputs["Factor"])
+    gain = _math(group, "MULTIPLY", "Bloom Gain", x + 170, -500, value_1=strength.outputs[0], value_2=BLOOM_HALO_GAIN)
+    safe_weight = _math(group, "MAXIMUM", "Safe Bloom Weight", x, -340, value_1=weight_sum, value_2=0.0001)
+    normalize = _math(group, "DIVIDE", "Bloom Normalization", x + 340, -340, gain.outputs[0], safe_weight.outputs[0])
+    sampled = _vector_math(group, "SCALE", "Bloom Sampled Glow", x + 510, 350, color_sum)
+    links.new(normalize.outputs[0], _input(sampled, "Scale", 3))
+    # Color and gradient planes have no image to sample: their own bright
+    # areas glow in place.
+    local_light = _math(group, "MULTIPLY", "Bloom Local Light", x + 340, 120, highlight(inp.outputs["Color In"], "Bloom Local", x, 120), strength.outputs[0])
+    local = _vector_math(group, "SCALE", "Bloom Local Glow", x + 510, 120, inp.outputs["Color In"])
+    links.new(local_light.outputs[0], _input(local, "Scale", 3))
+    source = _mix_rgb(group, "MIX", "Bloom Glow Source", x + 700, 250, fac=inp.outputs["Use Image Sample"], color_1=local.outputs[0], color_2=sampled.outputs[0])
+    source.use_clamp = False
+    glow = _vector_math(group, "MULTIPLY", "Bloom Tinted Glow", x + 880, 250, source.outputs[0], inp.outputs["Glow Color"]).outputs[0]
+
+    # The layer ends at the picture border: fade the halo out before it, or a
+    # drawing close to the border would show a straight cut.
+    border = _node(group, "ShaderNodeSeparateXYZ", "Bloom Border Coordinates", x, -900)
+    links.new(inp.outputs["UV Vector"], border.inputs[0])
+    sides = []
+    for axis, offset in (("X", 0), ("Y", -180)):
+        centered = _math(group, "SUBTRACT", f"Bloom Border Center {axis}", x + 170, -900 + offset, value_1=border.outputs[axis], value_2=0.5)
+        absolute = _math(group, "ABSOLUTE", f"Bloom Border Offset {axis}", x + 340, -900 + offset, centered.outputs[0])
+        sides.append(_math(group, "SUBTRACT", f"Bloom Border Distance {axis}", x + 510, -900 + offset, value_1=0.5, value_2=absolute.outputs[0]).outputs[0])
+    side_x = _math(group, "MULTIPLY", "Bloom Border Distance X Scaled", x + 680, -900, sides[0], image_aspect.outputs[0])
+    nearest = _math(group, "MINIMUM", "Bloom Nearest Border", x + 850, -980, side_x.outputs[0], sides[1])
+    fade_width = _math(group, "MULTIPLY_ADD", "Bloom Border Fade Width", x + 680, -1160, inp.outputs["Size"], 0.5, 0.0001)
+    fade = _node(group, "ShaderNodeMapRange", "Bloom Border Fade", x + 1020, -980)
+    fade.interpolation_type = "SMOOTHSTEP"
+    links.new(nearest.outputs[0], fade.inputs["Value"])
+    links.new(fade_width.outputs[0], fade.inputs["From Max"])
+
+    # Lay the glow over the premultiplied layer: it adds light on the drawing
+    # and brings its own coverage where the layer is transparent.
+    alpha_in = inp.outputs["Alpha In"]
+    glow_channels = _node(group, "ShaderNodeSeparateXYZ", "Bloom Glow Channels", x + 1060, -120)
+    links.new(glow, glow_channels.inputs[0])
+    peak_rg = _math(group, "MAXIMUM", "Bloom Peak Red Green", x + 1230, -120, glow_channels.outputs[0], glow_channels.outputs[1])
+    peak = _math(group, "MAXIMUM", "Bloom Peak", x + 1400, -120, peak_rg.outputs[0], glow_channels.outputs[2])
+    coverage = _math(group, "MINIMUM", "Bloom Coverage", x + 1570, -120, value_1=peak.outputs[0], value_2=1.0)
+    empty = _math(group, "SUBTRACT", "Bloom Empty Area", x + 1060, -400, value_1=1.0, value_2=alpha_in)
+    halo_area = _math(group, "MULTIPLY", "Bloom Halo Area", x + 1230, -400, empty.outputs[0], fade.outputs["Result"])
+    alpha_out = _math(group, "MULTIPLY_ADD", "Bloom Final Alpha", x + 1740, -200, halo_area.outputs[0], coverage.outputs[0], alpha_in)
+    glow_area = _math(group, "ADD", "Bloom Glow Area", x + 1400, -400, halo_area.outputs[0], alpha_in)
+    layer = _vector_math(group, "SCALE", "Bloom Premultiplied Layer", x + 1570, 350, inp.outputs["Color In"])
+    links.new(alpha_in, _input(layer, "Scale", 3))
+    placed = _vector_math(group, "SCALE", "Bloom Placed Glow", x + 1570, 200, glow)
+    links.new(glow_area.outputs[0], _input(placed, "Scale", 3))
+    total = _vector_math(group, "ADD", "Bloom Light Sum", x + 1740, 300, layer.outputs[0], placed.outputs[0])
+    safe_alpha = _math(group, "MAXIMUM", "Safe Bloom Alpha", x + 1910, -100, value_1=alpha_out.outputs[0], value_2=0.00001)
+    reciprocal = _math(group, "DIVIDE", "Bloom Unpremultiply Factor", x + 2080, -100, value_1=1.0, value_2=safe_alpha.outputs[0])
+    straight = _vector_math(group, "SCALE", "Bloom Straight Color", x + 2250, 300, total.outputs[0])
+    links.new(reciprocal.outputs[0], _input(straight, "Scale", 3))
+    visible = _math(group, "GREATER_THAN", "Visible Bloom Alpha", x + 2080, 80, value_1=alpha_out.outputs[0], value_2=0.00001)
+    final = _mix_rgb(group, "MIX", "Bloom Output", x + 2430, 300, fac=visible.outputs[0], color_1=inp.outputs["Color In"], color_2=straight.outputs[0])
+
     links.new(final.outputs[0], out.inputs["Color Out"])
+    links.new(alpha_out.outputs[0], out.inputs["Alpha Out"])
+    group["fbp_effect_contract_version"] = 2
     return group
 
 

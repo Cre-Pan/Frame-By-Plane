@@ -1312,11 +1312,14 @@ def fbp_deferred_load_post_rebuild():
 
     try:
         from .builtin_effects import fbp_upgrade_stale_effect_groups
+        upgraded_ids = set()
         if fbp_upgrade_stale_effect_groups(
             _effects_registry.FBP_EFFECT_REGISTRY, Path(__file__).resolve().parent / "assets",
+            upgraded_ids,
         ):
-            from .geometry_nodes import fbp_resync_geometry_effects
+            from .geometry_nodes import fbp_resync_geometry_effects, fbp_rewire_upgraded_shader_effects
             fbp_resync_geometry_effects()
+            fbp_rewire_upgraded_shader_effects(upgraded_ids)
     except (ImportError,) + FBP_DATA_ERRORS as exc:
         fbp_warn_once(
             "stale_effect_load_upgrade",
