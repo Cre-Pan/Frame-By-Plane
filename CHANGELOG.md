@@ -16,6 +16,8 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Color Key no longer hides the layer when it is added:** it used to keep only pure green. It now looks at the drawing shown on the current frame and keys out the flat background along its borders (green or blue screen, white paper, any color); a drawing without one stays as it is. Reset does the same, **Remove Background Color** looks again after the image changes, and a key added as the mask of one effect starts from the drawing's main color.
 - **Better keys from Color Key:** the new Light Variation also removes the shadows of an uneven green screen without touching black lines, Despill takes out only the key's hue instead of turning the edges grey, and the new Despill Reach cleans the colored fringe that stays around the drawing. Files saved before keep their matte; their Despill changes only in the soft edge. Layers clipped to a keyed layer follow the same matte.
 - **Effect presets apply again:** most built-in presets (117 of 141, on every effect) changed nothing and answered "already applied", because a value such as 0.2 is read back from Blender as 0.2000000030.
+- **Effects no longer change place in the stack by themselves:** when image and mesh effects were mixed on a layer, an effect copied to other layers could move to another position at the next refresh, which changed the look of the layer.
+- **Recolor, Gradient Map and Gradient Light show all their settings with several layers selected:** their panel stopped at the Color Ramp with an error, and edits of the ramp were not copied to the other selected layers.
 
 ### Performance
 
@@ -23,6 +25,11 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Smoother timeline with Mesh Wiggle:** Wiggle moves to its next step before Blender evaluates the frame, so stepped frames are no longer evaluated twice. Image sources and material animation are re-checked per layer only after an edit (and every 2-3 seconds). In the same scene a frame takes about 16 ms instead of 21 and the slow ones about 20 ms instead of 36.
 - **Smoother timeline with Animate on mesh effects:** Wind, Sculpt Waves, Paper Shards and the other mesh effects with Animate also take their next step before Blender evaluates the frame. With 30 layers and animated Wind and Sculpt Waves on every third one, stepped frames take about 17-22 ms instead of 31-34.
 - **Faster first use of an effect:** the bundled effects library now holds the groups with their sequence timing, blur samples and panel inputs already set, instead of preparing them the first time each effect is used in a session. The first Gaussian Blur takes about 160 ms instead of 240 and the first Wind about 110 instead of 200; Wave Warp and Mesh Wiggle are about the same. Saved node layouts are also recognized after a restart.
+- **Lighter effect stack refresh:** the stack order is read without rebuilding every effect's settings, and the layer's materials are scanned once per refresh instead of once per effect. On layers with seven effects, adding one takes about 60 ms instead of 80 and a refresh about 13 ms instead of 19.
+
+### Internal
+
+- Removed the old Effect Stack lists and their drag operator, which no panel has drawn since effects moved to the Modifiers tab. A new test checks that every name the add-on reads from its own modules exists.
 
 ### Welcome splash
 
