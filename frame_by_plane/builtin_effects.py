@@ -141,6 +141,8 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),
     "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 3),
     "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 3),
+    # Bloom samples the highlights around each pixel and adds its own alpha.
+    "BLOOM": ("frame_by_plane.shader.bloom", 2),
 }
 
 # Golden angle in radians: consecutive Vogel spiral taps turn by this much.
@@ -473,14 +475,15 @@ def fbp_upgrade_aspect_remesh_group():
     return True
 
 
-def fbp_upgrade_stale_effect_groups(definitions, asset_dir):
+def fbp_upgrade_stale_effect_groups(definitions, asset_dir, upgraded_ids=None):
     """Swap saved groups whose effect contract is out of date.
 
     Materials and modifiers keep pointing at the group saved in the file, so a
     fixed builder alone would only reach layers where the effect is added
     again. Shared groups are replaced by the fresh build; each per-layer private
     copy gets its own fresh copy that keeps the layer's tags and images. Groups
-    the artist opened for editing are left alone.
+    the artist opened for editing are left alone. ``upgraded_ids``, when given,
+    is a set that receives the ids of the effects that were swapped.
     """
     upgraded = 0
     for effect_id, (asset_prefix, _contract) in _BUILTIN_EFFECT_CONTRACTS.items():
@@ -519,6 +522,8 @@ def fbp_upgrade_stale_effect_groups(definitions, asset_dir):
                 if replacement is not fresh:
                     replacement.name = name
                 upgraded += 1
+                if upgraded_ids is not None:
+                    upgraded_ids.add(effect_id)
             except FBP_DATA_ERRORS:
                 continue
         try:
