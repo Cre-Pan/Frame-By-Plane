@@ -43,6 +43,11 @@ def module_getters(tree, module):
             continue
         if not any(isinstance(item, ast.ImportFrom) for item in node.body):
             continue
+        # Only call what hands back the name it imported: calling register()
+        # would register the classes of an installed add-on a second time.
+        last = node.body[-1]
+        if not isinstance(last, ast.Return) or not isinstance(last.value, ast.Name):
+            continue
         value = getattr(module, node.name)()
         if isinstance(value, types.ModuleType):
             getters[node.name] = value
