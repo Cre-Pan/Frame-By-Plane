@@ -10373,7 +10373,8 @@ def fbp_add_effect(
             rig, effect_id, sync_items=sync_items
         )
     elif definition.get("kind") == "SHADER":
-        if effect_id in FBP_PIXEL_SIZE_PROPERTIES and not fbp_effect_is_active(rig, effect_id):
+        has_start_values = effect_id in FBP_PIXEL_SIZE_PROPERTIES or effect_id in FBP_EFFECT_START_VALUES
+        if has_start_values and not fbp_effect_is_active(rig, effect_id):
             _fbp_set_effect_start_values(rig, effect_id)
         applied = fbp_apply_shader_effect(
             rig,

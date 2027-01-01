@@ -2851,6 +2851,9 @@ FBP_SOURCE_READING_EFFECT_RANKS = {
 FBP_EFFECT_START_VALUES = {
     # With no offset every flat area sits exactly on the cutoff and turns grey.
     FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_offset": -0.05},
+    # Dot size follows linear light: without a lift, dark drawings (hair,
+    # clothes, outlines) shrink to dots too small to see.
+    FBP_EFFECT_DOT_MATRIX: {"fbp_dot_matrix_response": 0.5, "fbp_dot_matrix_min_size": 0.3},
 }
 
 
