@@ -39,8 +39,8 @@ from .effect_operators import (
     _fbp_update_lattice_data,
     fbp_focus_lattice_ui,
     fbp_set_rna_property_silent,
-    restore_modal_cursor,
 )
+from .ui_context import restore_modal_cursor
 
 
 class FBP_OT_UpdateLatticeFlatten(Operator):

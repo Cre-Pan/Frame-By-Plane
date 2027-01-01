@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import lru_cache
 from typing import Any
 from collections.abc import Callable, Iterable, Mapping
 
@@ -284,6 +285,59 @@ def reconcile_effect_stack(
         },
         definitions=definitions,
     )
+
+
+@lru_cache(maxsize=256)
+def _stored_instance_order(raw: str) -> tuple[str, ...] | None:
+    """Instance ids of a stored stack in order, or None when it needs repair."""
+    payload, _error = _decode_effect_stack_source(raw)
+    instances = (payload or {}).get("instances", ())
+    if not isinstance(instances, (list, tuple)):
+        return ()
+    for record in instances:
+        # Only the effect registry can complete a record without these fields.
+        if not isinstance(record, Mapping) or not (
+            _text(record.get("kind")) and _text(record.get("instance_policy"))
+        ):
+            return None
+    return tuple(
+        item["instance_id"] for item in normalize_effect_stack_payload(payload)["instances"]
+    )
+
+
+def reconciled_effect_instances(
+    stored: str,
+    discovered: Iterable[Mapping[str, Any]],
+    *,
+    definitions: Callable[[str], Mapping[str, Any]] | None = None,
+) -> list[tuple[str, str]]:
+    """``(effect_id, instance_id)`` pairs in ``reconcile_effect_stack`` order.
+
+    The stack order is read many times per edit. This skips labels, settings
+    and JSON work, none of which can change the order.
+    """
+    discovered = tuple(discovered)
+    order = _stored_instance_order(stored) if isinstance(stored, str) else None
+    if order is None or len(discovered) > FBP_EFFECT_STACK_MAX_INSTANCES:
+        payload = reconcile_effect_stack(stored, discovered, definitions=definitions)
+        return [(item["effect_id"], item["instance_id"]) for item in payload["instances"]]
+    by_instance = {_text(raw.get("instance_id")): raw for raw in discovered}
+    by_instance.pop("", None)
+    result = []
+    seen_single_effects = set()
+    for instance_id in dict.fromkeys(
+        [item for item in order if item in by_instance] + list(by_instance)
+    ):
+        raw = by_instance[instance_id]
+        effect_id = _text(raw.get("effect_id"))
+        if not effect_id:
+            continue
+        if _text(raw.get("instance_policy")).upper() != "MULTI":
+            if effect_id in seen_single_effects:
+                continue
+            seen_single_effects.add(effect_id)
+        result.append((effect_id, instance_id))
+    return result
 
 
 def validate_effect_stack(

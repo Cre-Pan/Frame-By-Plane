@@ -287,9 +287,15 @@ def _fbp_shader_effect_nodes(material, effect_id=None, stage=None, instance_id="
     instance_id = str(instance_id or "")
     result = []
     for node in material.node_tree.nodes if nodes is None else nodes:
-        node_effect_id = _fbp_shader_effect_id(node)
+        # Inlined _fbp_shader_effect_id: a stack refresh scans every node of a
+        # material many times, and most nodes carry no effect.
+        try:
+            node_effect_id = node.get("fbp_shader_effect_id", "")
+        except FBP_DATA_ERRORS:
+            continue
         if not node_effect_id:
             continue
+        node_effect_id = fbp_normalize_effect_id(node_effect_id)
         if effect_id and node_effect_id != effect_id:
             continue
         if instance_id and effect_instance_id(node) != instance_id:
