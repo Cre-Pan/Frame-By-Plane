@@ -196,6 +196,7 @@ from .effects_registry import (
     FBP_EFFECT_REGISTRY_ISSUES,
     fbp_refresh_custom_effect_registry,
     FBP_SHADER_STAGE_ORDER,
+    FBP_SOURCE_READING_EFFECT_RANKS,
     FBP_BASE_EFFECT_MENU_ORDER,
     FBP_3D_EFFECT_MENU_ORDER,
     FBP_IMAGE_EFFECT_MENU_SECTIONS,
@@ -281,7 +282,7 @@ def create_builtin_effect_group(effect_id, definition, asset_dir):
 FBP_GN_LIBRARY_FILENAME = "fbp_geometry_nodes.blend"
 FBP_ALPHA_MASK_PATCH_VERSION = 7
 FBP_LOCAL_EFFECT_MASK_WIRING_VERSION = 3
-FBP_SHADER_CHAIN_WIRING_VERSION = 4
+FBP_SHADER_CHAIN_WIRING_VERSION = 5
 
 _FBP_EFFECT_HEALTH_CACHE = globals().get("_FBP_EFFECT_HEALTH_CACHE", {})
 # NodeTree wrappers cannot cross an in-place add-on reload safely.
@@ -8487,6 +8488,11 @@ def fbp_repair_effect_assets(rig, *, effect_ids=None):
             if version < FBP_SHADER_CHAIN_WIRING_VERSION:
                 changed = _fbp_rebuild_shader_stage(material, "UV") or changed
                 changed = _fbp_rebuild_shader_stage(material, "COLOR") or changed
+                # Older versions could save a one-pixel image size when the
+                # sequence was not loaded yet.
+                for node in _fbp_shader_effect_nodes(material):
+                    if fbp_effect_definition(_fbp_shader_effect_id(node)).get("uses_source_texel"):
+                        changed = _fbp_sync_source_texel_inputs(rig, node, material) or changed
 
     # Damaged graphs can preserve invalid global
     # Alpha links after a mask was moved onto one effect. Rebuild once per

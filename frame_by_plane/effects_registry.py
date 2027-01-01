@@ -2813,6 +2813,26 @@ def fbp_refresh_custom_effect_registry(force=False):
     return custom_ids
 
 
+# Color effects that read the layer image again instead of only the color they
+# receive. A shader cannot sample its input next to the current pixel, so one of
+# these evaluated late discards every color effect evaluated before it. They run
+# first, whatever their row: smoothing effects, then effects that redraw the
+# image in cells. Inside each rank the stack order still counts.
+FBP_SOURCE_READING_EFFECT_RANKS = {
+    FBP_EFFECT_DEPTH_BLUR: 0,
+    FBP_EFFECT_GAUSSIAN_BLUR: 0,
+    FBP_EFFECT_DIRECTIONAL_BLUR: 0,
+    FBP_EFFECT_TRIANGLE_BLUR: 0,
+    FBP_EFFECT_TILT_SHIFT: 0,
+    FBP_EFFECT_OIL_PAINT: 0,
+    FBP_EFFECT_STAINED_GLASS: 1,
+    FBP_EFFECT_DOT_MATRIX: 1,
+    FBP_EFFECT_RGB_PIXELS: 1,
+    FBP_EFFECT_ASCII_MATRIX: 1,
+    FBP_EFFECT_ASCII: 1,
+}
+
+
 FBP_SHADER_STAGE_ORDER = {
     "UV": (FBP_EFFECT_UV_DISTORTION, FBP_EFFECT_PIXELATE, FBP_EFFECT_SWIRL, FBP_EFFECT_BULGE_PINCH, FBP_EFFECT_LENS_WARP, FBP_EFFECT_WAVE_WARP, FBP_EFFECT_RIPPLE_DISTORTION, FBP_EFFECT_KALEIDOSCOPE, FBP_EFFECT_HEX_PIXELATE, FBP_EFFECT_MOSAIC_JITTER, FBP_EFFECT_SLICE_SHIFT),
     "MASK": (
