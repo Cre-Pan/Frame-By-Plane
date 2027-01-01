@@ -4,7 +4,7 @@ All notable public changes to Frame By Plane are documented here.
 
 ## [10.1.1] - Unreleased
 
-Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updated with a project open, makes effects faster to add and to play, and turns the welcome splash into a deck of cards.
+Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updated with a project open, makes effects faster to add and to play, repairs and improves the weakest effects (Crystal, Bloom, Color Key, Surface Conform, Felt Fuzz, Array, Kinetic Tiles, blurs), and turns the welcome splash into a deck of cards.
 
 ### Release
 
