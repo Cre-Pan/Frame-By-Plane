@@ -97,6 +97,7 @@ from .effect_schema import (
     new_effect_instance_id,
 )
 
+from .mesh_effect_order import fbp_mesh_effect_conflict, fbp_place_new_mesh_effect
 from .effects_registry import (
     FBP_EFFECT_MESH_WIGGLE,
     FBP_EFFECT_STOP_MOTION_CRUMPLE,
@@ -4467,29 +4468,24 @@ def fbp_update_mesh_wiggle_modifier(rig, modifier=None):
     return fbp_update_geometry_effect(rig, FBP_EFFECT_MESH_WIGGLE, modifier)
 
 
-def _fbp_order_around_array(order, effect_id):
-    """Return the stack order (top first) that lets Array copy a finished layer.
+def _fbp_place_new_mesh_effect(order, effect_id):
+    """Return the stack order (top first) with a new Mesh effect where it works."""
+    return fbp_place_new_mesh_effect(
+        order, [_fbp_effect_ref_effect_id(token) for token in order], effect_id
+    )
 
-    Array outputs instances. Mesh effects evaluated after it ignore the copies
-    or, when they rebuild the plane, have nothing to work on. So a new Array
-    goes above the other Mesh effects, and a new Mesh effect below Array.
-    """
-    order = list(order)
-    ids = [_fbp_effect_ref_effect_id(token) for token in order]
-    if effect_id not in ids or fbp_effect_definition(effect_id).get("kind") != "GEOMETRY":
-        return order
-    source = ids.index(effect_id)
-    if effect_id == FBP_EFFECT_LAYERED_ECHO:
-        target = next(
-            index for index, item in enumerate(ids)
-            if fbp_effect_definition(item).get("kind") == "GEOMETRY"
-        )
-    else:
-        target = ids.index(FBP_EFFECT_LAYERED_ECHO) if FBP_EFFECT_LAYERED_ECHO in ids else -1
-        if source > target:
-            return order
-    order.insert(target, order.pop(source))
-    return order
+
+def fbp_mesh_effect_conflict_for_rig(rig, effect_id):
+    """Why a Mesh effect does nothing on this layer (see fbp_mesh_effect_conflict)."""
+    if fbp_effect_definition(effect_id).get("kind") != "GEOMETRY":
+        return "", ""
+    ids = [_fbp_effect_ref_effect_id(token) for token in _fbp_mixed_effect_tokens(rig)]
+    return fbp_mesh_effect_conflict(effect_id, [
+        item for item in ids
+        if fbp_effect_definition(item).get("kind") == "GEOMETRY"
+        and _fbp_stored_effect_visibility(rig, item, True)
+        and _fbp_geometry_effect_has_visible_work(rig, item)
+    ])
 
 
 def fbp_apply_geometry_effect(rig, effect_id, *, sync_items=True):
@@ -10473,7 +10469,7 @@ def fbp_add_effect(
     if applied and definition.get("kind") in {"SHADER", "GEOMETRY"}:
         mixed_order = _fbp_mixed_effect_tokens(rig)
         if not was_active and not fbp_effect_group_id_for_rig(rig, effect_id, normalize=False):
-            mixed_order = _fbp_order_around_array(mixed_order, effect_id)
+            mixed_order = _fbp_place_new_mesh_effect(mixed_order, effect_id)
         if mixed_order:
             _fbp_apply_mixed_effect_order(rig, mixed_order)
         else:

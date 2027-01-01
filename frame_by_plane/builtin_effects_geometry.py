@@ -27,14 +27,18 @@ from .builtin_effects import (
     _input,
     _instanced_effect_density,
     _instanced_effect_variation,
+    _keep_crystal_material,
+    _mark_pieces,
     _math,
     _node,
     _normalized_plane_position,
     _output,
+    _plane_and_pieces,
     _project_planar_mesh,
     _random_range,
     _select_float_style,
     _socket,
+    _surface_below,
     _vector_math,
 )
 
@@ -73,6 +77,7 @@ def _create_text_matrix(name):
     inp, out = _group_io(group)
     links = group.links
 
+    plane, pieces = _plane_and_pieces(group, inp.outputs["Geometry"], prefix="Text Matrix", x=-2400, y=460)
     bbox = _node(group, "GeometryNodeBoundBox", "Source Bounds", -1700, 460)
     size = _vector_math(group, "SUBTRACT", "Plane Size", -1500, 460, bbox.outputs["Max"], bbox.outputs["Min"])
     center_add = _vector_math(group, "ADD", "Bounds Sum", -1500, 270, bbox.outputs["Max"], bbox.outputs["Min"])
@@ -101,22 +106,9 @@ def _create_text_matrix(name):
     offset = _node(group, "ShaderNodeCombineXYZ", "Text Depth Offset", 1130, 230)
     set_position = _node(group, "GeometryNodeSetPosition", "Offset Text Points", 1530, 470)
 
-    # Derive UV coordinates from the actual point position rather than Grid point
-    # indices. Mesh Grid does not promise the index traversal assumed by the old
-    # implementation; on some Blender builds that transposed and scrambled the
-    # sampled image. Position-normalized UVs remain stable for every grid order.
-    position = _node(group, "GeometryNodeInputPosition", "Character Point Position", 1260, 80)
-    separate_position = _node(group, "ShaderNodeSeparateXYZ", "Separate Point Position", 1440, 80)
-    separate_min = _node(group, "ShaderNodeSeparateXYZ", "Separate Bounds Minimum", 1440, -120)
-    u_offset = _math(group, "SUBTRACT", "Point U Offset", 1620, 120, separate_position.outputs["X"], separate_min.outputs["X"])
-    v_offset = _math(group, "SUBTRACT", "Point V Offset", 1620, -20, separate_position.outputs["Y"], separate_min.outputs["Y"])
-    normalized_u = _math(group, "DIVIDE", "Cell Center U", 1800, 120, u_offset.outputs[0], width_safe.outputs[0])
-    normalized_v = _math(group, "DIVIDE", "Cell Center V", 1800, -20, v_offset.outputs[0], height_safe.outputs[0])
-    u_low = _math(group, "MAXIMUM", "Clamp U Low", 1980, 120, value_1=normalized_u.outputs[0], value_2=0.0)
-    v_low = _math(group, "MAXIMUM", "Clamp V Low", 1980, -20, value_1=normalized_v.outputs[0], value_2=0.0)
-    u_high = _math(group, "MINIMUM", "Clamp U High", 2160, 120, value_1=u_low.outputs[0], value_2=1.0)
-    v_high = _math(group, "MINIMUM", "Clamp V High", 2160, -20, value_1=v_low.outputs[0], value_2=1.0)
-    center_uv = _node(group, "ShaderNodeCombineXYZ", "Cell Center UV", 2340, 60)
+    # Each character reads the image where it stands on the surface.
+    on_surface, center_uv, rise = _surface_below(group, plane, bbox, prefix="Text Matrix", x=420, y=-260)
+    text_depth = _math(group, "ADD", "Text Depth On Surface", 950, 230, rise, inp.outputs["Depth Offset"])
 
     image = _node(group, "GeometryNodeImageTexture", "Text Matrix Source Image", 1660, 90)
     image["fbp_alpha_image_node"] = True
@@ -156,6 +148,8 @@ def _create_text_matrix(name):
     glyph_index = _math(group, "ROUND", "Glyph Index", 4450, 30, glyph_float.outputs[0])
     alpha_visible = _math(group, "GREATER_THAN", "Visible Source Alpha", 2240, -180, image.outputs["Alpha"], inp.outputs["Alpha Threshold"])
 
+    alpha_visible = _math(group, "MULTIPLY", "Visible On Surface", 2420, -180, alpha_visible.outputs[0], on_surface)
+
     color_switch = _node(group, "GeometryNodeSwitch", "Text Matrix Source Color", 2450, -430)
     color_switch.input_type = "RGBA"
     store_color = _node(group, "GeometryNodeStoreNamedAttribute", "Store Text Matrix Color", 1740, 470)
@@ -170,7 +164,7 @@ def _create_text_matrix(name):
     text_scale = _math(group, "MULTIPLY", "Text Scale", 20, 650, cell_width.outputs[0], inp.outputs["Glyph Scale"])
     scale_vector = _node(group, "ShaderNodeCombineXYZ", "Glyph Scale Vector", 220, 700)
 
-    links.new(inp.outputs["Geometry"], bbox.inputs["Geometry"])
+    links.new(plane, bbox.inputs["Geometry"])
     links.new(size.outputs[0], separate_size.inputs[0])
     links.new(manual_rows_enabled.outputs[0], rows.inputs["Switch"])
     links.new(auto_rows.outputs[0], rows.inputs["False"])
@@ -182,21 +176,16 @@ def _create_text_matrix(name):
     links.new(grid.outputs["Mesh"], transform_grid.inputs["Geometry"])
     links.new(center.outputs[0], transform_grid.inputs["Translation"])
 
-    links.new(position.outputs["Position"], separate_position.inputs[0])
-    links.new(bbox.outputs["Min"], separate_min.inputs[0])
-    links.new(u_high.outputs[0], center_uv.inputs["X"])
-    links.new(v_high.outputs[0], center_uv.inputs["Y"])
-
-    links.new(center_uv.outputs[0], image.inputs["Vector"])
+    links.new(center_uv, image.inputs["Vector"])
     links.new(transform_grid.outputs["Geometry"], mesh_points.inputs["Mesh"])
     links.new(mesh_points.outputs["Points"], set_position.inputs["Geometry"])
-    links.new(inp.outputs["Depth Offset"], offset.inputs["Z"])
+    links.new(text_depth.outputs[0], offset.inputs["Z"])
     links.new(offset.outputs[0], set_position.inputs["Offset"])
 
     links.new(inp.outputs["Invert"], luma_switch.inputs["Switch"])
     links.new(luma_clamp.outputs[0], luma_switch.inputs["False"])
     links.new(luma_inverse.outputs[0], luma_switch.inputs["True"])
-    links.new(center_uv.outputs[0], white_noise.inputs["Vector"])
+    links.new(center_uv, white_noise.inputs["Vector"])
     links.new(inp.outputs["Seed"], white_noise.inputs["W"])
 
     links.new(inp.outputs["Use Source Color"], color_switch.inputs["Switch"])
@@ -205,7 +194,7 @@ def _create_text_matrix(name):
     links.new(set_position.outputs["Geometry"], store_color.inputs["Geometry"])
     links.new(color_switch.outputs["Output"], store_color.inputs["Value"])
     links.new(store_color.outputs["Geometry"], store_uv.inputs["Geometry"])
-    links.new(center_uv.outputs[0], store_uv.inputs["Value"])
+    links.new(center_uv, store_uv.inputs["Value"])
 
     # Character Aspect controls the row count, so the physical cell width is
     # the stable scale reference. Scaling from cell height makes wide planes
@@ -262,15 +251,17 @@ def _create_text_matrix(name):
     background_switch = _node(group, "GeometryNodeSwitch", "Transparent Background", 6010, -980)
     background_switch.input_type = "GEOMETRY"
     join_output = _node(group, "GeometryNodeJoinGeometry", "Text Matrix Output", 6460, 260)
-    links.new(inp.outputs["Geometry"], background_material.inputs["Geometry"])
+    links.new(plane, background_material.inputs["Geometry"])
     links.new(inp.outputs["Background Material"], background_material.inputs["Material"])
     links.new(inp.outputs["Transparent Background"], background_switch.inputs["Switch"])
     links.new(background_material.outputs["Geometry"], background_switch.inputs["False"])
     links.new(realize_switch.outputs["Output"], join_output.inputs["Geometry"])
     links.new(background_switch.outputs["Output"], join_output.inputs["Geometry"])
+    links.new(pieces, join_output.inputs["Geometry"])
     links.new(join_output.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_text_matrix_uv_version"] = 3
     group["fbp_text_matrix_rows_version"] = 1
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -482,12 +473,12 @@ def _create_felt_fuzz(name):
     join = _node(group, "GeometryNodeJoinGeometry", "Join Base and Fuzz", 1480, 700)
     join["fbp_preserve_unmasked_geometry"] = True
     links.new(inp.outputs["Geometry"], join.inputs["Geometry"])
-    links.new(realize.outputs["Geometry"], join.inputs["Geometry"])
+    links.new(_mark_pieces(group, realize.outputs["Geometry"], prefix="Fuzz", x=1380, y=520), join.inputs["Geometry"])
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     # The strands carry the mask, so the generic alpha patch has nothing to add.
     from .geometry_nodes import FBP_ALPHA_MASK_PATCH_VERSION
     group["fbp_alpha_mask_patch_version"] = FBP_ALPHA_MASK_PATCH_VERSION
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     return group
 
 
@@ -512,7 +503,7 @@ def _create_fiber_tufts(name):
     links = group.links
 
     masked_geometry, image_texture = _alpha_geometry_mask(
-        group, inp, prefix="Fiber Source", x=-1980, y=620, keep_partial=True,
+        group, inp, prefix="Fiber Source", x=-1980, y=620, keep_partial=True, scatter=True,
     )
     density = _instanced_effect_density(group, inp, prefix="Fiber", x=-1580, y=620)
     distribute = _node(group, "GeometryNodeDistributePointsOnFaces", "Distribute Fiber Tufts", -1120, 500)
@@ -606,7 +597,7 @@ def _create_fiber_tufts(name):
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_instancing_contract_version"] = 4
     group["fbp_alpha_geometry_contract_version"] = 2
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     return group
 
 
@@ -632,7 +623,7 @@ def _create_paper_shards(name):
     links = group.links
 
     masked_geometry, image_texture = _alpha_geometry_mask(
-        group, inp, prefix="Shard Source", x=-1920, y=620, keep_partial=True,
+        group, inp, prefix="Shard Source", x=-1920, y=620, keep_partial=True, scatter=True,
     )
     density = _instanced_effect_density(group, inp, prefix="Shards", x=-1500, y=600)
     distribute = _node(group, "GeometryNodeDistributePointsOnFaces", "Distribute Paper Shards", -1040, 500)
@@ -717,7 +708,7 @@ def _create_paper_shards(name):
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_instancing_contract_version"] = 4
     group["fbp_alpha_geometry_contract_version"] = 2
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     return group
 
 
@@ -756,6 +747,7 @@ def _create_sphere_screen(name):
     links.new(inp.outputs["Render Rows"], rows.inputs["False"])
     links.new(inp.outputs["Viewport Rows"], rows.inputs["True"])
 
+    plane, pieces = _plane_and_pieces(group, inp.outputs["Geometry"], prefix="Image Solids", x=-2600, y=360)
     bbox = _node(group, "GeometryNodeBoundBox", "Image Solids Bounds", -1900, 360)
     size = _vector_math(group, "SUBTRACT", "Image Solids Size", -1680, 380, bbox.outputs["Max"], bbox.outputs["Min"])
     center_add = _vector_math(group, "ADD", "Image Solids Center Sum", -1680, 220, bbox.outputs["Max"], bbox.outputs["Min"])
@@ -771,7 +763,7 @@ def _create_sphere_screen(name):
     grid = _node(group, "GeometryNodeMeshGrid", "Image Solids Grid", -560, 420)
     transform_grid = _node(group, "GeometryNodeTransform", "Center Image Solids Grid", -320, 420)
     points = _node(group, "GeometryNodeMeshToPoints", "Image Solids Points", -80, 420)
-    links.new(inp.outputs["Geometry"], bbox.inputs["Geometry"])
+    links.new(plane, bbox.inputs["Geometry"])
     links.new(size.outputs[0], separate_size.inputs[0])
     links.new(grid_width.outputs[0], grid.inputs["Size X"])
     links.new(grid_height.outputs[0], grid.inputs["Size Y"])
@@ -781,18 +773,8 @@ def _create_sphere_screen(name):
     links.new(center.outputs[0], transform_grid.inputs["Translation"])
     links.new(transform_grid.outputs["Geometry"], points.inputs["Mesh"])
 
-    position = _node(group, "GeometryNodeInputPosition", "Image Solids Point Position", 80, 40)
-    separate_position = _node(group, "ShaderNodeSeparateXYZ", "Image Solids Position Components", 280, 40)
-    separate_min = _node(group, "ShaderNodeSeparateXYZ", "Image Solids Bounds Minimum", 280, -140)
-    u_offset = _math(group, "SUBTRACT", "Image Solids U Offset", 480, 80, separate_position.outputs["X"], separate_min.outputs["X"])
-    v_offset = _math(group, "SUBTRACT", "Image Solids V Offset", 480, -60, separate_position.outputs["Y"], separate_min.outputs["Y"])
-    u = _math(group, "DIVIDE", "Image Solids U", 680, 80, u_offset.outputs[0], safe_width.outputs[0])
-    v = _math(group, "DIVIDE", "Image Solids V", 680, -60, v_offset.outputs[0], safe_height.outputs[0])
-    uv = _node(group, "ShaderNodeCombineXYZ", "Image Solids UV", 880, 20)
-    links.new(position.outputs["Position"], separate_position.inputs[0])
-    links.new(bbox.outputs["Min"], separate_min.inputs[0])
-    links.new(u.outputs[0], uv.inputs["X"])
-    links.new(v.outputs[0], uv.inputs["Y"])
+    # Each solid reads the image where it stands on the surface.
+    on_surface, uv, rise = _surface_below(group, plane, bbox, prefix="Image Solids", x=-200, y=-60)
 
     image = _node(group, "GeometryNodeImageTexture", "Image Solids Source Image", 1080, 20)
     image["fbp_alpha_image_node"] = True
@@ -801,7 +783,7 @@ def _create_sphere_screen(name):
         image.interpolation = "Closest"
     except (AttributeError, TypeError, ValueError):
         pass
-    links.new(uv.outputs[0], image.inputs["Vector"])
+    links.new(uv, image.inputs["Vector"])
     depth_image = _node(group, "GeometryNodeImageTexture", "Image Solids Custom Depth", 1080, -220)
     try:
         depth_image.extension = "EXTEND"
@@ -810,14 +792,16 @@ def _create_sphere_screen(name):
     except (AttributeError, TypeError, ValueError):
         pass
     links.new(inp.outputs["Depth Image"], depth_image.inputs["Image"])
-    links.new(uv.outputs[0], depth_image.inputs["Vector"])
+    links.new(uv, depth_image.inputs["Vector"])
     visible = _math(group, "GREATER_THAN", "Image Solids Visible", 1300, -120, image.outputs["Alpha"], inp.outputs["Alpha Threshold"])
+    visible = _math(group, "MULTIPLY", "Image Solids On Surface", 1510, -120, visible.outputs[0], on_surface)
 
     depth_metric, source_luminance = _image_depth_metric(
         group, image.outputs["Color"], depth_image.outputs["Color"], inp.outputs["Depth Mode"],
         prefix="Image Solids", x=1300, y=40,
     )
     depth = _math(group, "MULTIPLY", "Image Solids Depth", 1510, 160, depth_metric, inp.outputs["Depth"])
+    depth = _math(group, "ADD", "Image Solids Depth On Surface", 1620, 260, depth.outputs[0], rise)
     depth_offset = _node(group, "ShaderNodeCombineXYZ", "Image Solids Depth Offset", 1720, 160)
     set_position = _node(group, "GeometryNodeSetPosition", "Image Solids Relief", 1940, 420)
     links.new(depth.outputs[0], depth_offset.inputs["Z"])
@@ -831,7 +815,7 @@ def _create_sphere_screen(name):
     noise_amount = _math(group, "MULTIPLY", "Solid Flicker Amount", 1930, -360, noise_double.outputs[0], inp.outputs["Flicker"])
     brightness = _math(group, "ADD", "Solid Flicker Brightness", 2140, -360, value_1=noise_amount.outputs[0], value_2=1.0)
     color_scale = _vector_math(group, "SCALE", "Image Solids Animated Color", 2350, -100, value_1=image.outputs["Color"], value_4=brightness.outputs[0])
-    links.new(uv.outputs[0], noise.inputs["Vector"])
+    links.new(uv, noise.inputs["Vector"])
     links.new(inp.outputs["Phase"], noise.inputs["W"])
 
     store_color = _node(group, "GeometryNodeStoreNamedAttribute", "Store Image Solids Color", 2180, 420)
@@ -845,7 +829,7 @@ def _create_sphere_screen(name):
     store_uv.domain = "POINT"
     store_uv.inputs["Name"].default_value = "fbp_sphere_screen_uv"
     links.new(store_color.outputs["Geometry"], store_uv.inputs["Geometry"])
-    links.new(uv.outputs[0], store_uv.inputs["Value"])
+    links.new(uv, store_uv.inputs["Value"])
 
     cell_size = _math(group, "MINIMUM", "Image Solids Cell Size", -560, 100, cell_width.outputs[0], cell_height.outputs[0])
     radius_half = _math(group, "MULTIPLY", "Image Solids Half Cell", -340, 100, value_1=cell_size.outputs[0], value_2=0.5)
@@ -909,12 +893,14 @@ def _create_sphere_screen(name):
     source_switch = _node(group, "GeometryNodeSwitch", "Show Image Solids Source", 2580, 160)
     source_switch.input_type = "GEOMETRY"
     links.new(inp.outputs["Show Source"], source_switch.inputs["Switch"])
-    links.new(inp.outputs["Geometry"], source_switch.inputs["True"])
+    links.new(plane, source_switch.inputs["True"])
     join = _node(group, "GeometryNodeJoinGeometry", "Image Solids Output", 2820, 380)
     links.new(source_switch.outputs["Output"], join.inputs["Geometry"])
     links.new(instance.outputs["Instances"], join.inputs["Geometry"])
+    links.new(pieces, join.inputs["Geometry"])
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_instancing_contract_version"] = 1
+    group["fbp_effect_contract_version"] = 2
     group["fbp_image_geometry_contract_version"] = 1
     return group
 
@@ -1262,6 +1248,7 @@ def _create_glass(name):
         group, pattern, inp.outputs["Geometry"], ray_length,
         prefix="Broken Glass", x=-2140, y=600, triangulate=False,
     )
+    projected = _keep_crystal_material(group, projected, inp.outputs["Geometry"], prefix="Broken Glass", x=500, y=-900)
 
     # The impact point collapses its first ring into zero-area triangles.
     area = _node(group, "GeometryNodeInputMeshFaceArea", "Broken Glass Face Area", 2800, 300)
@@ -1386,7 +1373,7 @@ def _create_glass(name):
     result = switch("GEOMETRY", "Surface", 9400, 600, inp.outputs["Glass Surface"], flat.outputs["Mesh"], glass.outputs["Geometry"])
     links.new(result, out.inputs["Geometry"])
     group["fbp_glass_contract_version"] = 7
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 3
     group["fbp_image_geometry_contract_version"] = 1
     return group
 
@@ -2331,6 +2318,7 @@ def _create_kinetic_tiles(name):
         group, inp.outputs["Geometry"], inp.outputs["Subdivision"],
         prefix="Kinetic Tiles", x=-4600, y=680, triangulate=False,
     )
+    remeshed = _keep_crystal_material(group, remeshed, inp.outputs["Geometry"], prefix="Kinetic Tiles", x=-4300, y=-700)
     split = _node(group, "GeometryNodeSplitEdges", "Split Kinetic Tiles", -1580, 420)
     scale = _node(group, "GeometryNodeScaleElements", "Kinetic Tiles Gap", -1360, 420)
     scale.domain = "FACE"
@@ -2417,7 +2405,7 @@ def _create_kinetic_tiles(name):
     links.new(inp.outputs["Shade Smooth"], smooth.inputs["Shade Smooth"])
     links.new(smooth.outputs["Geometry"], out.inputs["Geometry"])
     group["fbp_kinetic_tiles_contract_version"] = 3
-    group["fbp_effect_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 4
     group["fbp_image_geometry_contract_version"] = 1
     return group
 
@@ -2938,13 +2926,15 @@ def _create_frame_stack(name):
     join = _node(group, "GeometryNodeJoinGeometry", "Join Frame Stack", 4460, 400)
     join["fbp_preserve_unmasked_geometry"] = True
     links.new(plane_switch.outputs["Output"], join.inputs["Geometry"])
-    links.new(slice_material.outputs["Geometry"], join.inputs["Geometry"])
-    links.new(outline_switch.outputs["Output"], join.inputs["Geometry"])
+    slices = _node(group, "GeometryNodeJoinGeometry", "Frame Stack Slices", 3780, 700)
+    links.new(slice_material.outputs["Geometry"], slices.inputs["Geometry"])
+    links.new(outline_switch.outputs["Output"], slices.inputs["Geometry"])
+    links.new(_mark_pieces(group, slices.outputs["Geometry"], prefix="Frame Stack", x=4000, y=700), join.inputs["Geometry"])
     links.new(join.outputs["Geometry"], out.inputs["Geometry"])
     out.location = (4700, 400)
     group["fbp_hidden_inputs"] = list(FBP_FRAME_STACK_RUNTIME_INPUTS)
     group["fbp_frame_stack_contract_version"] = 5
-    group["fbp_effect_contract_version"] = 5
+    group["fbp_effect_contract_version"] = 6
     return group
 
 
@@ -2981,8 +2971,9 @@ def _create_knit_crochet(name):
     X = -3000
 
     # Stitch size from the plane bounds.
+    plane, pieces = _plane_and_pieces(group, inp.outputs["Geometry"], prefix="Yarn", x=X - 700, y=600)
     bounds = _node(group, "GeometryNodeBoundBox", "Yarn Bounds", X, 600)
-    L(inp.outputs["Geometry"], bounds.inputs["Geometry"])
+    L(plane, bounds.inputs["Geometry"])
     size = _vector_math(group, "SUBTRACT", "Yarn Size", X + 220, 640)
     L(bounds.outputs["Max"], size.inputs[0]); L(bounds.outputs["Min"], size.inputs[1])
     center = _vector_math(group, "ADD", "Yarn Center Sum", X + 220, 480)
@@ -3046,27 +3037,63 @@ def _create_knit_crochet(name):
     lift = _math(group, "MULTIPLY", "Yarn Lift", X + 3080, 250, value_2=1.6)
     L(thickness.outputs[0], lift.inputs[0])
     base_offset = _node(group, "ShaderNodeCombineXYZ", "Yarn Point Offset", X + 3520, 600)
-    L(shift.outputs[0], base_offset.inputs["X"]); L(lift.outputs[0], base_offset.inputs["Z"])
+    L(shift.outputs[0], base_offset.inputs["X"])
     total_offset = _vector_math(group, "ADD", "Yarn Grid Placement", X + 3740, 600)
     L(base_offset.outputs[0], total_offset.inputs[0]); L(center_half.outputs[0], total_offset.inputs[1])
     place = _node(group, "GeometryNodeSetPosition", "Place Yarn Stitches", X + 3960, 900)
     L(points.outputs["Points"], place.inputs["Geometry"]); L(total_offset.outputs[0], place.inputs["Offset"])
 
-    # Colour and alpha from the plane: UV of the nearest plane point.
+    # Colour, alpha and height from the surface under each stitch. Stitches on
+    # the rim stand just outside the plane, by half a stitch at most, and take
+    # the nearest point; farther away there is a hole.
+    on_surface, surface_uv, rise = _surface_below(group, plane, bounds, prefix="Yarn", x=X + 2600, y=1900)
     uv_attr = _node(group, "GeometryNodeInputNamedAttribute", "Yarn Plane UV", X + 3960, 1200)
     uv_attr.data_type = "FLOAT_VECTOR"; uv_attr.inputs["Name"].default_value = "UVMap"
     sample = _node(group, "GeometryNodeSampleNearestSurface", "Yarn Sample UV", X + 4180, 1200)
     sample.data_type = "FLOAT_VECTOR"
-    L(inp.outputs["Geometry"], sample.inputs["Mesh"]); L(uv_attr.outputs["Attribute"], sample.inputs["Value"])
+    L(plane, sample.inputs["Mesh"]); L(uv_attr.outputs["Attribute"], sample.inputs["Value"])
+    nearest = _node(group, "GeometryNodeSampleNearestSurface", "Yarn Nearest Point", X + 3960, 1700)
+    nearest.data_type = "FLOAT_VECTOR"
+    L(plane, nearest.inputs["Mesh"]); L(position.outputs[0], nearest.inputs["Value"])
+    nearest_xyz = _node(group, "ShaderNodeSeparateXYZ", "Yarn Nearest XYZ", X + 4180, 1700)
+    L(nearest.outputs["Value"], nearest_xyz.inputs[0])
+    gap_x = _math(group, "SUBTRACT", "Yarn Gap X", X + 4400, 1800)
+    gap_y = _math(group, "SUBTRACT", "Yarn Gap Y", X + 4400, 1640)
+    L(nearest_xyz.outputs["X"], gap_x.inputs[0]); L(pos_xyz.outputs["X"], gap_x.inputs[1])
+    L(nearest_xyz.outputs["Y"], gap_y.inputs[0]); L(pos_xyz.outputs["Y"], gap_y.inputs[1])
+    gap_v = _node(group, "ShaderNodeCombineXYZ", "Yarn Gap Vector", X + 4620, 1740)
+    L(gap_x.outputs[0], gap_v.inputs["X"]); L(gap_y.outputs[0], gap_v.inputs["Y"])
+    gap = _vector_math(group, "LENGTH", "Yarn Gap", X + 4840, 1800)
+    L(gap_v.outputs[0], gap.inputs[0])
+    rim = _math(group, "MULTIPLY", "Yarn Rim Width", X + 4840, 1960, value_2=0.6)
+    L(stitch_w.outputs[0], rim.inputs[0])
+    near = _math(group, "LESS_THAN", "Yarn Near Surface", X + 5060, 1800)
+    L(gap.outputs["Value"], near.inputs[0]); L(rim.outputs[0], near.inputs[1])
+    near_valid = _math(group, "MULTIPLY", "Yarn Near Valid Surface", X + 5280, 1800)
+    L(near.outputs[0], near_valid.inputs[0]); L(nearest.outputs["Is Valid"], near_valid.inputs[1])
+    attached = _math(group, "MAXIMUM", "Yarn On Surface", X + 5500, 1800)
+    L(on_surface, attached.inputs[0]); L(near_valid.outputs[0], attached.inputs[1])
+    nearest_rise = _math(group, "SUBTRACT", "Yarn Nearest Rise", X + 4400, 1480)
+    L(nearest_xyz.outputs["Z"], nearest_rise.inputs[0]); L(pos_xyz.outputs["Z"], nearest_rise.inputs[1])
+    pick_uv = _node(group, "GeometryNodeSwitch", "Yarn UV", X + 4290, 1200)
+    pick_uv.input_type = "VECTOR"
+    L(on_surface, pick_uv.inputs["Switch"]); L(sample.outputs["Value"], pick_uv.inputs["False"]); L(surface_uv, pick_uv.inputs["True"])
+    pick_rise = _node(group, "GeometryNodeSwitch", "Yarn Rise", X + 4620, 1480)
+    pick_rise.input_type = "FLOAT"
+    L(on_surface, pick_rise.inputs["Switch"]); L(nearest_rise.outputs[0], pick_rise.inputs["False"]); L(rise, pick_rise.inputs["True"])
+    rise_lift = _math(group, "ADD", "Yarn Lift On Surface", X + 4840, 1480)
+    L(pick_rise.outputs["Output"], rise_lift.inputs[0]); L(lift.outputs[0], rise_lift.inputs[1])
+    rise_v = _node(group, "ShaderNodeCombineXYZ", "Yarn Surface Offset", X + 5060, 1480)
+    L(rise_lift.outputs[0], rise_v.inputs["Z"])
     image = _node(group, "GeometryNodeImageTexture", "Yarn Source Image", X + 4400, 1200)
     image["fbp_alpha_image_node"] = True
     image.extension = "EXTEND"; image.interpolation = "Linear"
-    L(sample.outputs["Value"], image.inputs["Vector"])
+    L(pick_uv.outputs["Output"], image.inputs["Vector"])
     transparent = _math(group, "LESS_THAN", "Yarn Transparent Stitch", X + 4620, 1100)
     L(image.outputs["Alpha"], transparent.inputs[0]); L(inp.outputs["Alpha Threshold"], transparent.inputs[1])
     store_uv = _node(group, "GeometryNodeStoreNamedAttribute", "Store Yarn UV", X + 4400, 900)
     store_uv.data_type = "FLOAT_VECTOR"; store_uv.domain = "POINT"; store_uv.inputs["Name"].default_value = "fbp_yarn_uv"
-    L(place.outputs["Geometry"], store_uv.inputs["Geometry"]); L(sample.outputs["Value"], store_uv.inputs["Value"])
+    L(place.outputs["Geometry"], store_uv.inputs["Geometry"]); L(pick_uv.outputs["Output"], store_uv.inputs["Value"])
     random_color = _node(group, "FunctionNodeRandomValue", "Yarn Colour Random", X + 4620, 1400)
     random_color.data_type = "FLOAT"
     L(inp.outputs["Seed"], random_color.inputs["Seed"])
@@ -3095,7 +3122,13 @@ def _create_knit_crochet(name):
     L(store_color.outputs["Geometry"], store_shading.inputs["Geometry"]); L(shading.outputs[0], store_shading.inputs["Value"])
     drop = _node(group, "GeometryNodeDeleteGeometry", "Drop Transparent Stitches", X + 6160, 900)
     drop.domain = "POINT"
-    L(store_shading.outputs["Geometry"], drop.inputs["Geometry"]); L(transparent.outputs[0], drop.inputs["Selection"])
+    off_surface = _math(group, "SUBTRACT", "Yarn Off Surface", X + 5720, 1800, value_1=1.0)
+    L(attached.outputs[0], off_surface.inputs[1])
+    dropped = _math(group, "MAXIMUM", "Yarn Dropped Stitch", X + 5940, 1100)
+    L(transparent.outputs[0], dropped.inputs[0]); L(off_surface.outputs[0], dropped.inputs[1])
+    L(store_shading.outputs["Geometry"], drop.inputs["Geometry"]); L(dropped.outputs[0], drop.inputs["Selection"])
+    lay = _node(group, "GeometryNodeSetPosition", "Lay Stitches On Surface", X + 6490, 900)
+    L(drop.outputs["Geometry"], lay.inputs["Geometry"]); L(rise_v.outputs[0], lay.inputs["Offset"])
 
     # One stitch prototype, built from closed loops.
     def loop(prefix, rx, ry, angle, ox, oy, x, y):
@@ -3200,18 +3233,20 @@ def _create_knit_crochet(name):
     scale_value = _math(group, "ADD", "Yarn Scale", X + 6380, 200, value_2=1.0)
     L(scale_amount.outputs[0], scale_value.inputs[0])
     instance = _node(group, "GeometryNodeInstanceOnPoints", "Instance Stitches", X + 6820, 900)
-    L(drop.outputs["Geometry"], instance.inputs["Points"]); L(material.outputs["Geometry"], instance.inputs["Instance"])
+    L(lay.outputs["Geometry"], instance.inputs["Points"]); L(material.outputs["Geometry"], instance.inputs["Instance"])
     L(rot.outputs[0], instance.inputs["Rotation"]); L(scale_value.outputs[0], instance.inputs["Scale"])
 
     plane_switch = _node(group, "GeometryNodeSwitch", "Yarn Show Plane", X + 6820, 1300)
     plane_switch.input_type = "GEOMETRY"
-    L(inp.outputs["Show Plane"], plane_switch.inputs["Switch"]); L(inp.outputs["Geometry"], plane_switch.inputs["True"])
+    L(inp.outputs["Show Plane"], plane_switch.inputs["Switch"]); L(plane, plane_switch.inputs["True"])
     join = _node(group, "GeometryNodeJoinGeometry", "Join Yarn", X + 7040, 900)
     join["fbp_preserve_unmasked_geometry"] = True
     L(plane_switch.outputs["Output"], join.inputs[0]); L(instance.outputs["Instances"], join.inputs[0])
+    L(pieces, join.inputs[0])
     L(join.outputs[0], out.inputs["Geometry"])
     out.location = (X + 7260, 900)
     group["fbp_instancing_contract_version"] = 4
+    group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -3354,12 +3389,13 @@ def _create_cutout_outline(name):
     link(inp.outputs.get("Show Image"), _input(image_switch, "Switch"))
     link(inp.outputs.get("Geometry"), _input(image_switch, "True"))
     link(_output(image_switch, "Output", 0), _input(join, "Geometry", 0))
-    link(_output(set_position, "Geometry", 0), _input(join, "Geometry", 0))
+    link(_mark_pieces(group, _output(set_position, "Geometry", 0), prefix="Cutout", x=1840, y=60), _input(join, "Geometry", 0))
     link(_output(join, "Geometry", 0), out.inputs.get("Geometry"))
 
     group["fbp_quality_contract_version"] = 1
     group["fbp_alpha_geometry_contract_version"] = 2
     group["fbp_cutout_outline_version"] = 6
+    group["fbp_effect_contract_version"] = 2
     return group
 
 

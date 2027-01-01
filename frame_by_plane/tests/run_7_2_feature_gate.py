@@ -52,6 +52,7 @@ TESTS = (
     "effect_speed_regression.py",
     "felt_fuzz_regression.py",
     "array_tiles_regression.py",
+    "mesh_effect_pairs_regression.py",
     "crystal_silhouette_regression.py",
     "source_reading_effects_regression.py",
     "module_references_regression.py",

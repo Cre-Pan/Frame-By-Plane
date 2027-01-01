@@ -50,7 +50,6 @@ from .effects_registry import (
     FBP_EFFECT_GLASS,
     FBP_EFFECT_CRYSTAL,
     FBP_EFFECT_LATTICE,
-    FBP_EFFECT_LAYERED_ECHO,
     FBP_EFFECT_PIXELATE,
     FBP_EFFECT_SWIRL,
     FBP_EFFECT_BULGE_PINCH,
@@ -176,6 +175,8 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_lattice_scene_camera,
     _fbp_load_effect_group,
     _fbp_mixed_effect_tokens,
+    _fbp_place_new_mesh_effect,
+    fbp_mesh_effect_conflict_for_rig,
     _fbp_modifier_pointer,
     _fbp_next_effect_group_name,
     _fbp_node_socket,
@@ -678,18 +679,19 @@ class FBP_OT_AddEffect(Operator):
                 normalize=False,
             ):
                 desired = [token for token in order if token != target]
-                # Array copies the result of the other Mesh effects, so a new
-                # one goes right below it: on top, it would not see the copies.
-                array_row = next(
-                    (
-                        index for index, token in enumerate(desired)
-                        if _fbp_effect_ref_effect_id(token) == FBP_EFFECT_LAYERED_ECHO
-                    ),
-                    -1,
-                ) if definition.get("kind") == "GEOMETRY" else -1
-                desired.insert(array_row + 1, target)
+                # On top, unless a Mesh effect there needs its result.
+                desired = _fbp_place_new_mesh_effect([target, *desired], requested_id)
                 if desired != order:
                     _fbp_apply_mixed_effect_order(rig, desired)
+        for rig in changed_rigs:
+            conflict, other_id = fbp_mesh_effect_conflict_for_rig(rig, requested_id)
+            if conflict == "EXCLUSIVE":
+                self.report(
+                    {"WARNING"},
+                    f"{definition.get('label', self.effect_id)} cannot be combined with "
+                    f"{fbp_effect_definition(other_id).get('label', other_id)}: hide one of the two",
+                )
+                break
         # Spatial helper objects must be created inside this operator's Undo
         # transaction. The selected-row callback runs later on a timer and now
         # only reveals existing helpers; it never creates datablocks after the
