@@ -4756,6 +4756,17 @@ def test_playback_light_and_native_sample_timing(_module):
 
         crystal = geometry.fbp_find_effect_modifier(rig, "CRYSTAL")
         assert crystal is not None and crystal.show_viewport
+        # Image Distortion swaps the refraction and limits Eevee to one bend.
+        effect_materials = importlib.import_module(f"{PACKAGE}.effect_materials")
+        for enabled in (True, False):
+            rig.fbp_crystal_lens = enabled
+            rig.fbp_crystal_lens_stretch = 1.5
+            lens = effect_materials._fbp_ensure_crystal_material(rig)
+            nodes = lens.node_tree.nodes
+            assert nodes["FBP Crystal Lens Switch"].inputs[0].default_value == float(enabled)
+            assert nodes["FBP Crystal Lens Stretch"].outputs[0].default_value == 1.5
+            assert nodes["FBP Crystal Output"].inputs["Thickness"].is_linked == enabled
+            assert lens.use_raytrace_refraction == enabled
         scene.fbp_playback_light_mode = "ALL"
         assert geometry.fbp_suspend_heavy_effects_for_playback(scene) >= 1
         assert not crystal.show_viewport and crystal.show_render

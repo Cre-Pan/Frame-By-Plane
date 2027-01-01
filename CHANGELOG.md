@@ -43,7 +43,16 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Smoother timeline with Mesh Wiggle:** Wiggle moves to its next step before Blender evaluates the frame, so stepped frames are no longer evaluated twice. Image sources and material animation are re-checked per layer only after an edit (and every 2-3 seconds). In the same scene a frame takes about 16 ms instead of 21 and the slow ones about 20 ms instead of 36.
 - **Smoother timeline with Animate on mesh effects:** Wind, Sculpt Waves, Paper Shards and the other mesh effects with Animate also take their next step before Blender evaluates the frame. With 30 layers and animated Wind and Sculpt Waves on every third one, stepped frames take about 17-22 ms instead of 31-34.
 - **Faster first use of an effect:** the bundled effects library now holds the groups with their sequence timing, blur samples and panel inputs already set, instead of preparing them the first time each effect is used in a session. The first Gaussian Blur takes about 160 ms instead of 240 and the first Wind about 110 instead of 200; Wave Warp and Mesh Wiggle are about the same. Saved node layouts are also recognized after a restart.
+- **Crystal is much lighter:** the relief is refined before it is shaped instead of passing through a Subdivision Surface, which took about 90% of its time. On a 1280 × 720 drawing at the default viewport quality it evaluates in about 12 ms instead of 33, and with Back Thickness in about 20 ms instead of 170; at render quality with Back Thickness, in about 0.2 s instead of 0.8.
 - **Lighter effect stack refresh:** the stack order is read without rebuilding every effect's settings, and the layer's materials are scanned once per refresh instead of once per effect. On layers with seven effects, adding one takes about 60 ms instead of 80 and a refresh about 13 ms instead of 19.
+
+### Crystal
+
+- **The silhouette follows the drawing:** border vertices slide onto the alpha contour, so edges are smooth instead of stepped or spiky, and thin strokes stay whole. The default viewport quality is now closer to the drawing than the render quality was.
+- **Viewport and render match:** Edge Width is measured on the plane instead of in grid cells, so the bevel has the same width at every Subdivision. Final renders of existing projects get the wider bevel that the viewport showed; lower Edge Width to narrow it.
+- **Back Thickness makes a correct closed volume:** the side walls faced inwards, which rendered as streaks and holes in Cycles. The volume is now watertight, with crisp edges where the walls meet the front and back.
+- **Image Distortion for what passes behind the crystal:** turn it on and a character behind the crystal stays readable but stretches along the crystal, sways, breaks into facets and bends at the border, instead of scattering on every bump. Stretch, Waves, Facet Shift, Facet Size, Edge Bend and Subject Distance can be animated, and two presets, Funhouse Mirror and Cartoon Facets, start from it. It works in Cycles, and in Eevee with Raytracing on. It is off in existing crystals.
+- **Clay Smoothing is now Surface Detail:** it adds real detail to the relief, colors and silhouette instead of averaging them. Crystal layers in saved files are upgraded when the file opens and keep their settings.
 
 ### Internal
 

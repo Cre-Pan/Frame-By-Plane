@@ -716,6 +716,9 @@ FBP_EFFECT_REGISTRY = {
             "fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior",
             "fbp_crystal_tint", "fbp_crystal_source_color", "fbp_crystal_absorption",
             "fbp_crystal_thin_wall",
+            "fbp_crystal_lens", "fbp_crystal_lens_stretch", "fbp_crystal_lens_wave",
+            "fbp_crystal_lens_facets", "fbp_crystal_lens_facet_size",
+            "fbp_crystal_lens_edge", "fbp_crystal_lens_distance",
         ),
         "quality_contracts": ({
             "socket": "Subdivision",
@@ -2575,7 +2578,7 @@ FBP_EFFECT_METADATA = {
     FBP_EFFECT_SPHERE_SCREEN: ("3D", "HEAVY", "Rebuild the source as a luminous matrix of selectable shared solids with sampled color and multiple depth algorithms."),
     FBP_EFFECT_IMAGE_RELIEF: ("3D", "HEAVY", "Displace an aspect-balanced triangular grid from luminance, shadows, saturation or a custom depth image. Point budget remains close to the former square grid."),
     FBP_EFFECT_GLASS: ("3D", "MEDIUM", "Raycast a triangle grid or impact rings onto the plane and move each triangle as one piece. Cost grows with Pieces and doubles with Thickness."),
-    FBP_EFFECT_CRYSTAL: ("3D", "HEAVY", "Build an exact-cut rounded alpha relief. Adaptive refinement spends the requested edge density on the painted alpha region instead of the transparent canvas; Roundness Passes remain iterative."),
+    FBP_EFFECT_CRYSTAL: ("3D", "HEAVY", "Build an exact-cut rounded alpha relief. Adaptive refinement spends the requested edge density on the painted alpha region instead of the transparent canvas, and the silhouette follows the drawn contour."),
     FBP_EFFECT_SURFACE_CONFORM: ("3D", "HEAVY", "Lay an aspect-balanced triangular grid on the target surface. Remesh level has the strongest performance impact."),
     FBP_EFFECT_ACCORDION_FOLD: ("3D", "MEDIUM", "Fold an aspect-balanced triangular grid with an animatable profile. Playback and render use independent remesh quality."),
     FBP_EFFECT_SCULPT_WAVES: ("3D", "MEDIUM", "Sculpt an aspect-balanced triangular grid with radial, moiré or spiral fields. Remesh level controls most of the cost."),

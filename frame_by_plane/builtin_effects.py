@@ -136,6 +136,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 3),
     # Copies scaled down to nothing are left out.
     "LAYERED_ECHO": ("frame_by_plane.array", 2),
+    # The silhouette follows the alpha contour and the edge width no longer
+    # depends on the grid density.
+    "CRYSTAL": ("frame_by_plane.crystal", 3),
     # Projects along the layer's depth axis, stays above convex targets and
     # fades out towards Max Distance.
     "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),
