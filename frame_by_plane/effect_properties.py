@@ -734,6 +734,34 @@ def _register_crystal_properties():
         name="Thin Wall",
         description="Use Blender 5.2 thin-surface transmission. Disabled preserves full refractive distortion; enable it for a lighter sheet-like look",
         default=False, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens = BoolProperty(
+        name="Image Distortion",
+        description="Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface",
+        default=False, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_stretch = FloatProperty(
+        name="Stretch", description="Stretch the image along the long side of each crystal and squeeze it across; negative values squash it",
+        default=0.8, min=-0.9, soft_min=-0.6, soft_max=3.0, max=20.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_wave = FloatProperty(
+        name="Waves", description="Sway the image from side to side along the crystal, like a funhouse mirror",
+        default=0.3, min=0.0, soft_max=1.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_facets = FloatProperty(
+        name="Facet Shift", description="Break the image into pieces, each shifted by its own crystal facet",
+        default=0.08, min=0.0, soft_max=1.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_facet_size = FloatProperty(
+        name="Facet Size", description="Size of the facets that shift the image",
+        default=0.3, min=0.001, soft_min=0.05, soft_max=2.0, max=1000.0, subtype='DISTANCE',
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_edge = FloatProperty(
+        name="Edge Bend", description="Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is",
+        default=0.3, min=-10.0, soft_min=-2.0, soft_max=2.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_distance = FloatProperty(
+        name="Subject Distance", description="Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more",
+        default=0.5, min=0.001, soft_max=10.0, max=10000.0, subtype='DISTANCE',
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
 
 
 def _register_surface_conform_properties():

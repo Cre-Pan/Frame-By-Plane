@@ -7512,5 +7512,19 @@
 "Drag to edit the selected strokes": "Ziehen, um die ausgewählten Striche zu bearbeiten",
 "Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Setzt das Gizmo und seinen Pivot wieder um die ausgewählten Striche. Die Striche ändern sich nicht",
 "Hold < comes with the Better Timeline add-on.": "Gedrückt halten von < kommt mit dem Add-on Better Timeline.",
-"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Link Timelines und die Wiedergabe-Schaltflächen sind jetzt im Add-on Better Timeline."
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Link Timelines und die Wiedergabe-Schaltflächen sind jetzt im Add-on Better Timeline.",
+"Image Distortion": "Bildverzerrung",
+"Waves": "Wellen",
+"Facet Shift": "Facettenversatz",
+"Facet Size": "Facettengröße",
+"Edge Bend": "Randbiegung",
+"Subject Distance": "Motivabstand",
+"Turn on Raytracing in Render Properties to see it in Eevee": "Raytracing in den Render-Eigenschaften aktivieren, um sie in Eevee zu sehen",
+"Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface": "Biegt, was hinter dem Kristall vorbeizieht, zu einem lesbaren, cartoonhaften Bild, das der Form des Kristalls folgt, statt es an jeder Unebenheit zu zerstreuen",
+"Stretch the image along the long side of each crystal and squeeze it across; negative values squash it": "Streckt das Bild entlang der langen Seite jedes Kristalls und staucht es quer dazu; negative Werte drücken es zusammen",
+"Sway the image from side to side along the crystal, like a funhouse mirror": "Lässt das Bild entlang des Kristalls hin und her schwingen, wie ein Zerrspiegel",
+"Break the image into pieces, each shifted by its own crystal facet": "Zerlegt das Bild in Stücke, jedes durch seine eigene Facette versetzt",
+"Size of the facets that shift the image": "Größe der Facetten, die das Bild versetzen",
+"Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is": "Biegt das Bild entlang des schrägen Kristallrands; die Kantenbreite bestimmt, wie breit der Rand ist",
+"Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more": "Abstand zwischen dem Kristall und der Figur dahinter. In diesem Abstand gilt genau die gewählte Verzerrung; weiter Entferntes wird stärker verzerrt"
 }

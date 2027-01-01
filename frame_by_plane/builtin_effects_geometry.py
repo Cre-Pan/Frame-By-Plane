@@ -1595,6 +1595,57 @@ def _create_crystal(name):
     geometry = store("FLOAT_COLOR", "fbp_crystal_color", "Store Crystal Source Color", 4420, 540, geometry, source.outputs["Color"])
     geometry = store("FLOAT", "fbp_crystal_influence", "Store Crystal Influence", 4640, 540, geometry, effective_influence.outputs[0])
     geometry = store("FLOAT", "fbp_crystal_pattern", "Store Crystal Pattern", 4860, 540, geometry, pattern)
+
+    # Shape of each separate crystal, read by the Image Distortion of the
+    # material: centre and long axis, from the mean and spread of its vertices.
+    # They are measured here so the distortion controls never touch the mesh.
+    island = _node(group, "GeometryNodeInputMeshIsland", "Crystal Island", 2660, -700).outputs["Island Index"]
+
+    def island_total(data_type, label, x, y, value):
+        node = _node(group, "GeometryNodeAccumulateField", label, x, y)
+        node.data_type = data_type
+        node.domain = "POINT"
+        links.new(value, node.inputs[0])
+        links.new(island, node.inputs["Group ID"])
+        return node.outputs["Total"]
+
+    one = _node(group, "ShaderNodeValue", "Crystal Vertex Weight", 2660, -860)
+    one.outputs[0].default_value = 1.0
+    per_vertex = _math(group, "DIVIDE", "Crystal Island Share", 3100, -860, value_1=1.0, value_2=island_total("FLOAT", "Crystal Island Size", 2880, -860, one.outputs[0])).outputs[0]
+    center = _vector_math(group, "SCALE", "Crystal Island Centre", 3100, -700, island_total("FLOAT_VECTOR", "Crystal Island Sum", 2880, -700, position))
+    links.new(per_vertex, center.inputs["Scale"])
+    from_center = _vector_math(group, "SUBTRACT", "Crystal From Centre", 3320, -700, position, center.outputs[0]).outputs[0]
+    local = _node(group, "ShaderNodeSeparateXYZ", "Crystal Local Position", 3540, -700)
+    links.new(from_center, local.inputs[0])
+
+    def spread(label, y, first, second):
+        product = _math(group, "MULTIPLY", f"{label} Product", 3760, y, local.outputs[first], local.outputs[second])
+        return island_total("FLOAT", label, 3980, y, product.outputs[0])
+
+    spread_x = spread("Crystal Spread X", -700, "X", "X")
+    spread_y = spread("Crystal Spread Y", -860, "Y", "Y")
+    # Round shapes have no long axis: a slight preference for the vertical
+    # keeps it from spinning when the drawing changes between frames.
+    upright = _math(group, "MULTIPLY", "Crystal Upright Spread", 4200, -860, value_1=spread_y, value_2=1.15)
+    difference = _math(group, "SUBTRACT", "Crystal Spread Difference", 4420, -700, spread_x, upright.outputs[0])
+    shear = _math(group, "MULTIPLY", "Crystal Spread Shear", 4200, -1020, value_1=spread("Crystal Spread XY", -1020, "X", "Y"), value_2=2.0)
+    double_angle = _math(group, "ARCTAN2", "Crystal Axis Double Angle", 4640, -860, shear.outputs[0], difference.outputs[0])
+    angle = _math(group, "MULTIPLY", "Crystal Axis Angle", 4860, -860, value_1=double_angle.outputs[0], value_2=0.5)
+    axis = _node(group, "ShaderNodeCombineXYZ", "Crystal Long Axis", 5300, -860)
+    links.new(_math(group, "COSINE", "Crystal Axis X", 5080, -860, angle.outputs[0]).outputs[0], axis.inputs["X"])
+    links.new(_math(group, "SINE", "Crystal Axis Y", 5080, -1020, angle.outputs[0]).outputs[0], axis.inputs["Y"])
+    # Pull towards the nearest contour point, fading over the bevel.
+    to_edge = _vector_math(group, "NORMALIZE", "Crystal Edge Direction", 4200, -200, _vector_math(group, "SUBTRACT", "Crystal To Edge", 3980, -200, proximity.outputs["Position"], position).outputs[0])
+    edge_pull = _vector_math(group, "SCALE", "Crystal Edge Pull", 4640, -200, to_edge.outputs[0])
+    links.new(_math(group, "SUBTRACT", "Crystal Bevel Weight", 4420, -200, value_1=1.0, value_2=edge_distance).outputs[0], edge_pull.inputs["Scale"])
+    # Z holds the height of the relief, so every bump aims at the same plane.
+    lens_local = _node(group, "ShaderNodeCombineXYZ", "Crystal Lens Position", 4640, 700)
+    links.new(local.outputs["X"], lens_local.inputs["X"])
+    links.new(local.outputs["Y"], lens_local.inputs["Y"])
+    links.new(randomized_depth.outputs[0], lens_local.inputs["Z"])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_local", "Store Crystal Local Position", 4860, 700, geometry, lens_local.outputs[0])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_axis", "Store Crystal Long Axis", 4860, 860, geometry, axis.outputs[0])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_edge", "Store Crystal Edge Pull", 4860, 1020, geometry, edge_pull.outputs[0])
     set_position = _node(group, "GeometryNodeSetPosition", "Shape Crystal From Alpha", 5080, 540)
     links.new(geometry, set_position.inputs["Geometry"])
     links.new(depth_vector.outputs[0], set_position.inputs["Offset"])
@@ -1676,8 +1727,8 @@ def _create_crystal(name):
     links.new(crisp, crisp_edges.inputs["Selection"])
     links.new(crisp_edges.outputs["Mesh"], clean.inputs["Geometry"])
     links.new(clean.outputs["Geometry"], out.inputs["Geometry"])
-    group["fbp_crystal_contract_version"] = 11
-    group["fbp_effect_contract_version"] = 2
+    group["fbp_crystal_contract_version"] = 12
+    group["fbp_effect_contract_version"] = 3
     group["fbp_image_geometry_contract_version"] = 2
     return group
 

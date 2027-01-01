@@ -4380,6 +4380,9 @@ def fbp_update_geometry_effect(
             "fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior",
             "fbp_crystal_tint", "fbp_crystal_source_color", "fbp_crystal_absorption",
             "fbp_crystal_thickness", "fbp_crystal_thin_wall",
+            "fbp_crystal_lens", "fbp_crystal_lens_stretch", "fbp_crystal_lens_wave",
+            "fbp_crystal_lens_facets", "fbp_crystal_lens_facet_size",
+            "fbp_crystal_lens_edge", "fbp_crystal_lens_distance",
         }
         if full_update or bool((requested or set()) & crystal_material_properties):
             material = _fbp_ensure_crystal_material(rig)

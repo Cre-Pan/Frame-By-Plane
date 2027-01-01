@@ -6,6 +6,7 @@
 * A closed volume is watertight and faces outwards.
 * Strokes thinner than a cell of the first grid survive.
 * An opaque image gives a flat slab, a transparent one an empty mesh.
+* Each crystal carries its centre and long axis for Image Distortion.
 * Internal attributes are removed, and the group carries the contract
   number that upgrades saved files.
 
@@ -140,6 +141,19 @@ def main():
     empty = evaluate(plane, group, image_from_alpha("FBP Clear", 0.0), Subdivision=3, Thickness=0.1)
     assert len(empty.faces) == 0
     empty.free()
+
+    # An ellipse leaning 30 degrees: its long axis and centre reach the material.
+    lean = math.radians(30.0)
+    along, across = x * math.cos(lean) + y * math.sin(lean), y * math.cos(lean) - x * math.sin(lean)
+    ellipse = evaluate(plane, group, image_from_alpha("FBP Ellipse", np.hypot(along / 0.4, across / 0.15) < 1.0), Subdivision=4)
+    axis = ellipse.verts.layers.float_vector["fbp_crystal_axis"]
+    local = ellipse.verts.layers.float_vector["fbp_crystal_local"]
+    for vertex in ellipse.verts:
+        found = math.degrees(math.atan2(vertex[axis].y, vertex[axis].x)) % 180.0
+        assert abs(found - 30.0) < 3.0, found
+        assert (vertex[local].xy - vertex.co.xy).length < 0.01
+        assert abs(vertex[local].z - vertex.co.z) < 1.0e-5
+    ellipse.free()
 
     # Influence map: black half keeps the plane flat, white half is raised.
     half = bpy.data.images.new("FBP Half", 64, 64, float_buffer=True)

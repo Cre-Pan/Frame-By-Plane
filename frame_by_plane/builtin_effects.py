@@ -134,7 +134,7 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "GLASS": ("frame_by_plane.broken_glass", 2),
     # The silhouette follows the alpha contour and the edge width no longer
     # depends on the grid density.
-    "CRYSTAL": ("frame_by_plane.crystal", 2),
+    "CRYSTAL": ("frame_by_plane.crystal", 3),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),

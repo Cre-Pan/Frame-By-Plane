@@ -7898,5 +7898,19 @@
 "Show the sequence in an Image Editor in Paint mode. Without an Image Editor on screen, the largest 3D Viewport is split in two": "Mostra la sequenza in un Image Editor in modalità Paint. Se non c'è un Image Editor sullo schermo, la Vista 3D più grande viene divisa in due",
 "Where the new drawing folder is created. Empty: the Project Folder, else the folder of the saved .blend file": "Dove viene creata la nuova cartella dei disegni. Vuoto: la Cartella del progetto, altrimenti la cartella del file .blend salvato",
 "Width of every drawing in pixels": "Larghezza di ogni disegno in pixel",
-"Create an empty sequence plane and paint it frame by frame in the Image Editor.": "Crea un piano sequenza vuoto e dipingilo fotogramma per fotogramma nell'Image Editor."
+"Create an empty sequence plane and paint it frame by frame in the Image Editor.": "Crea un piano sequenza vuoto e dipingilo fotogramma per fotogramma nell'Image Editor.",
+"Image Distortion": "Distorsione immagine",
+"Waves": "Onde",
+"Facet Shift": "Spostamento faccette",
+"Facet Size": "Dimensione faccette",
+"Edge Bend": "Piega del bordo",
+"Subject Distance": "Distanza soggetto",
+"Turn on Raytracing in Render Properties to see it in Eevee": "Attiva Raytracing nelle proprietà di render per vederla in Eevee",
+"Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface": "Piega ciò che passa dietro il cristallo in un'immagine leggibile da cartone animato che segue la forma del cristallo, invece di disperderla su ogni rilievo della superficie",
+"Stretch the image along the long side of each crystal and squeeze it across; negative values squash it": "Allunga l'immagine lungo il lato lungo di ogni cristallo e la stringe di traverso; i valori negativi la schiacciano",
+"Sway the image from side to side along the crystal, like a funhouse mirror": "Fa ondeggiare l'immagine da un lato all'altro lungo il cristallo, come uno specchio deformante",
+"Break the image into pieces, each shifted by its own crystal facet": "Spezza l'immagine in pezzi, ognuno spostato dalla propria faccetta",
+"Size of the facets that shift the image": "Dimensione delle faccette che spostano l'immagine",
+"Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is": "Piega l'immagine lungo il bordo inclinato del cristallo; Larghezza bordo ne stabilisce l'ampiezza",
+"Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more": "Distanza tra il cristallo e il personaggio dietro. Ciò che è a questa distanza riceve esattamente la distorsione scelta; ciò che è più lontano si deforma di più"
 }

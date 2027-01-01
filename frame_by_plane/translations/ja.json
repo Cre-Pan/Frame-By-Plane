@@ -7653,5 +7653,19 @@
 "Drag to edit the selected strokes": "ドラッグして選択したストロークを編集",
 "Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "ギズモとピボットを選択したストロークの周りに戻します。ストロークは変わりません",
 "Hold < comes with the Better Timeline add-on.": "< 長押しは Better Timeline アドオンで使えます。",
-"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar、Link Timelines、再生ボタンは Better Timeline アドオンに移りました。"
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar、Link Timelines、再生ボタンは Better Timeline アドオンに移りました。",
+"Image Distortion": "画像の歪み",
+"Waves": "波",
+"Facet Shift": "ファセットのずれ",
+"Facet Size": "ファセットのサイズ",
+"Edge Bend": "エッジの曲がり",
+"Subject Distance": "被写体の距離",
+"Turn on Raytracing in Render Properties to see it in Eevee": "Eevee で表示するにはレンダープロパティでレイトレーシングを有効にしてください",
+"Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface": "クリスタルの後ろを通るものを、表面の凹凸ごとに散らすのではなく、クリスタルの形に沿ったカートゥーン風の読み取れる画像に曲げます",
+"Stretch the image along the long side of each crystal and squeeze it across; negative values squash it": "各クリスタルの長辺方向に画像を伸ばし、横方向に縮めます。負の値では押しつぶします",
+"Sway the image from side to side along the crystal, like a funhouse mirror": "ファンハウスミラーのように、クリスタルに沿って画像を左右に揺らします",
+"Break the image into pieces, each shifted by its own crystal facet": "画像を断片に分け、それぞれをファセットごとにずらします",
+"Size of the facets that shift the image": "画像をずらすファセットのサイズ",
+"Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is": "クリスタルの傾斜した縁に沿って画像を曲げます。縁の幅はエッジ幅で決まります",
+"Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more": "クリスタルと後ろのキャラクターの距離。この距離にあるものは設定どおりに歪み、遠いものほど強く歪みます"
 }

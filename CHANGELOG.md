@@ -27,6 +27,7 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **The silhouette follows the drawing:** border vertices slide onto the alpha contour, so edges are smooth instead of stepped or spiky, and thin strokes stay whole. The default viewport quality is now closer to the drawing than the render quality was.
 - **Viewport and render match:** Edge Width is measured on the plane instead of in grid cells, so the bevel has the same width at every Subdivision. Final renders of existing projects get the wider bevel that the viewport showed; lower Edge Width to narrow it.
 - **Back Thickness makes a correct closed volume:** the side walls faced inwards, which rendered as streaks and holes in Cycles. The volume is now watertight, with crisp edges where the walls meet the front and back.
+- **Image Distortion for what passes behind the crystal:** turn it on and a character behind the crystal stays readable but stretches along the crystal, sways, breaks into facets and bends at the border, instead of scattering on every bump. Stretch, Waves, Facet Shift, Facet Size, Edge Bend and Subject Distance can be animated, and two presets, Funhouse Mirror and Cartoon Facets, start from it. It works in Cycles, and in Eevee with Raytracing on. It is off in existing crystals.
 - **Clay Smoothing is now Surface Detail:** it adds real detail to the relief, colors and silhouette instead of averaging them. Crystal layers in saved files are upgraded when the file opens and keep their settings.
 
 ### Welcome splash

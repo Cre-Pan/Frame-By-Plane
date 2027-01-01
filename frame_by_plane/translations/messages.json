@@ -8238,5 +8238,19 @@
  "Select Last Shape",
  "When you switch to a Select tool, the shape you just drew is selected, with its gizmo",
  "Delete Selected",
- "With a Select tool in Draw mode, X or Delete removes the selected points and strokes"
+ "With a Select tool in Draw mode, X or Delete removes the selected points and strokes",
+ "Image Distortion",
+ "Waves",
+ "Facet Shift",
+ "Facet Size",
+ "Edge Bend",
+ "Subject Distance",
+ "Turn on Raytracing in Render Properties to see it in Eevee",
+ "Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface",
+ "Stretch the image along the long side of each crystal and squeeze it across; negative values squash it",
+ "Sway the image from side to side along the crystal, like a funhouse mirror",
+ "Break the image into pieces, each shifted by its own crystal facet",
+ "Size of the facets that shift the image",
+ "Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is",
+ "Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more"
 ]

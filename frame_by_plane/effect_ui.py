@@ -629,6 +629,7 @@ _FBP_EFFECT_UI_GROUPS = {
         ("Influence Map", "IMAGE_DATA", ("fbp_crystal_use_influence_map", "fbp_crystal_influence_image", "fbp_crystal_invert_influence", "fbp_crystal_influence_strength")),
         ("Procedural Surface", "NODE_TEXTURE", ("fbp_crystal_texture_type", "fbp_crystal_pattern_mode", "fbp_crystal_pattern_scale", "fbp_crystal_correct_aspect", "fbp_crystal_texture_scale_x", "fbp_crystal_texture_scale_y", "fbp_crystal_pattern_detail", "fbp_crystal_pattern_strength", "fbp_crystal_cell_randomness", "fbp_crystal_cell_seed", "fbp_crystal_phase", "fbp_crystal_shade_smooth")),
         ("Optics", "MATERIAL", ("fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior", "fbp_crystal_tint", "fbp_crystal_source_color", "fbp_crystal_absorption", "fbp_crystal_thin_wall")),
+        ("Image Distortion", "MOD_WARP", ("fbp_crystal_lens", "fbp_crystal_lens_stretch", "fbp_crystal_lens_wave", "fbp_crystal_lens_facets", "fbp_crystal_lens_facet_size", "fbp_crystal_lens_edge", "fbp_crystal_lens_distance")),
     ),
     FBP_EFFECT_SURFACE_CONFORM: (
         ("Target", "MOD_SHRINKWRAP", ("fbp_surface_conform_target", "fbp_surface_conform_factor", "fbp_surface_conform_offset", "fbp_surface_conform_max_distance")),
@@ -2327,6 +2328,20 @@ def _draw_crystal_settings(box, rig, effect_id, definition, labels, context, ins
             ("fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior", "fbp_crystal_source_color", "fbp_crystal_tint", "fbp_crystal_absorption"),
             labels,
         )
+    lens = _fbp_draw_toggle_foldout(
+        box, "fbp_crystal_lens", rig, "fbp_crystal_lens", "Image Distortion", default_closed=False,
+    )
+    if lens is not None:
+        _fbp_draw_compact_effect_properties(
+            lens, rig, definition,
+            ("fbp_crystal_lens_stretch", "fbp_crystal_lens_wave", "fbp_crystal_lens_facets", "fbp_crystal_lens_facet_size", "fbp_crystal_lens_edge", "fbp_crystal_lens_distance"),
+            labels,
+        )
+        scene = getattr(context, "scene", None) if context is not None else getattr(bpy.context, "scene", None)
+        engine = str(getattr(getattr(scene, "render", None), "engine", "") or "")
+        if "EEVEE" in engine and not bool(getattr(getattr(scene, "eevee", None), "use_raytracing", True)):
+            note = lens.row(align=False)
+            note.label(text="Turn on Raytracing in Render Properties to see it in Eevee", icon="INFO")
     if float(getattr(rig, "fbp_crystal_thickness", 0.0) or 0.0) <= 1.0e-6:
         note = box.row(align=False)
         note.label(text="Single refractive surface · volume absorption disabled", icon="CHECKMARK")

@@ -7552,5 +7552,19 @@
 "Drag to edit the selected strokes": "Arrastra para editar los trazos seleccionados",
 "Put the gizmo and its pivot back around the selected strokes. The strokes do not change": "Vuelve a colocar el gizmo y su pivote alrededor de los trazos seleccionados. Los trazos no cambian",
 "Hold < comes with the Better Timeline add-on.": "Mantener < viene con el add-on Better Timeline.",
-"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Link Timelines y los botones de reproducción ahora están en el add-on Better Timeline."
+"Scrub Bar, Link Timelines and the playback buttons are now in the Better Timeline add-on.": "Scrub Bar, Link Timelines y los botones de reproducción ahora están en el add-on Better Timeline.",
+"Image Distortion": "Distorsión de imagen",
+"Waves": "Ondas",
+"Facet Shift": "Desplazamiento de facetas",
+"Facet Size": "Tamaño de facetas",
+"Edge Bend": "Curvatura del borde",
+"Subject Distance": "Distancia del sujeto",
+"Turn on Raytracing in Render Properties to see it in Eevee": "Active Raytracing en las propiedades de render para verla en Eevee",
+"Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface": "Dobla lo que pasa detrás del cristal en una imagen legible, de dibujos animados, que sigue la forma del cristal, en lugar de dispersarla en cada relieve de la superficie",
+"Stretch the image along the long side of each crystal and squeeze it across; negative values squash it": "Estira la imagen a lo largo del lado largo de cada cristal y la estrecha a lo ancho; los valores negativos la aplastan",
+"Sway the image from side to side along the crystal, like a funhouse mirror": "Ondula la imagen de lado a lado a lo largo del cristal, como un espejo deformante",
+"Break the image into pieces, each shifted by its own crystal facet": "Rompe la imagen en trozos, cada uno desplazado por su propia faceta",
+"Size of the facets that shift the image": "Tamaño de las facetas que desplazan la imagen",
+"Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is": "Dobla la imagen a lo largo del borde inclinado del cristal; la anchura del borde define su extensión",
+"Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more": "Distancia entre el cristal y el personaje que está detrás. Lo que está a esta distancia recibe exactamente la distorsión elegida; lo más lejano se deforma más"
 }
