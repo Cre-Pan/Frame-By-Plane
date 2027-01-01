@@ -4957,7 +4957,7 @@ def test_effect_audit_followup_contract(_module):
         shards["fbp_effect_contract_version"] = 1
         assert builtin.fbp_upgrade_stale_effect_groups(registry.FBP_EFFECT_REGISTRY, SOURCE / "assets") >= 1
         upgraded = modifier_group("PAPER_SHARDS")
-        assert int(upgraded.get("fbp_effect_contract_version", 0)) == 2
+        assert int(upgraded.get("fbp_effect_contract_version", 0)) == builtin._BUILTIN_EFFECT_CONTRACTS["PAPER_SHARDS"][1]
         assert upgraded.name == private_name and upgraded.get("fbp_private_effect_group"), upgraded.name
         assert upgraded.get("fbp_effect_owner") == plane.name
         image_after = [
