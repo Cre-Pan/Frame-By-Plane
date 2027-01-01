@@ -50,6 +50,7 @@ from .effects_registry import (
     FBP_EFFECT_GLASS,
     FBP_EFFECT_CRYSTAL,
     FBP_EFFECT_LATTICE,
+    FBP_EFFECT_LAYERED_ECHO,
     FBP_EFFECT_PIXELATE,
     FBP_EFFECT_SWIRL,
     FBP_EFFECT_BULGE_PINCH,
@@ -676,10 +677,19 @@ class FBP_OT_AddEffect(Operator):
                 instance_id=_fbp_effect_ref_instance_id(target),
                 normalize=False,
             ):
-                desired = [target] + [
-                    token for token in order if token != target
-                ]
-                _fbp_apply_mixed_effect_order(rig, desired)
+                desired = [token for token in order if token != target]
+                # Array copies the result of the other Mesh effects, so a new
+                # one goes right below it: on top, it would not see the copies.
+                array_row = next(
+                    (
+                        index for index, token in enumerate(desired)
+                        if _fbp_effect_ref_effect_id(token) == FBP_EFFECT_LAYERED_ECHO
+                    ),
+                    -1,
+                ) if definition.get("kind") == "GEOMETRY" else -1
+                desired.insert(array_row + 1, target)
+                if desired != order:
+                    _fbp_apply_mixed_effect_order(rig, desired)
         # Spatial helper objects must be created inside this operator's Undo
         # transaction. The selected-row callback runs later on a timer and now
         # only reveals existing helpers; it never creates datablocks after the
@@ -841,6 +851,8 @@ FBP_BUILTIN_EFFECT_PRESETS = {
         "Glass Pane": {"fbp_glass_use_glass": True, "fbp_glass_pattern": "IMPACT", "fbp_glass_shatter": 0.35, "fbp_glass_thickness": 0.02, "fbp_glass_roughness": 0.04, "fbp_glass_ior": 1.45, "fbp_glass_source_color": 0.6, "fbp_glass_tint": (0.9, 0.97, 1.0, 1.0)},
     },
     FBP_EFFECT_CRYSTAL: {
+        "Funhouse Mirror": {"fbp_crystal_lens": True, "fbp_crystal_lens_stretch": 0.8, "fbp_crystal_lens_wave": 0.45, "fbp_crystal_lens_facets": 0.0, "fbp_crystal_lens_edge": 0.3, "fbp_crystal_source_color": 0.0, "fbp_crystal_tint": (0.8, 0.93, 1.0, 1.0), "fbp_crystal_roughness": 0.05},
+        "Cartoon Facets": {"fbp_crystal_lens": True, "fbp_crystal_lens_stretch": 0.6, "fbp_crystal_lens_wave": 0.1, "fbp_crystal_lens_facets": 0.25, "fbp_crystal_lens_facet_size": 0.3, "fbp_crystal_lens_edge": 0.3, "fbp_crystal_source_color": 0.0, "fbp_crystal_tint": (0.8, 0.93, 1.0, 1.0), "fbp_crystal_roughness": 0.05},
         "Diamond Cave": {"fbp_crystal_texture_type": "VORONOI", "fbp_crystal_pattern_mode": "DIAMOND", "fbp_crystal_depth": 0.18, "fbp_crystal_roundness": 0.7, "fbp_crystal_blur_iterations": 10, "fbp_crystal_pattern_scale": 9.0, "fbp_crystal_pattern_detail": 7.0, "fbp_crystal_pattern_strength": 0.055, "fbp_crystal_roughness": 0.08, "fbp_crystal_ior": 1.47, "fbp_crystal_tint": (0.36, 0.78, 1.0, 1.0), "fbp_crystal_absorption": 0.9},
         "Clay Crystal": {"fbp_crystal_texture_type": "VORONOI", "fbp_crystal_pattern_mode": "CRYSTAL", "fbp_crystal_depth": 0.22, "fbp_crystal_roundness": 0.95, "fbp_crystal_blur_iterations": 14, "fbp_crystal_pattern_scale": 5.0, "fbp_crystal_pattern_detail": 3.0, "fbp_crystal_pattern_strength": 0.035, "fbp_crystal_surface_subdivision": 1, "fbp_crystal_roughness": 0.18, "fbp_crystal_tint": (0.55, 0.42, 0.95, 1.0)},
         "Liquid Crystal": {"fbp_crystal_texture_type": "VORONOI", "fbp_crystal_pattern_mode": "LIQUID", "fbp_crystal_depth": 0.1, "fbp_crystal_roundness": 0.9, "fbp_crystal_blur_iterations": 12, "fbp_crystal_pattern_scale": 7.0, "fbp_crystal_pattern_detail": 5.0, "fbp_crystal_pattern_strength": 0.045, "fbp_crystal_distortion": 1.5, "fbp_crystal_roughness": 0.03, "fbp_crystal_ior": 1.42, "fbp_crystal_tint": (0.42, 0.92, 0.88, 1.0), "fbp_crystal_absorption": 0.45},

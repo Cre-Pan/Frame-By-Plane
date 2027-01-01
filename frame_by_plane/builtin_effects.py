@@ -136,6 +136,13 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
     "FRAME_STACK": ("frame_by_plane.frame_stack", 5),
     "GLASS": ("frame_by_plane.broken_glass", 2),
+    # Tiles at rest stay flat and the back can be closed.
+    "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 3),
+    # Copies scaled down to nothing are left out.
+    "LAYERED_ECHO": ("frame_by_plane.array", 2),
+    # The silhouette follows the alpha contour and the edge width no longer
+    # depends on the grid density.
+    "CRYSTAL": ("frame_by_plane.crystal", 3),
     # Projects along the layer's depth axis, stays above convex targets and
     # fades out towards Max Distance.
     "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),
@@ -448,11 +455,12 @@ def _aspect_remesh_group():
     """Return the one shared aspect-remesh implementation used by all effects."""
     name = "FBP_GN_Aspect_Remesh_6222"
     existing = bpy.data.node_groups.get(name)
-    if existing is not None and int(existing.get("fbp_internal_aspect_remesh_version", 0) or 0) >= 3:
+    if existing is not None and int(existing.get("fbp_internal_aspect_remesh_version", 0) or 0) >= 4:
         return existing
     if existing is not None and getattr(existing, "library", None) is None:
         # Version 2 left remeshed faces on an empty material slot, so they
-        # rendered white. Rebuild it in place so every effect using it updates.
+        # rendered white; version 3 returned nothing for copies made by Array.
+        # Rebuild it in place so every effect using it updates.
         # The interface is unchanged and kept, so links into it stay intact.
         group = existing
         group.nodes.clear()
@@ -463,7 +471,7 @@ def _aspect_remesh_group():
         _socket(group, "Triangulate", "INPUT", "NodeSocketBool", default=True)
         _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
     group.use_fake_user = True
-    group["fbp_internal_aspect_remesh_version"] = 3
+    group["fbp_internal_aspect_remesh_version"] = 4
     inp, out = _group_io(group)
     quads = _build_aspect_remesh_nodes(
         group, inp.outputs["Geometry"], inp.outputs["Level"],
@@ -477,7 +485,17 @@ def _aspect_remesh_group():
     group.links.new(inp.outputs["Triangulate"], output_switch.inputs["Switch"])
     group.links.new(quads, output_switch.inputs["False"])
     group.links.new(triangles.outputs["Mesh"], output_switch.inputs["True"])
-    group.links.new(output_switch.outputs["Output"], out.inputs["Geometry"])
+    # Copies (an Array evaluated earlier) have no mesh of their own to project
+    # on. Hand them on as they are: an empty result would hide the whole layer.
+    source_size = _node(group, "GeometryNodeAttributeDomainSize", "Aspect Remesh Source Size", -400, 760)
+    has_mesh = _math(group, "GREATER_THAN", "Aspect Remesh Source Has Mesh", -140, 760, value_1=_output(source_size, "Face Count", 2), value_2=0.0)
+    source_switch = _node(group, "GeometryNodeSwitch", "Aspect Remesh Source", 120, 500)
+    source_switch.input_type = "GEOMETRY"
+    group.links.new(inp.outputs["Geometry"], source_size.inputs["Geometry"])
+    group.links.new(has_mesh.outputs[0], source_switch.inputs["Switch"])
+    group.links.new(inp.outputs["Geometry"], source_switch.inputs["False"])
+    group.links.new(output_switch.outputs["Output"], source_switch.inputs["True"])
+    group.links.new(source_switch.outputs["Output"], out.inputs["Geometry"])
     return group
 
 

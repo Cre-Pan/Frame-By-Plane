@@ -34,6 +34,7 @@ from .transactions import FBPTransaction
 from .runtime import (
     FBP_DATA_ERRORS,
     FBP_DATA_IO_ERRORS,
+    fbp_find_action_fcurve,
     fbp_warn,
     fbp_warn_once,
     fbp_runtime_get,
@@ -1926,6 +1927,70 @@ def _fbp_clear_render_runtime_state():
     ):
         fbp_runtime_set(key, value)
 
+# Blender's own upper bound for Light Paths > Transparent.
+FBP_CYCLES_MAX_TRANSPARENT_BOUNCES = 1024
+
+
+def _fbp_highest_animated_value(rig, prop_name):
+    """Return an integer setting, or its highest keyframe when it is animated."""
+    value = int(getattr(rig, prop_name, 0) or 0)
+    curve = fbp_find_action_fcurve(rig, prop_name)
+    if curve is not None:
+        keys = [float(point.co[1]) for point in curve.keyframe_points]
+        if keys:
+            value = max(value, int(max(keys) + 0.5))
+    return value
+
+
+def _fbp_kinetic_tiles_surfaces(rig, plane):
+    """Return how many tiles one ray can cross from edge to edge of the grid.
+
+    The tile walls carry the image too, so a shallow ray meets transparent
+    walls in every tile on its way. Depth and motion can be animated, so the
+    count does not depend on them. The grid is the one the effect builds: about
+    ``2 ** level`` tiles per side, shared out by the plane's aspect ratio.
+    """
+    level = _fbp_highest_animated_value(rig, "fbp_kinetic_tiles_render_subdivision")
+    xs, ys = ([vertex.co[axis] for vertex in plane.data.vertices] for axis in (0, 1))
+    width = max(1.0e-6, max(xs, default=1.0) - min(xs, default=0.0))
+    height = max(1.0e-6, max(ys, default=1.0) - min(ys, default=0.0))
+    root = (width / height) ** 0.5
+    side = 2 ** max(0, level)
+    return sum(min(512, max(1, int(segments + 0.5))) for segments in (side * root, side / root))
+
+
+def _fbp_layer_transparent_surfaces(rig, plane):
+    """Estimate the alpha surfaces one ray can cross in a single FBP layer.
+
+    Every copy or tile an effect makes is one more surface on the ray. Past the
+    Cycles limit, transparent pixels render black. Effects work on each other's
+    result, so an Array of 10 copies of 8 Frame Stack slices is 80 surfaces.
+    """
+    surfaces = 1
+    for modifier in plane.modifiers:
+        if modifier.type != 'NODES':
+            continue
+        name = modifier.name
+        if name.startswith("FBP • Kinetic Tiles"):
+            # Switched off while its settings are all zero, even if they are
+            # animated: only the artist's own choice counts.
+            from .geometry_nodes import _fbp_stored_effect_render_visibility
+            if _fbp_stored_effect_render_visibility(rig, "KINETIC_TILES", True):
+                surfaces *= _fbp_kinetic_tiles_surfaces(rig, plane)
+        elif not modifier.show_render:
+            continue
+        elif name.startswith("FBP • Array"):
+            surfaces *= max(1, _fbp_highest_animated_value(rig, "fbp_layered_echo_render_layers"))
+        elif name.startswith("FBP • Frame Stack"):
+            surfaces *= max(1, _fbp_highest_animated_value(rig, "fbp_frame_stack_render_slices"))
+        elif (
+            name.startswith("FBP • Extrude")
+            and str(getattr(rig, "fbp_thickness_mode", "") or "") == "ARRAY"
+        ):
+            surfaces *= max(1, _fbp_highest_animated_value(rig, "fbp_thickness_array_count"))
+    return surfaces
+
+
 def _fbp_cycles_transparent_surface_count(scene, rigs=None):
     """Estimate the maximum number of FBP transparent surfaces on a camera ray.
 
@@ -1953,19 +2018,7 @@ def _fbp_cycles_transparent_surface_count(scene, rigs=None):
             if key is None or key in seen:
                 continue
             seen.add(key)
-            count += 1
-            # Every Frame Stack slice and Extrude Array copy is one more alpha
-            # surface on the ray. Past the limit, transparent pixels render black.
-            for modifier in plane.modifiers:
-                if modifier.type != 'NODES' or not modifier.show_render:
-                    continue
-                if modifier.name.startswith("FBP • Frame Stack"):
-                    count += max(0, int(getattr(rig, "fbp_frame_stack_render_slices", 0) or 0) - 1)
-                elif (
-                    modifier.name.startswith("FBP • Extrude")
-                    and str(getattr(rig, "fbp_thickness_mode", "") or "") == "ARRAY"
-                ):
-                    count += max(0, int(getattr(rig, "fbp_thickness_array_count", 0) or 0) - 1)
+            count += _fbp_layer_transparent_surfaces(rig, plane)
         except FBP_DATA_ERRORS:
             # Unknown visibility must be treated as potentially renderable.
             count += 1
@@ -1995,9 +2048,11 @@ def _fbp_cycles_recommended_transparent_bounces(scene, rigs=None):
         return 0, 0
     # A plane normally consumes one transparent bounce. Doubling the count also
     # covers generated front/back or instanced geometry, while the fixed margin
-    # absorbs non-FBP alpha cards in the same shot. The cap avoids unbounded
-    # settings in accidentally duplicated scenes.
-    recommended = min(128, max(16, surface_count * 2 + 8))
+    # absorbs non-FBP alpha cards in the same shot. A high limit costs nothing
+    # where a ray meets fewer surfaces, so only Blender's own maximum caps it.
+    recommended = min(
+        FBP_CYCLES_MAX_TRANSPARENT_BOUNCES, max(16, surface_count * 2 + 8)
+    )
     return int(recommended), int(surface_count)
 
 

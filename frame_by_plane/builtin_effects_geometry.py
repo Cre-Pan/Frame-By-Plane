@@ -1391,6 +1391,13 @@ def _create_glass(name):
     return group
 
 
+# Bisection steps of the Crystal silhouette: 6 leave 1/128 of a grid cell.
+CRYSTAL_CUT_STEPS = 6
+# Edge Width passes to plane units: the bevel the default viewport quality drew
+# when the width was still measured in grid cells.
+CRYSTAL_EDGE_WIDTH = 0.02
+
+
 def _create_crystal(name):
     """Create rounded alpha-depth crystal geometry with procedural structure."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
@@ -1424,23 +1431,71 @@ def _create_crystal(name):
     _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
     inp, out = _group_io(group)
     links = group.links
+    internal = "fbp_internal_crystal_"
+    uv_name, cut_name = f"{internal}uv", f"{internal}cut"
 
-    # Build Crystal in two topology stages. The first stage is one level below
-    # the requested quality and is cheap enough to classify the painted alpha.
-    # Only the visible region plus its blur halo is refined back to the requested
-    # edge density. Transparent canvas therefore stops multiplying the cost of
-    # every downstream image, blur and Voronoi field.
+    def store(data_type, name, label, x, y, geometry, value, selection=None):
+        node = _node(group, "GeometryNodeStoreNamedAttribute", label, x, y)
+        node.data_type = data_type
+        node.domain = "POINT"
+        node.inputs["Name"].default_value = name
+        links.new(geometry, node.inputs["Geometry"])
+        links.new(value, node.inputs["Value"])
+        if selection is not None:
+            links.new(selection, node.inputs["Selection"])
+        return node.outputs["Geometry"]
+
+    def named(data_type, name, label, x, y):
+        node = _node(group, "GeometryNodeInputNamedAttribute", label, x, y)
+        node.data_type = data_type
+        node.inputs["Name"].default_value = name
+        return node.outputs["Attribute"]
+
+    def boolean(operation, label, x, y, *values):
+        node = _node(group, "FunctionNodeBooleanMath", label, x, y)
+        node.operation = operation
+        for index, value in enumerate(values):
+            links.new(value, node.inputs[index])
+        return node.outputs[0]
+
+    def delete(domain, label, x, y, geometry, selection):
+        node = _node(group, "GeometryNodeDeleteGeometry", label, x, y)
+        node.domain = domain
+        links.new(geometry, node.inputs["Geometry"])
+        links.new(selection, node.inputs["Selection"])
+        return node.outputs["Geometry"]
+
+    def subdivide(label, x, y, mesh, level):
+        node = _node(group, "GeometryNodeSubdivideMesh", label, x, y)
+        links.new(mesh, node.inputs["Mesh"])
+        links.new(level, node.inputs["Level"])
+        return node.outputs["Mesh"]
+
+    def blur_field(data_type, label, x, y, value, iterations, weight=None):
+        node = _node(group, "GeometryNodeBlurAttribute", label, x, y)
+        node.data_type = data_type
+        links.new(value, node.inputs["Value"])
+        node.inputs["Iterations"].default_value = iterations
+        if weight is not None:
+            links.new(weight, node.inputs["Weight"])
+        return node.outputs["Value"]
+
+    # The grid is refined to the requested density in two steps. Faces with no
+    # painted corner are dropped as soon as the grid is fine enough to see thin
+    # strokes (level 8), so a very dense setting never multiplies the
+    # transparent canvas.
     coarse_offset = _math(group, "SUBTRACT", "Crystal Coarse Offset", -5060, 420, value_1=inp.outputs["Subdivision"], value_2=1.0)
     coarse_level = _math(group, "MAXIMUM", "Crystal Coarse Level", -4840, 420, value_1=coarse_offset.outputs[0], value_2=0.0)
     coarse_mesh = _aspect_remesh(
         group, inp.outputs["Geometry"], coarse_level.outputs[0],
-        # Catmull-Clark rounds an all-quad volume more evenly and with fewer
-        # faces; aspect balancing solves the stretched-cell problem upstream.
+        # Quads subdivide evenly; aspect balancing avoids stretched cells.
         prefix="Crystal", x=-4600, y=720, triangulate=False,
     )
-    named_uv = _node(group, "GeometryNodeInputNamedAttribute", "Crystal UVMap", -1900, 100)
-    named_uv.data_type = "FLOAT_VECTOR"
-    named_uv.inputs["Name"].default_value = "UVMap"
+    # One per-vertex copy of the UVs. The silhouette cut moves it together with
+    # the vertices, and the source image is always read through it.
+    plane_uv = named("FLOAT_VECTOR", "UVMap", "Crystal Plane UVMap", -4600, 300)
+    coarse_mesh = store("FLOAT_VECTOR", uv_name, "Store Crystal UV", -4380, 540, coarse_mesh, plane_uv)
+    crystal_uv = named("FLOAT_VECTOR", uv_name, "Crystal UV", -1900, 100)
     source = _node(group, "GeometryNodeImageTexture", "Crystal Source Image", -1660, 140)
     source["fbp_alpha_image_node"] = True
     source["fbp_plane_uv_source_image_node"] = True
@@ -1449,7 +1504,7 @@ def _create_crystal(name):
         source.interpolation = "Linear"
     except (AttributeError, TypeError, ValueError):
         pass
-    links.new(named_uv.outputs["Attribute"], source.inputs["Vector"])
+    links.new(crystal_uv, source.inputs["Vector"])
 
     # Optional painted influence. White receives Crystal geometry and optics;
     # black keeps an opaque copy of the source image at the original plane.
@@ -1477,51 +1532,153 @@ def _create_crystal(name):
     influence_weighted = _math(group, "MULTIPLY", "Crystal Influence Strength", 260, -40, influence_missing.outputs[0], inp.outputs["Influence Strength"])
     effective_influence = _math(group, "SUBTRACT", "Crystal Effective Influence", 500, -40, value_1=1.0, value_2=influence_weighted.outputs[0])
     links.new(inp.outputs["Influence Map"], influence_image.inputs["Image"])
-    links.new(named_uv.outputs["Attribute"], influence_image.inputs["Vector"])
+    links.new(crystal_uv, influence_image.inputs["Vector"])
     links.new(inp.outputs["Invert Influence"], influence_invert.inputs["Switch"])
     links.new(influence_high.outputs[0], influence_invert.inputs["False"])
     links.new(influence_inverse.outputs[0], influence_invert.inputs["True"])
     links.new(inp.outputs["Use Influence Map"], influence_use.inputs["Switch"])
     links.new(influence_invert.outputs["Output"], influence_use.inputs["True"])
 
-    alpha_visible = _math(group, "GREATER_THAN", "Crystal Exact Alpha Cutoff", -1420, 120, source.outputs["Alpha"], inp.outputs["Alpha Threshold"])
+    alpha_visible = _math(group, "GREATER_THAN", "Crystal Exact Alpha Cutoff", -1420, 120, source.outputs["Alpha"], inp.outputs["Alpha Threshold"]).outputs[0]
+    outside = boolean("NOT", "Crystal Outside Alpha", -1200, 120, alpha_visible)
 
-    active_edge_profile = _math(group, "MAXIMUM", "Crystal Active Edge Profile", -2340, -220, inp.outputs["Roundness"], inp.outputs["Edge Pinning"])
-    halo_roundness = _math(group, "MULTIPLY", "Crystal Active Halo Passes", -2120, -220, inp.outputs["Blur Iterations"], active_edge_profile.outputs[0])
-    halo_iterations = _math(group, "ADD", "Crystal Edge Halo Passes", -1900, -220, value_1=halo_roundness.outputs[0], value_2=1.0)
-    halo_blur = _node(group, "GeometryNodeBlurAttribute", "Crystal Alpha Edge Halo", -1660, -220)
-    halo_blur.data_type = "FLOAT"
-    try:
-        halo_blur.domain = "POINT"
-    except (AttributeError, TypeError, ValueError):
-        pass
-    outside_halo = _math(group, "LESS_THAN", "Crystal Outside Edge Halo", -1420, -220, value_1=halo_blur.outputs["Value"], value_2=1.0e-6)
-    coarse_cut = _node(group, "GeometryNodeDeleteGeometry", "Cull Transparent Crystal Canvas", -1180, 500)
-    coarse_cut.domain = "FACE"
-    has_detail = _math(group, "GREATER_THAN", "Crystal Has Edge Detail", -1180, 260, value_1=inp.outputs["Subdivision"], value_2=0.0)
-    silhouette_detail = _math(group, "ADD", "Crystal Silhouette Detail Level", -940, 260, has_detail.outputs[0], inp.outputs["Silhouette Detail"])
-    adaptive_detail = _node(group, "GeometryNodeSubdivideMesh", "Refine Crystal Alpha Region", -940, 500)
-    links.new(alpha_visible.outputs[0], halo_blur.inputs["Value"])
-    links.new(halo_iterations.outputs[0], halo_blur.inputs["Iterations"])
-    links.new(coarse_mesh, coarse_cut.inputs["Geometry"])
-    links.new(outside_halo.outputs[0], coarse_cut.inputs["Selection"])
-    links.new(coarse_cut.outputs["Geometry"], adaptive_detail.inputs["Mesh"])
-    links.new(silhouette_detail.outputs[0], adaptive_detail.inputs["Level"])
-    remeshed = adaptive_detail.outputs["Mesh"]
+    has_detail = _math(group, "GREATER_THAN", "Crystal Has Edge Detail", -4600, 260, value_1=inp.outputs["Subdivision"], value_2=0.0)
+    silhouette_level = _math(group, "ADD", "Crystal Silhouette Detail Level", -4380, 260, has_detail.outputs[0], inp.outputs["Silhouette Detail"])
+    # Surface Subdivision refines the grid before it is shaped. It costs a
+    # tenth of a Subdivision Surface on the finished relief, and the new
+    # vertices sample the image, contour and pattern instead of averaging them.
+    detail_level = _math(group, "ADD", "Crystal Surface Detail Level", -4380, 400, silhouette_level.outputs[0], inp.outputs["Surface Subdivision"])
+    scan_room = _math(group, "SUBTRACT", "Crystal Scan Level Room", -4380, 100, value_1=8.0, value_2=coarse_level.outputs[0])
+    scan_level = _math(group, "MINIMUM", "Crystal Scan Level", -4160, 180, detail_level.outputs[0], scan_room.outputs[0])
+    dense_level = _math(group, "SUBTRACT", "Crystal Dense Level", -3940, 180, detail_level.outputs[0], scan_level.outputs[0])
+    scanned = subdivide("Refine Crystal Scan Grid", -3940, 540, coarse_mesh, scan_level.outputs[0])
+    # The flag is stored per vertex first: read straight from the image, the
+    # face selection would test only the centre of each cell.
+    scanned = store("BOOLEAN", cut_name, "Mark Transparent Crystal Canvas", -3720, 700, scanned, outside)
+    is_cut = named("BOOLEAN", cut_name, "Crystal Cut Vertices", -3280, 300)
+    visible_cells = delete("FACE", "Cull Transparent Crystal Canvas", -3720, 540, scanned, is_cut)
+    dense = subdivide("Refine Crystal Alpha Region", -3500, 540, visible_cells, dense_level.outputs[0])
+    dense = store("BOOLEAN", cut_name, "Mark Crystal Cut Vertices", -3280, 540, dense, outside)
+    silhouette = delete("FACE", "Cut Crystal Silhouette", -3060, 540, dense, is_cut)
 
-    influence_visible = _math(group, "GREATER_THAN", "Crystal Influence Region", -1660, -360, value_1=effective_influence.outputs[0], value_2=1.0e-6)
-    exact_region = _math(group, "MULTIPLY", "Crystal Exact Effect Region", -1420, -360, alpha_visible.outputs[0], influence_visible.outputs[0])
-    blur = _node(group, "GeometryNodeBlurAttribute", "Crystal Edge Distance Blur", -1420, -80)
-    blur.data_type = "FLOAT"
-    try:
-        blur.domain = "POINT"
-    except (AttributeError, TypeError, ValueError):
-        pass
-    distance_double = _math(group, "MULTIPLY", "Crystal Edge Distance Double", -1180, -80, value_1=blur.outputs["Value"], value_2=2.0)
-    distance_center = _math(group, "SUBTRACT", "Crystal Edge Distance Center", -940, -80, value_1=distance_double.outputs[0], value_2=1.0)
-    distance_low = _math(group, "MAXIMUM", "Crystal Edge Distance Minimum", -700, -80, value_1=distance_center.outputs[0], value_2=0.0)
-    edge_distance = _math(group, "MINIMUM", "Crystal Edge Distance", -460, -80, value_1=distance_low.outputs[0], value_2=1.0)
-    maximum_roundness = _math(group, "POWER", "Crystal Maximum Roundness", -1180, -320, value_1=edge_distance.outputs[0], value_2=2.2)
+    # Faces kept on the border still have corners outside the drawing. Slide
+    # each of them toward its painted neighbours and stop where the image alpha
+    # crosses the cutoff, so the silhouette follows the drawn contour instead
+    # of the steps of the grid.
+    position = _node(group, "GeometryNodeInputPosition", "Crystal Position", -3280, -60).outputs[0]
+    painted = boolean("NOT", "Crystal Painted Vertices", -3060, 300, is_cut)
+    nearby = blur_field("FLOAT", "Crystal Painted Neighbours", -2840, 300, painted, 1)
+    nearby_wide = blur_field("FLOAT", "Crystal Painted Diagonal Neighbours", -2840, 140, painted, 2)
+    has_nearby = _math(group, "GREATER_THAN", "Crystal Has Painted Neighbour", -2620, 300, value_1=nearby, value_2=1.0e-6).outputs[0]
+
+    def painted_target(label, y, value):
+        masked = _vector_math(group, "SCALE", f"{label} Painted", -2840, y, value)
+        links.new(painted, masked.inputs["Scale"])
+        sides = []
+        for offset, passes, weight in ((0, 1, nearby), (-160, 2, nearby_wide)):
+            total = blur_field("FLOAT_VECTOR", f"{label} Sum {passes}", -2620, y + offset, masked.outputs[0], passes)
+            inverse = _math(group, "DIVIDE", f"{label} Weight {passes}", -2620, y + offset - 80, value_1=1.0, value_2=weight)
+            mean = _vector_math(group, "SCALE", f"{label} Mean {passes}", -2400, y + offset, total)
+            links.new(inverse.outputs[0], mean.inputs["Scale"])
+            sides.append(mean.outputs[0])
+        switch = _node(group, "GeometryNodeSwitch", f"{label} Target", -2180, y)
+        switch.input_type = "VECTOR"
+        links.new(has_nearby, switch.inputs["Switch"])
+        links.new(sides[0], switch.inputs["True"])
+        links.new(sides[1], switch.inputs["False"])
+        return switch.outputs["Output"]
+
+    uv_from_name, uv_to_name = f"{internal}uv_from", f"{internal}uv_to"
+    position_to_name, slide_name = f"{internal}position_to", f"{internal}slide"
+    geometry = store("FLOAT_VECTOR", uv_to_name, "Store Crystal Cut UV Target", -2180, 540, silhouette, painted_target("Crystal Cut UV", -60, crystal_uv), is_cut)
+    geometry = store("FLOAT_VECTOR", position_to_name, "Store Crystal Cut Target", -1960, 540, geometry, painted_target("Crystal Cut Position", -460, position), is_cut)
+    geometry = store("FLOAT_VECTOR", uv_from_name, "Store Crystal Cut UV Start", -1740, 540, geometry, crystal_uv, is_cut)
+    start_slide = _node(group, "ShaderNodeValue", "Crystal Cut Start", -1740, 300)
+    start_slide.outputs[0].default_value = 0.5
+    geometry = store("FLOAT", slide_name, "Store Crystal Cut Slide", -1520, 540, geometry, start_slide.outputs[0], is_cut)
+    slide = named("FLOAT", slide_name, "Crystal Cut Slide", -1520, 300)
+
+    def slid(label, x, y, start, end):
+        node = _node(group, "ShaderNodeMix", label, x, y)
+        node.data_type = "VECTOR"
+        links.new(slide, node.inputs[0])
+        links.new(start, node.inputs[4])
+        links.new(end, node.inputs[5])
+        return node.outputs[1]
+
+    slid_uv = slid("Crystal Cut UV", -1300, 300, named("FLOAT_VECTOR", uv_from_name, "Crystal Cut UV Start", -1520, 160), named("FLOAT_VECTOR", uv_to_name, "Crystal Cut UV End", -1520, 20))
+    geometry = store("FLOAT_VECTOR", uv_name, "Start Crystal Cut UV", -1300, 540, geometry, slid_uv, is_cut)
+    # Bisection: every step halves the distance left to the contour.
+    direction = _math(group, "MULTIPLY_ADD", "Crystal Cut Direction", -1080, 300, value_1=alpha_visible, value_2=-2.0, value_3=1.0)
+    for step in range(CRYSTAL_CUT_STEPS):
+        x = -1080 + step * 440
+        moved = _math(group, "MULTIPLY_ADD", f"Crystal Cut Step {step + 1}", x, 400, value_1=direction.outputs[0], value_2=0.25 * 0.5 ** step, value_3=slide)
+        geometry = store("FLOAT", slide_name, f"Slide Crystal Cut {step + 1}", x, 540, geometry, moved.outputs[0], is_cut)
+        geometry = store("FLOAT_VECTOR", uv_name, f"Move Crystal Cut UV {step + 1}", x + 220, 540, geometry, slid_uv, is_cut)
+    attach = _node(group, "GeometryNodeSetPosition", "Fit Crystal To Contour", 1560, 540)
+    links.new(geometry, attach.inputs["Geometry"])
+    links.new(is_cut, attach.inputs["Selection"])
+    links.new(slid("Crystal Cut Position", 1340, 300, position, named("FLOAT_VECTOR", position_to_name, "Crystal Cut End", 1120, 200)), attach.inputs["Position"])
+    geometry = attach.outputs["Geometry"]
+
+    # Even out the cells squeezed by the cut; border vertices stay in place.
+    face_count = _node(group, "GeometryNodeInputMeshEdgeNeighbors", "Crystal Edge Faces", 1340, 60)
+    border_edge = _math(group, "LESS_THAN", "Crystal Border Edge", 1560, 60, value_1=face_count.outputs["Face Count"], value_2=1.5).outputs[0]
+
+    def on_domain(domain, data_type, label, x, y, value):
+        node = _node(group, "GeometryNodeFieldOnDomain", label, x, y)
+        node.domain = domain
+        node.data_type = data_type
+        links.new(value, node.inputs["Value"])
+        return node.outputs["Value"]
+
+    border_vertex = on_domain("EDGE", "BOOLEAN", "Crystal Border Vertices", 1780, 60, border_edge)
+    interior = boolean("NOT", "Crystal Interior Vertices", 2000, 60, border_vertex)
+    relaxed_uv = blur_field("FLOAT_VECTOR", "Crystal Relaxed UV", 2220, 200, crystal_uv, 2, interior)
+    relaxed_position = blur_field("FLOAT_VECTOR", "Crystal Relaxed Position", 2220, 20, position, 2, interior)
+    target_name = f"{internal}relaxed"
+    geometry = store("FLOAT_VECTOR", target_name, "Store Crystal Relaxed Position", 2220, 540, geometry, relaxed_position)
+    geometry = store("FLOAT_VECTOR", uv_name, "Relax Crystal UV", 2440, 540, geometry, relaxed_uv)
+    relax = _node(group, "GeometryNodeSetPosition", "Relax Crystal Cells", 2660, 540)
+    links.new(geometry, relax.inputs["Geometry"])
+    links.new(named("FLOAT_VECTOR", target_name, "Crystal Relaxed Target", 2440, 300), relax.inputs["Position"])
+    remeshed = relax.outputs["Geometry"]
+
+    # True distance from the cut contour (and from the border of a painted
+    # influence map), so the edge profile has the same width at every quality.
+    influence_visible = _math(group, "GREATER_THAN", "Crystal Influence Region", -1660, -360, value_1=effective_influence.outputs[0], value_2=1.0e-6).outputs[0]
+    influence_edge = on_domain("EDGE", "FLOAT", "Crystal Influence Edge", 2660, -100, influence_visible)
+    influence_crossing = boolean(
+        "AND", "Crystal Influence Border", 3100, -100,
+        _math(group, "GREATER_THAN", "Crystal Influence Edge Starts", 2880, -60, value_1=influence_edge, value_2=0.01).outputs[0],
+        _math(group, "LESS_THAN", "Crystal Influence Edge Ends", 2880, -200, value_1=influence_edge, value_2=0.99).outputs[0],
+    )
+    contour = boolean("AND", "Crystal Contour Edge", 2880, 60, border_edge, is_cut)
+    not_contour = boolean("NOT", "Crystal Inner Edge", 3320, 60, boolean("OR", "Crystal Profile Edge", 3100, 60, contour, influence_crossing))
+    contour_edges = delete("EDGE", "Keep Crystal Contour", 3540, 300, remeshed, not_contour)
+    proximity = _node(group, "GeometryNodeProximity", "Crystal Contour Distance", 3760, 300)
+    proximity.target_element = "EDGES"
+    links.new(contour_edges, proximity.inputs[0])
+    plane_bounds = _node(group, "GeometryNodeBoundBox", "Crystal Plane Bounds", 2880, -400)
+    links.new(inp.outputs["Geometry"], plane_bounds.inputs["Geometry"])
+    plane_size = _node(group, "ShaderNodeSeparateXYZ", "Crystal Plane Size", 3320, -400)
+    links.new(_vector_math(group, "SUBTRACT", "Crystal Plane Extent", 3100, -400, plane_bounds.outputs["Max"], plane_bounds.outputs["Min"]).outputs[0], plane_size.inputs[0])
+    plane_area = _math(group, "MULTIPLY", "Crystal Plane Area", 3540, -400, plane_size.outputs["X"], plane_size.outputs["Y"])
+    width_squared = _math(group, "MULTIPLY", "Crystal Edge Width Squared", 3760, -400, plane_area.outputs[0], inp.outputs["Blur Iterations"])
+    width_root = _math(group, "SQRT", "Crystal Edge Width Root", 3980, -400, width_squared.outputs[0])
+    edge_width = _math(group, "MULTIPLY_ADD", "Crystal Edge Width", 4200, -400, value_1=width_root.outputs[0], value_2=CRYSTAL_EDGE_WIDTH, value_3=1.0e-5)
+    edge_ramp = _math(group, "DIVIDE", "Crystal Edge Ramp", 3980, 300, proximity.outputs["Distance"], edge_width.outputs[0])
+    edge_ramp.use_clamp = True
+    edge_ease = _math(group, "SUBTRACT", "Crystal Edge Ease", 4200, 200, value_1=2.0, value_2=edge_ramp.outputs[0])
+    edge_eased = _math(group, "MULTIPLY", "Crystal Edge Eased", 4420, 300, edge_ramp.outputs[0], edge_ease.outputs[0])
+    # An image that fills its plane has no contour: the whole slab is raised.
+    edge_switch = _node(group, "GeometryNodeSwitch", "Crystal Edge Distance", 4640, 300)
+    edge_switch.input_type = "FLOAT"
+    edge_switch.inputs["False"].default_value = 1.0
+    links.new(proximity.outputs["Is Valid"], edge_switch.inputs["Switch"])
+    links.new(edge_eased.outputs[0], edge_switch.inputs["True"])
+    edge_distance = edge_switch.outputs["Output"]
+    maximum_roundness = _math(group, "POWER", "Crystal Maximum Roundness", -1180, -320, value_1=edge_distance, value_2=2.2)
     inverse_roundness = _math(group, "SUBTRACT", "Crystal Flat Weight", -940, -420, value_1=1.0, value_2=inp.outputs["Roundness"])
     flat_depth = _math(group, "MULTIPLY", "Crystal Flat Depth", -700, -360, value_2=inverse_roundness.outputs[0])
     curved_depth = _math(group, "MULTIPLY", "Crystal Curved Depth", -700, -220, maximum_roundness.outputs[0], inp.outputs["Roundness"])
@@ -1530,13 +1687,11 @@ def _create_crystal(name):
     roundness_switch = _node(group, "GeometryNodeSwitch", "Crystal Flat or Rounded", -220, -160)
     roundness_switch.input_type = "FLOAT"
     roundness_switch.inputs["False"].default_value = 1.0
-    edge_missing = _math(group, "SUBTRACT", "Crystal Edge Missing", 20, -200, value_1=1.0, value_2=edge_distance.outputs[0])
+    edge_missing = _math(group, "SUBTRACT", "Crystal Edge Missing", 20, -200, value_1=1.0, value_2=edge_distance)
     edge_pin_amount = _math(group, "MULTIPLY", "Crystal Edge Pin Amount", 260, -200, edge_missing.outputs[0], inp.outputs["Edge Pinning"])
     edge_pin_profile = _math(group, "SUBTRACT", "Crystal Edge Pin Profile", 500, -200, value_1=1.0, value_2=edge_pin_amount.outputs[0])
     body_profile = _math(group, "MINIMUM", "Crystal Attached Body Profile", 740, -160, roundness_switch.outputs["Output"], edge_pin_profile.outputs[0])
     body_influence = _math(group, "MULTIPLY", "Crystal Masked Body Profile", 980, -160, body_profile.outputs[0], effective_influence.outputs[0])
-    links.new(exact_region.outputs[0], blur.inputs["Value"])
-    links.new(inp.outputs["Blur Iterations"], blur.inputs["Iterations"])
     flat_depth.inputs[0].default_value = 1.0
     links.new(has_roundness.outputs[0], roundness_switch.inputs["Switch"])
     links.new(rounded_depth.outputs[0], roundness_switch.inputs["True"])
@@ -1544,7 +1699,7 @@ def _create_crystal(name):
     coordinate_scale = _aspect_corrected_texture_coordinates(
         group,
         inp.outputs["Geometry"],
-        named_uv.outputs["Attribute"],
+        crystal_uv,
         inp.outputs["Correct Aspect"],
         inp.outputs["Pattern Scale"],
         inp.outputs["Texture Scale X"],
@@ -1652,50 +1807,75 @@ def _create_crystal(name):
     links.new(inp.outputs["Cell Seed"], _input(cell_randomizer, "W", 1))
     links.new(randomized_depth.outputs[0], depth_vector.inputs["Z"])
 
-    store_color = _node(group, "GeometryNodeStoreNamedAttribute", "Store Crystal Source Color", -1180, 540)
-    store_color.data_type = "FLOAT_COLOR"
-    store_color.domain = "POINT"
-    store_color.inputs["Name"].default_value = "fbp_crystal_color"
-    store_depth = _node(group, "GeometryNodeStoreNamedAttribute", "Store Crystal Alpha Depth", -700, 540)
-    store_depth.data_type = "FLOAT"
-    store_depth.domain = "POINT"
-    store_depth.inputs["Name"].default_value = "fbp_crystal_depth"
-    store_influence = _node(group, "GeometryNodeStoreNamedAttribute", "Store Crystal Influence", -460, 540)
-    store_influence.data_type = "FLOAT"
-    store_influence.domain = "POINT"
-    store_influence.inputs["Name"].default_value = "fbp_crystal_influence"
-    store_pattern = _node(group, "GeometryNodeStoreNamedAttribute", "Store Crystal Pattern", -460, 540)
-    store_pattern.data_type = "FLOAT"
-    store_pattern.domain = "POINT"
-    store_pattern.inputs["Name"].default_value = "fbp_crystal_pattern"
-    links.new(remeshed, store_color.inputs["Geometry"])
-    links.new(source.outputs["Color"], store_color.inputs["Value"])
-    # The exact cutoff owns visibility. The AO-like edge-distance profile and
-    # painted influence are stored independently; neither can reintroduce a
+    # The exact cutoff owns visibility. The edge-distance profile and painted
+    # influence are stored independently; neither can reintroduce a
     # source-alpha opacity fade around the silhouette.
-    links.new(store_color.outputs["Geometry"], store_depth.inputs["Geometry"])
-    links.new(body_influence.outputs[0], store_depth.inputs["Value"])
-    links.new(store_depth.outputs["Geometry"], store_influence.inputs["Geometry"])
-    links.new(effective_influence.outputs[0], store_influence.inputs["Value"])
-    links.new(store_influence.outputs["Geometry"], store_pattern.inputs["Geometry"])
-    links.new(pattern, store_pattern.inputs["Value"])
+    geometry = store("FLOAT", "fbp_crystal_depth", "Store Crystal Alpha Depth", 4200, 540, remeshed, body_influence.outputs[0])
+    geometry = store("FLOAT_COLOR", "fbp_crystal_color", "Store Crystal Source Color", 4420, 540, geometry, source.outputs["Color"])
+    geometry = store("FLOAT", "fbp_crystal_influence", "Store Crystal Influence", 4640, 540, geometry, effective_influence.outputs[0])
+    geometry = store("FLOAT", "fbp_crystal_pattern", "Store Crystal Pattern", 4860, 540, geometry, pattern)
 
-    set_position = _node(group, "GeometryNodeSetPosition", "Shape Crystal From Alpha", -180, 540)
-    transparent = _math(group, "LESS_THAN", "Crystal Outside Exact Alpha", 60, 160, value_1=alpha_visible.outputs[0], value_2=0.5)
-    delete = _node(group, "GeometryNodeDeleteGeometry", "Cut Crystal Silhouette", 80, 540)
-    delete.domain = "FACE"
-    links.new(store_pattern.outputs["Geometry"], set_position.inputs["Geometry"])
+    # Shape of each separate crystal, read by the Image Distortion of the
+    # material: centre and long axis, from the mean and spread of its vertices.
+    # They are measured here so the distortion controls never touch the mesh.
+    island = _node(group, "GeometryNodeInputMeshIsland", "Crystal Island", 2660, -700).outputs["Island Index"]
+
+    def island_total(data_type, label, x, y, value):
+        node = _node(group, "GeometryNodeAccumulateField", label, x, y)
+        node.data_type = data_type
+        node.domain = "POINT"
+        links.new(value, node.inputs[0])
+        links.new(island, node.inputs["Group ID"])
+        return node.outputs["Total"]
+
+    one = _node(group, "ShaderNodeValue", "Crystal Vertex Weight", 2660, -860)
+    one.outputs[0].default_value = 1.0
+    per_vertex = _math(group, "DIVIDE", "Crystal Island Share", 3100, -860, value_1=1.0, value_2=island_total("FLOAT", "Crystal Island Size", 2880, -860, one.outputs[0])).outputs[0]
+    center = _vector_math(group, "SCALE", "Crystal Island Centre", 3100, -700, island_total("FLOAT_VECTOR", "Crystal Island Sum", 2880, -700, position))
+    links.new(per_vertex, center.inputs["Scale"])
+    from_center = _vector_math(group, "SUBTRACT", "Crystal From Centre", 3320, -700, position, center.outputs[0]).outputs[0]
+    local = _node(group, "ShaderNodeSeparateXYZ", "Crystal Local Position", 3540, -700)
+    links.new(from_center, local.inputs[0])
+
+    def spread(label, y, first, second):
+        product = _math(group, "MULTIPLY", f"{label} Product", 3760, y, local.outputs[first], local.outputs[second])
+        return island_total("FLOAT", label, 3980, y, product.outputs[0])
+
+    spread_x = spread("Crystal Spread X", -700, "X", "X")
+    spread_y = spread("Crystal Spread Y", -860, "Y", "Y")
+    # Round shapes have no long axis: a slight preference for the vertical
+    # keeps it from spinning when the drawing changes between frames.
+    upright = _math(group, "MULTIPLY", "Crystal Upright Spread", 4200, -860, value_1=spread_y, value_2=1.15)
+    difference = _math(group, "SUBTRACT", "Crystal Spread Difference", 4420, -700, spread_x, upright.outputs[0])
+    shear = _math(group, "MULTIPLY", "Crystal Spread Shear", 4200, -1020, value_1=spread("Crystal Spread XY", -1020, "X", "Y"), value_2=2.0)
+    double_angle = _math(group, "ARCTAN2", "Crystal Axis Double Angle", 4640, -860, shear.outputs[0], difference.outputs[0])
+    angle = _math(group, "MULTIPLY", "Crystal Axis Angle", 4860, -860, value_1=double_angle.outputs[0], value_2=0.5)
+    axis = _node(group, "ShaderNodeCombineXYZ", "Crystal Long Axis", 5300, -860)
+    links.new(_math(group, "COSINE", "Crystal Axis X", 5080, -860, angle.outputs[0]).outputs[0], axis.inputs["X"])
+    links.new(_math(group, "SINE", "Crystal Axis Y", 5080, -1020, angle.outputs[0]).outputs[0], axis.inputs["Y"])
+    # Pull towards the nearest contour point, fading over the bevel.
+    to_edge = _vector_math(group, "NORMALIZE", "Crystal Edge Direction", 4200, -200, _vector_math(group, "SUBTRACT", "Crystal To Edge", 3980, -200, proximity.outputs["Position"], position).outputs[0])
+    edge_pull = _vector_math(group, "SCALE", "Crystal Edge Pull", 4640, -200, to_edge.outputs[0])
+    links.new(_math(group, "SUBTRACT", "Crystal Bevel Weight", 4420, -200, value_1=1.0, value_2=edge_distance).outputs[0], edge_pull.inputs["Scale"])
+    # Z holds the height of the relief, so every bump aims at the same plane.
+    lens_local = _node(group, "ShaderNodeCombineXYZ", "Crystal Lens Position", 4640, 700)
+    links.new(local.outputs["X"], lens_local.inputs["X"])
+    links.new(local.outputs["Y"], lens_local.inputs["Y"])
+    links.new(randomized_depth.outputs[0], lens_local.inputs["Z"])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_local", "Store Crystal Local Position", 4860, 700, geometry, lens_local.outputs[0])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_axis", "Store Crystal Long Axis", 4860, 860, geometry, axis.outputs[0])
+    geometry = store("FLOAT_VECTOR", "fbp_crystal_edge", "Store Crystal Edge Pull", 4860, 1020, geometry, edge_pull.outputs[0])
+    set_position = _node(group, "GeometryNodeSetPosition", "Shape Crystal From Alpha", 5080, 540)
+    links.new(geometry, set_position.inputs["Geometry"])
     links.new(depth_vector.outputs[0], set_position.inputs["Offset"])
-    links.new(set_position.outputs["Geometry"], delete.inputs["Geometry"])
-    links.new(transparent.outputs[0], delete.inputs["Selection"])
+    shaped = set_position.outputs["Geometry"]
 
     back_amount = _math(group, "MULTIPLY", "Crystal Back Thickness", 320, 120, value_1=inp.outputs["Thickness"], value_2=-1.0)
     back_vector = _node(group, "ShaderNodeCombineXYZ", "Crystal Back Vector", 540, 120)
     extrude = _node(group, "GeometryNodeExtrudeMesh", "Close Crystal Volume", 340, 540)
     extrude.mode = "FACES"
     # The alpha silhouette is a single surface region. Per-face extrusion would
-    # turn its subdivision grid into thousands of hidden cubes before the
-    # Subdivision Surface node, producing the reported tiled/faceted result.
+    # turn its subdivision grid into thousands of hidden cubes.
     individual = _input(extrude, "Individual")
     if individual is not None:
         individual.default_value = False
@@ -1704,41 +1884,70 @@ def _create_crystal(name):
     # create coincident faces.  The influence map controls the front relief and
     # the optical material there; a requested closed volume remains watertight.
     links.new(back_amount.outputs[0], back_vector.inputs["Z"])
-    links.new(delete.outputs["Geometry"], extrude.inputs["Mesh"])
+    links.new(shaped, extrude.inputs["Mesh"])
     links.new(back_vector.outputs[0], extrude.inputs["Offset"])
 
     # Preserve the original displaced alpha surface as the front cap. The
-    # extrusion supplies only the opposite cap and silhouette walls; flipping
-    # its Top selection and welding the rim makes a clean closed crystal volume
-    # before Catmull-Clark subdivision is evaluated.
-    flip_back = _node(group, "GeometryNodeFlipFaces", "Orient Crystal Back Cap", 600, 540)
-    links.new(extrude.outputs["Mesh"], flip_back.inputs["Mesh"])
-    links.new(extrude.outputs["Top"], flip_back.inputs["Selection"])
+    # extrusion supplies only the opposite cap and silhouette walls. Pushed
+    # backwards, both come out facing inwards: flipping them and welding the rim
+    # makes a closed crystal volume that faces outwards everywhere.
+    flip_back = _node(group, "GeometryNodeFlipFaces", "Orient Crystal Back", 600, 540)
+    mark_side = _node(group, "GeometryNodeStoreNamedAttribute", "Mark Crystal Walls", 480, 700)
+    mark_side.data_type = "BOOLEAN"
+    mark_side.domain = "FACE"
+    mark_side.inputs["Name"].default_value = f"{internal}wall"
+    links.new(extrude.outputs["Mesh"], mark_side.inputs["Geometry"])
+    links.new(extrude.outputs["Side"], mark_side.inputs["Value"])
+    links.new(mark_side.outputs["Geometry"], flip_back.inputs["Mesh"])
     join_volume = _node(group, "GeometryNodeJoinGeometry", "Assemble Crystal Volume", 840, 540)
-    links.new(delete.outputs["Geometry"], join_volume.inputs["Geometry"])
+    links.new(shaped, join_volume.inputs["Geometry"])
     links.new(flip_back.outputs["Mesh"], join_volume.inputs["Geometry"])
     merge_rim = _node(group, "GeometryNodeMergeByDistance", "Weld Crystal Rim", 1080, 540)
     merge_rim.inputs["Distance"].default_value = 1.0e-6
     links.new(join_volume.outputs["Geometry"], merge_rim.inputs["Geometry"])
+    # Only the two open rims can meet; searching every vertex was most of the
+    # cost of a closed volume.
+    links.new(border_vertex, merge_rim.inputs["Selection"])
 
     has_volume = _math(group, "GREATER_THAN", "Crystal Has Back Volume", 1080, 280, value_1=inp.outputs["Thickness"], value_2=1.0e-6)
     volume_switch = _node(group, "GeometryNodeSwitch", "Crystal Surface or Volume", 1320, 540)
     volume_switch.input_type = "GEOMETRY"
     links.new(has_volume.outputs[0], volume_switch.inputs["Switch"])
-    links.new(delete.outputs["Geometry"], volume_switch.inputs["False"])
+    links.new(shaped, volume_switch.inputs["False"])
     links.new(merge_rim.outputs["Geometry"], volume_switch.inputs["True"])
 
-    surface_subdivision = _node(group, "GeometryNodeSubdivisionSurface", "Round Crystal Surface", 1560, 540)
-    links.new(volume_switch.outputs["Output"], surface_subdivision.inputs["Mesh"])
-    links.new(inp.outputs["Surface Subdivision"], surface_subdivision.inputs["Level"])
     material = _node(group, "GeometryNodeSetMaterial", "Crystal Material", 1800, 540)
     smooth = _node(group, "GeometryNodeSetShadeSmooth", "Crystal Smooth Shading", 2040, 540)
-    links.new(surface_subdivision.outputs["Mesh"], material.inputs["Geometry"])
+    geometry = volume_switch.outputs["Output"]
+    store_uv = _node(group, "GeometryNodeStoreNamedAttribute", "Store Crystal UVMap", 7660, 540)
+    store_uv.data_type = "FLOAT2"
+    store_uv.domain = "CORNER"
+    store_uv.inputs["Name"].default_value = "UVMap"
+    links.new(geometry, store_uv.inputs["Geometry"])
+    links.new(crystal_uv, store_uv.inputs["Value"])
+    clean = _node(group, "GeometryNodeRemoveAttribute", "Clean Crystal Attributes", 7880, 540)
+    clean.inputs["Pattern Mode"].default_value = "Wildcard"
+    clean.inputs["Name"].default_value = f"{internal}*"
+    links.new(store_uv.outputs["Geometry"], material.inputs["Geometry"])
     links.new(inp.outputs["Crystal Material"], material.inputs["Material"])
     links.new(material.outputs["Geometry"], smooth.inputs["Mesh"])
     links.new(inp.outputs["Shade Smooth"], smooth.inputs["Shade Smooth"])
-    links.new(smooth.outputs["Mesh"], out.inputs["Geometry"])
-    group["fbp_crystal_contract_version"] = 10
+    # The walls of a closed volume meet both caps, and each other at corners,
+    # with a crisp cut edge; smoothing across it would bend the reflections.
+    wall_share = on_domain("EDGE", "FLOAT", "Crystal Wall Share", 7880, 200, named("BOOLEAN", f"{internal}wall", "Crystal Walls", 7660, 200))
+    edge_angle = _node(group, "GeometryNodeInputMeshEdgeAngle", "Crystal Edge Angle", 7660, 60)
+    corner = _math(group, "GREATER_THAN", "Crystal Wall Corner", 7880, 60, value_1=edge_angle.outputs["Unsigned Angle"], value_2=0.7)
+    on_wall = _math(group, "GREATER_THAN", "Crystal Touches Wall", 8100, 200, value_1=wall_share, value_2=0.01)
+    crisp = boolean("AND", "Crystal Crisp Edge", 8320, 200, on_wall.outputs[0], corner.outputs[0])
+    crisp_edges = _node(group, "GeometryNodeSetShadeSmooth", "Crystal Crisp Cut", 8320, 540)
+    crisp_edges.domain = "EDGE"
+    crisp_edges.inputs["Shade Smooth"].default_value = False
+    links.new(smooth.outputs["Mesh"], crisp_edges.inputs["Mesh"])
+    links.new(crisp, crisp_edges.inputs["Selection"])
+    links.new(crisp_edges.outputs["Mesh"], clean.inputs["Geometry"])
+    links.new(clean.outputs["Geometry"], out.inputs["Geometry"])
+    group["fbp_crystal_contract_version"] = 12
+    group["fbp_effect_contract_version"] = 3
     group["fbp_image_geometry_contract_version"] = 2
     return group
 
@@ -2104,7 +2313,7 @@ def _create_kinetic_tiles(name):
     """Split the source into UV-preserving tiles with three animated patterns."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
-    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=3, minimum=0, maximum=7)
+    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=4, minimum=0, maximum=7)
     _socket(group, "Pattern", "INPUT", "NodeSocketInt", default=0, minimum=0, maximum=2)
     _socket(group, "Gap", "INPUT", "NodeSocketFloat", default=0.08, minimum=0.0, maximum=0.95)
     _socket(group, "Thickness", "INPUT", "NodeSocketFloat", default=0.02, minimum=-10.0, maximum=10.0)
@@ -2113,6 +2322,8 @@ def _create_kinetic_tiles(name):
     _socket(group, "Phase", "INPUT", "NodeSocketFloat", default=0.0, minimum=-100000.0, maximum=100000.0)
     _socket(group, "Shade Smooth", "INPUT", "NodeSocketBool", default=False)
     _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
+    # Created last: saved modifiers keep their values by socket identifier.
+    _socket(group, "Close Back", "INPUT", "NodeSocketBool", default=False)
     inp, out = _group_io(group)
     links = group.links
 
@@ -2176,10 +2387,37 @@ def _create_kinetic_tiles(name):
     links.new(selected, pattern_switch.inputs["True"])
     links.new(scale.outputs["Geometry"], extrude.inputs["Mesh"])
     links.new(depth.outputs[0], extrude.inputs["Offset Scale"])
-    links.new(extrude.outputs["Mesh"], smooth.inputs["Geometry"])
+    # A tile with no depth stays one flat face instead of gaining four walls
+    # of zero height.
+    absolute_depth = _math(group, "ABSOLUTE", "Kinetic Tiles Absolute Depth", 1460, 60, depth.outputs[0])
+    has_depth = _math(group, "GREATER_THAN", "Kinetic Tiles Has Depth", 1460, 220, value_1=absolute_depth.outputs[0], value_2=0.000001)
+    links.new(has_depth.outputs[0], extrude.inputs["Selection"])
+
+    # Extruding moves the face and leaves the tile open behind. The cap is the
+    # original face, turned to look backwards. Tiles pushed back are already
+    # closed there by the face itself.
+    capped = _math(group, "GREATER_THAN", "Kinetic Tiles Needs Cap", 1460, 760, value_1=depth.outputs[0], value_2=0.000001)
+    cap = _node(group, "GeometryNodeSeparateGeometry", "Kinetic Tiles Cap", 1680, 760)
+    cap.domain = "FACE"
+    flip = _node(group, "GeometryNodeFlipFaces", "Kinetic Tiles Cap Backwards", 1900, 760)
+    join = _node(group, "GeometryNodeJoinGeometry", "Kinetic Tiles With Cap", 2120, 700)
+    close = _node(group, "GeometryNodeSwitch", "Kinetic Tiles Close Back", 2340, 560)
+    close.input_type = "GEOMETRY"
+    smooth.location.x = 2560
+    out.location.x = max(out.location.x, 2780)
+    links.new(scale.outputs["Geometry"], cap.inputs["Geometry"])
+    links.new(capped.outputs[0], cap.inputs["Selection"])
+    links.new(cap.outputs["Selection"], flip.inputs["Mesh"])
+    links.new(flip.outputs["Mesh"], join.inputs["Geometry"])
+    links.new(extrude.outputs["Mesh"], join.inputs["Geometry"])
+    links.new(inp.outputs["Close Back"], close.inputs["Switch"])
+    links.new(extrude.outputs["Mesh"], close.inputs["False"])
+    links.new(join.outputs["Geometry"], close.inputs["True"])
+    links.new(close.outputs["Output"], smooth.inputs["Geometry"])
     links.new(inp.outputs["Shade Smooth"], smooth.inputs["Shade Smooth"])
     links.new(smooth.outputs["Geometry"], out.inputs["Geometry"])
-    group["fbp_kinetic_tiles_contract_version"] = 2
+    group["fbp_kinetic_tiles_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 3
     group["fbp_image_geometry_contract_version"] = 1
     return group
 
@@ -2188,7 +2426,7 @@ def _create_layered_echo(name):
     """Build a textured 3D array from shared, unrealized source instances."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
-    _socket(group, "Layers", "INPUT", "NodeSocketInt", default=8, minimum=1, maximum=512)
+    _socket(group, "Layers", "INPUT", "NodeSocketInt", default=16, minimum=1, maximum=512)
     _socket(group, "Offset X", "INPUT", "NodeSocketFloat", default=0.0, minimum=-10.0, maximum=10.0)
     _socket(group, "Offset Y", "INPUT", "NodeSocketFloat", default=0.0, minimum=-10.0, maximum=10.0)
     _socket(group, "Spacing", "INPUT", "NodeSocketFloat", default=0.025, minimum=-10.0, maximum=10.0)
@@ -2239,9 +2477,14 @@ def _create_layered_echo(name):
     links.new(inp.outputs["Geometry"], instance.inputs["Instance"])
     links.new(rotation.outputs["Rotation"], instance.inputs["Rotation"])
     links.new(scale_vector.outputs[0], instance.inputs["Scale"])
+    # A negative Scale Step shrinks the copies to nothing. Leave those out:
+    # clamped to a minimum size they drew a trail of dots behind the stack.
+    visible = _math(group, "GREATER_THAN", "Array Visible Copy", -220, 180, value_1=scale_value.outputs[0], value_2=0.01)
+    links.new(visible.outputs[0], instance.inputs["Selection"])
     links.new(instance.outputs["Instances"], out.inputs["Geometry"])
     group["fbp_instancing_contract_version"] = 1
-    group["fbp_layered_echo_contract_version"] = 1
+    group["fbp_layered_echo_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 2
     return group
 
 

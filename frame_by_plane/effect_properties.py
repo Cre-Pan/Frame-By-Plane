@@ -627,7 +627,7 @@ def _register_crystal_properties():
         default=1.0, min=0.0, max=1.0, subtype='FACTOR',
         options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_blur_iterations = IntProperty(
-        name="Edge Width", description="Width of the topology-derived black-to-white edge-distance profile; it behaves like an internal AO map without changing the exact silhouette cutoff",
+        name="Edge Width", description="Width of the slope between the silhouette and the full depth; it is measured on the plane, so it stays the same at every quality level",
         default=4, min=0, soft_max=16, max=32, options={'ANIMATABLE'},
         update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_use_influence_map = BoolProperty(
@@ -706,7 +706,7 @@ def _register_crystal_properties():
         name="Alpha Cutoff", description="Exact binary silhouette cutoff; source alpha still shapes depth but never creates a translucent edge fade",
         default=0.5, min=0.0, max=1.0, subtype='FACTOR', update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_surface_subdivision = IntProperty(
-        name="Clay Smoothing", description="Subdivision Surface passes applied after closing the volume; use zero for crisp silhouettes",
+        name="Surface Detail", description="Extra subdivisions of the painted region; each one makes the relief, colors and silhouette finer and the mesh four times denser",
         default=1, min=0, max=2, update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_shade_smooth = BoolProperty(
         name="Shade Smooth", description="Smooth-shade the closed Crystal volume",
@@ -739,6 +739,34 @@ def _register_crystal_properties():
         name="Thin Wall",
         description="Use Blender 5.2 thin-surface transmission. Disabled preserves full refractive distortion; enable it for a lighter sheet-like look",
         default=False, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens = BoolProperty(
+        name="Image Distortion",
+        description="Bend what passes behind the crystal into a readable, cartoon-like image that follows the crystal's shape, instead of scattering it on every bump of the surface",
+        default=False, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_stretch = FloatProperty(
+        name="Stretch", description="Stretch the image along the long side of each crystal and squeeze it across; negative values squash it",
+        default=0.8, min=-0.9, soft_min=-0.6, soft_max=3.0, max=20.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_wave = FloatProperty(
+        name="Waves", description="Sway the image from side to side along the crystal, like a funhouse mirror",
+        default=0.3, min=0.0, soft_max=1.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_facets = FloatProperty(
+        name="Facet Shift", description="Break the image into pieces, each shifted by its own crystal facet",
+        default=0.08, min=0.0, soft_max=1.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_facet_size = FloatProperty(
+        name="Facet Size", description="Size of the facets that shift the image",
+        default=0.3, min=0.001, soft_min=0.05, soft_max=2.0, max=1000.0, subtype='DISTANCE',
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_edge = FloatProperty(
+        name="Edge Bend", description="Bend the image along the sloped border of the crystal; Edge Width sets how wide the border is",
+        default=0.3, min=-10.0, soft_min=-2.0, soft_max=2.0, max=10.0,
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
+    _FBP_OBJECT_RNA.fbp_crystal_lens_distance = FloatProperty(
+        name="Subject Distance", description="Distance between the crystal and the character behind it. Anything at this distance gets exactly the chosen distortion; farther things are distorted more",
+        default=0.5, min=0.001, soft_max=10.0, max=10000.0, subtype='DISTANCE',
+        options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
 
 
 def _register_surface_conform_properties():
@@ -850,10 +878,10 @@ def _register_sculpt_waves_properties():
 def _register_kinetic_tiles_properties():
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_subdivision = IntProperty(
         name="Viewport", description="Aspect-balanced quad remesh detail controlling the visible tile count",
-        default=3, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
+        default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_playback_subdivision = IntProperty(
         name="Playback", description="Maximum tile remesh detail evaluated during timeline playback",
-        default=2, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
+        default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_render_subdivision = IntProperty(
         name="Render", description="Tile remesh detail used for final rendering",
         default=4, min=0, max=7, update=_effect_setting('KINETIC_TILES'))
@@ -887,15 +915,18 @@ def _register_kinetic_tiles_properties():
     _FBP_OBJECT_RNA.fbp_kinetic_tiles_shade_smooth = BoolProperty(
         name="Shade Smooth", description="Smooth-shade tile tops and side walls",
         default=False, update=_effect_setting('KINETIC_TILES'))
+    _FBP_OBJECT_RNA.fbp_kinetic_tiles_close_back = BoolProperty(
+        name="Close Back", description="Close raised tiles behind, for shots where the camera sees the back of the layer",
+        default=False, update=_effect_setting('KINETIC_TILES'))
 
 
 def _register_layered_echo_properties():
     _FBP_OBJECT_RNA.fbp_layered_echo_layers = IntProperty(
         name="Viewport", description="Number of shared textured plane instances shown while editing",
-        default=8, min=1, soft_max=64, max=512, options={'ANIMATABLE'}, update=_effect_setting('LAYERED_ECHO'))
+        default=16, min=1, soft_max=64, max=512, options={'ANIMATABLE'}, update=_effect_setting('LAYERED_ECHO'))
     _FBP_OBJECT_RNA.fbp_layered_echo_playback_layers = IntProperty(
         name="Playback", description="Maximum number of array layers evaluated during timeline playback",
-        default=6, min=1, soft_max=64, max=512, update=_effect_setting('LAYERED_ECHO'))
+        default=16, min=1, soft_max=64, max=512, update=_effect_setting('LAYERED_ECHO'))
     _FBP_OBJECT_RNA.fbp_layered_echo_render_layers = IntProperty(
         name="Render", description="Number of array layers evaluated for final rendering",
         default=16, min=1, soft_max=128, max=512, update=_effect_setting('LAYERED_ECHO'))
