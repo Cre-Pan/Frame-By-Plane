@@ -126,6 +126,7 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_apply_custom_effect_inputs,
     _fbp_apply_effect_mask_transaction,
     _fbp_apply_geometry_material_composites,
+    _fbp_own_surface_materials,
     _fbp_apply_lattice_camera_flatten,
     _fbp_apply_lattice_corner_pin,
     _fbp_apply_lattice_effect,
@@ -3996,6 +3997,72 @@ def _fbp_remove_mixed_shader_stage_modifier(plane, modifier):
     return True
 
 
+def _fbp_keep_materials_in_stage(node_group, materials):
+    """Make one stage skip the faces that carry one of ``materials``."""
+    prefix = "FBP Keep Material"
+    try:
+        nodes, links = node_group.nodes, node_group.links
+        set_material = nodes.get("FBP Mixed Stack Material")
+        if set_material is None:
+            return False
+        pickers = [node for node in nodes if node.name.startswith(f"{prefix} Pick")]
+        if len(pickers) != len(materials):
+            for node in [node for node in nodes if node.name.startswith(prefix)]:
+                nodes.remove(node)
+            pickers = []
+            kept = None
+            for index in range(len(materials)):
+                picker = nodes.new("GeometryNodeMaterialSelection")
+                picker.name = f"{prefix} Pick {index:02d}"
+                picker.location = (-700.0, -160.0 - index * 120.0)
+                pickers.append(picker)
+                if kept is None:
+                    kept = picker.outputs[0]
+                    continue
+                either = nodes.new("FunctionNodeBooleanMath")
+                either.name = f"{prefix} Or {index:02d}"
+                either.operation = "OR"
+                either.location = (-480.0, -160.0 - index * 120.0)
+                links.new(kept, either.inputs[0])
+                links.new(picker.outputs[0], either.inputs[1])
+                kept = either.outputs[0]
+            if kept is not None:
+                replace = nodes.new("FunctionNodeBooleanMath")
+                replace.name = f"{prefix} Not"
+                replace.label = "Drawing Only"
+                replace.operation = "NOT"
+                replace.location = (-240.0, -160.0)
+                links.new(kept, replace.inputs[0])
+                links.new(replace.outputs[0], _fbp_node_socket(set_material.inputs, "Selection"))
+        changed = False
+        for picker, material in zip(sorted(pickers, key=lambda node: node.name), materials, strict=True):
+            socket = _fbp_node_socket(picker.inputs, "Material")
+            if socket.default_value != material:
+                socket.default_value = material
+                changed = True
+        return changed
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not protect generated materials in a mixed stage", exc)
+        return False
+
+
+def _fbp_sync_mixed_stage_kept_materials(rig):
+    """Image effect stages repaint the drawing, never the generated pieces.
+
+    Yarn, glyphs, shards, slices or outlines have their own material, already
+    built with the image effects of the stack; most have no UV map the drawing
+    could be painted on.
+    """
+    stages = _fbp_mixed_shader_stage_modifiers(_fbp_plane(rig, repair=False))
+    if not stages:
+        return False
+    materials = _fbp_own_surface_materials(rig)
+    changed = False
+    for modifier in stages:
+        changed = _fbp_keep_materials_in_stage(modifier.node_group, materials) or changed
+    return changed
+
+
 def _fbp_mixed_shader_tokens_through(rig, stage_token, order=None):
     """Return shader groups evaluated from the UI bottom through one row.
 
@@ -4056,7 +4123,7 @@ def _fbp_refresh_mixed_shader_stage_materials(rig):
             material,
             _fbp_interface_inputs(node_group),
         ) or changed
-    return changed
+    return _fbp_sync_mixed_stage_kept_materials(rig) or changed
 
 
 def _fbp_geometry_modifier_for_token(rig, token):
@@ -4244,7 +4311,6 @@ def _fbp_sync_mixed_effect_pipeline(rig):
                 plane, desired_full
             ) or changed
 
-    changed = _fbp_refresh_mixed_shader_stage_materials(rig) or changed
     # Every material-producing Mesh stage consumes the same cumulative result
     # represented by the immediately preceding shader adapters.
     for modifier in tuple(getattr(plane, "modifiers", ())):
@@ -4260,7 +4326,7 @@ def _fbp_sync_mixed_effect_pipeline(rig):
         changed = _fbp_apply_geometry_material_composites(
             rig, modifier, effect_id, instance_id
         ) or changed
-    return changed
+    return _fbp_refresh_mixed_shader_stage_materials(rig) or changed
 
 
 def _fbp_apply_mixed_effect_order(rig, desired_order):

@@ -19,6 +19,7 @@ from .effect_modifier_inputs import (
     _fbp_effect_values_equal,
     _fbp_interface_input,
     _fbp_interface_inputs,
+    _fbp_modifier_input_get,
     _fbp_node_socket,
     _fbp_set_attr_if_changed,
     _fbp_set_idprop_if_changed,
@@ -28,12 +29,14 @@ from .effect_modifier_inputs import (
 from .effect_schema import FBP_EFFECT_SCHEMA_VERSION
 from .effects_registry import (
     FBP_EFFECT_CRYSTAL,
+    FBP_EFFECT_CUTOUT_OUTLINE,
     fbp_effect_definition,
     FBP_EFFECT_FELT_FUZZ,
     FBP_EFFECT_FRAME_STACK,
     FBP_EFFECT_GLASS,
     FBP_EFFECT_KNIT_CROCHET,
     FBP_EFFECT_TEXT_MATRIX,
+    FBP_EFFECT_THICKNESS,
     fbp_normalize_effect_id,
 )
 from .node_layout import organize_node_tree
@@ -41,6 +44,7 @@ from .runtime import FBP_DATA_ERRORS, fbp_remove_action_fcurves, fbp_undo_guard_
 
 from .geometry_nodes import (  # defined before geometry_nodes imports this module
     _builtin_group_is_complete,
+    _fbp_copy_shader_image_user,
     _fbp_copy_shader_instance_inputs,
     _fbp_copy_socket_default,
     _fbp_effect_ref,
@@ -50,6 +54,7 @@ from .geometry_nodes import (  # defined before geometry_nodes imports this modu
     _fbp_geometry_effect_id_for_modifier,
     _fbp_mixed_effect_tokens,
     _fbp_plane,
+    _fbp_sync_private_offset_animation,
     FBP_ALPHA_MASK_PATCH_VERSION,
     FBP_FRAME_SYNC_GEOMETRY_EFFECT_IDS,
 )
@@ -1856,6 +1861,259 @@ def _fbp_find_composite_material(owner_id, boundary_token):
     return None
 
 
+# Bump when the wiring below changes: saved composites are then built again.
+_FBP_OWN_SURFACE_VERSION = 1
+
+
+def _fbp_plane_uv_mapping(rig):
+    """``(scale, offset)`` from the plane's local X/Y position to its UVs."""
+    plane = _fbp_plane(rig)
+    try:
+        mesh = plane.data
+        uvs = mesh.uv_layers.active.uv
+        corners = [
+            (tuple(mesh.vertices[loop.vertex_index].co), tuple(uvs[loop.index].vector))
+            for loop in mesh.loops
+        ]
+        scale, offset = [], []
+        for axis in (0, 1):
+            low = min(corners, key=lambda item: item[0][axis])
+            high = max(corners, key=lambda item: item[0][axis])
+            span = high[0][axis] - low[0][axis]
+            factor = (high[1][axis] - low[1][axis]) / span if abs(span) > 1.0e-9 else 0.0
+            scale.append(round(factor, 6))
+            offset.append(round(low[1][axis] - low[0][axis] * factor, 6))
+        return tuple(scale), tuple(offset)
+    except (*FBP_DATA_ERRORS, IndexError, ValueError):
+        return (1.0, 1.0), (0.5, 0.5)
+
+
+def _fbp_own_surface(rig, effect_id, socket_name):
+    """Describe where image effects enter one generated material.
+
+    ``color``: attribute with the piece's color, empty for a single picked
+    color. ``uv``: attribute with the place on the drawing the piece stands
+    for, empty to work it out from the position. ``solid``: the color was
+    picked by the artist, so only the effects above touch it. ``current``: the
+    piece shows the drawing of the current frame, so effects that read the
+    layer image again can act on it.
+    """
+    definition = fbp_effect_definition(effect_id)
+    surface = {"color": "", "uv": "", "uv_type": "GEOMETRY", "solid": False, "current": True, "slices": False}
+    if socket_name == str(definition.get("attribute_material_socket", "") or ""):
+        surface.update(
+            color=str(definition.get("attribute_material_name", "") or "fbp_source_color"),
+            uv=str(definition.get("attribute_material_uv_name", "") or ""),
+            uv_type="INSTANCER",
+        )
+    elif effect_id == FBP_EFFECT_TEXT_MATRIX and socket_name == "Text Material":
+        solid = not bool(getattr(rig, "fbp_text_matrix_use_source_color", True))
+        surface.update(
+            color="fbp_text_matrix_color",
+            uv="fbp_text_matrix_uv",
+            uv_type="GEOMETRY" if bool(getattr(rig, "fbp_text_matrix_realize", False)) else "INSTANCER",
+            solid=solid,
+            current=not solid,
+        )
+    elif effect_id == FBP_EFFECT_KNIT_CROCHET:
+        surface.update(color="fbp_yarn_color", uv="fbp_yarn_uv", uv_type="INSTANCER")
+    elif effect_id == FBP_EFFECT_GLASS:
+        surface.update(color="fbp_glass_color", uv="UVMap")
+    elif effect_id == FBP_EFFECT_CRYSTAL:
+        surface.update(color="fbp_crystal_color", uv="UVMap")
+    elif effect_id == FBP_EFFECT_FRAME_STACK:
+        # Slices carry their own earlier frame, sampled per pixel.
+        surface.update(current=False, slices=True)
+    elif (effect_id, socket_name) in {
+        (FBP_EFFECT_TEXT_MATRIX, "Background Material"),
+        (FBP_EFFECT_CUTOUT_OUTLINE, "Outline Material"),
+        (FBP_EFFECT_THICKNESS, "Side Material"),
+    }:
+        surface.update(solid=True, current=False, mapping=_fbp_plane_uv_mapping(rig))
+    else:
+        return None
+    return surface
+
+
+def _fbp_group_reads_layer_image(node_group):
+    try:
+        return any(bool(node.get("fbp_matrix_source_image_node", False)) for node in node_group.nodes)
+    except FBP_DATA_ERRORS:
+        return False
+
+
+def _fbp_own_surface_shader_tokens(rig, boundary_token, surface):
+    """Image effects one generated piece shows, bottom row first.
+
+    The rows below and above both count: a stage further up only repaints the
+    drawing, so the piece has to bring the rows above along.
+    """
+    from .effect_shader_routing import _fbp_shader_effect_nodes, _fbp_shader_node_token
+    order = _fbp_mixed_effect_tokens(rig)
+    if boundary_token not in order:
+        return ()
+    row = order.index(boundary_token)
+    groups = None
+    result = []
+    for index in reversed(range(len(order))):
+        definition = fbp_effect_definition(_fbp_effect_ref_effect_id(order[index]))
+        if definition.get("kind") != "SHADER":
+            continue
+        if surface["solid"] and index > row and definition.get("stage") != "MASK":
+            continue
+        if not surface["current"]:
+            if groups is None:
+                groups = {
+                    _fbp_shader_node_token(node): node.node_tree
+                    for node in _fbp_shader_effect_nodes(_fbp_plane_source_material(rig))
+                }
+            if _fbp_group_reads_layer_image(groups.get(order[index])):
+                continue
+        result.append(order[index])
+    return tuple(result)
+
+
+def _fbp_wire_own_surface(material, source, surface, tokens):
+    """Open a generated material where the UV, Color and Mask stages plug in.
+
+    Named pass-through nodes mark the plugs (``_fbp_own_surface_node`` finds
+    them); everything else of the material, shading included, is untouched.
+    Returns the socket with the unmodified layer UV.
+    """
+    from .effect_shader_routing import _fbp_shader_image_node
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    definitions = [fbp_effect_definition(_fbp_effect_ref_effect_id(token)) for token in tokens]
+
+    def add(kind, name, location, operation=""):
+        node = nodes.new(kind)
+        node.name = f"FBP Own Surface {name}"
+        node.label = name
+        node.location = location
+        if operation:
+            node.operation = operation
+        return node
+
+    def open_link(socket, kind, name, location):
+        """Split every link leaving ``socket`` with an In and an Out node."""
+        targets = [link.to_socket for link in socket.links]
+        entry = add(kind, f"{name} In", location, "ADD")
+        leave = add(kind, f"{name} Out", (location[0] + 220.0, location[1]), "ADD")
+        for node in (entry, leave):
+            node.inputs[1].default_value = (0.0, 0.0, 0.0) if kind == "ShaderNodeVectorMath" else 0.0
+        links.new(socket, entry.inputs[0])
+        links.new(entry.outputs[0], leave.inputs[0])
+        for target in targets:
+            links.new(leave.outputs[0], target)
+        return entry
+
+    # Frame Stack samples its atlas: the plugs are the ends of that sampling.
+    stack = nodes.get("UV Parts") if surface["slices"] else None
+    # A stored color belongs to the undistorted place on the drawing: effects
+    # that move pixels need the drawing itself, its transparent areas included.
+    source_image = (
+        _fbp_shader_image_node(source)
+        if stack is None and not surface["solid"]
+        and any(definition.get("stage") == "UV" for definition in definitions)
+        else None
+    )
+    attribute = next(
+        (
+            node for node in nodes
+            if node.bl_idname == "ShaderNodeAttribute"
+            and surface["color"] and node.attribute_name == surface["color"]
+        ),
+        None,
+    )
+    if stack is not None:
+        color = nodes["Emission"].inputs["Color"].links[0].from_socket
+    elif attribute is not None:
+        color = attribute.outputs["Color"]
+    else:
+        solid = add("ShaderNodeRGB", "Solid", (-900.0, 300.0))
+        color = solid.outputs[0]
+        shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
+        links.new(color, shader.inputs["Base Color"])
+    color_in = open_link(color, "ShaderNodeVectorMath", "Color", (-700.0, 620.0))
+
+    if stack is not None:
+        alpha = nodes["Over"].inputs["Fac"].links[0].from_socket
+        open_link(alpha, "ShaderNodeMath", "Alpha", (-700.0, -760.0))
+    elif source_image is not None or any(
+        definition.get("stage") == "MASK" or definition.get("alpha_output_socket")
+        for definition in definitions
+    ):
+        output = next(node for node in nodes if node.type == "OUTPUT_MATERIAL")
+        surface_link = output.inputs["Surface"].links[0].from_socket
+        opaque = add("ShaderNodeValue", "Opaque", (-900.0, -760.0))
+        opaque.outputs[0].default_value = 1.0
+        transparent = add("ShaderNodeBsdfTransparent", "Transparent", (output.location.x, -300.0))
+        mix = add("ShaderNodeMixShader", "Alpha Mix", (output.location.x, 320.0))
+        links.new(transparent.outputs[0], mix.inputs[1])
+        links.new(surface_link, mix.inputs[2])
+        links.new(opaque.outputs[0], mix.inputs["Fac"])
+        links.new(mix.outputs[0], output.inputs["Surface"])
+        alpha_in = open_link(opaque.outputs[0], "ShaderNodeMath", "Alpha", (-700.0, -760.0))
+
+    uv_out = add("ShaderNodeVectorMath", "UV Out", (-900.0, -360.0), "ADD")
+    uv_out.inputs[1].default_value = (0.0, 0.0, 0.0)
+    if stack is not None:
+        uv = stack.inputs[0].links[0].from_socket
+    elif surface["uv"]:
+        uv_node = add("ShaderNodeAttribute", "UV", (-1300.0, -360.0))
+        uv_node.attribute_name = surface["uv"]
+        uv_node.attribute_type = surface["uv_type"]
+        uv = uv_node.outputs["Vector"]
+    else:
+        # Outlines and side walls have no UV map: the position on the plane
+        # gives the same coordinates.
+        position = add("ShaderNodeTexCoord", "Position", (-1500.0, -360.0))
+        place = add("ShaderNodeVectorMath", "UV From Position", (-1300.0, -360.0), "MULTIPLY_ADD")
+        scale, offset = surface["mapping"]
+        place.inputs[1].default_value = (*scale, 0.0)
+        place.inputs[2].default_value = (*offset, 0.0)
+        links.new(position.outputs["Object"], place.inputs[0])
+        uv = place.outputs[0]
+    links.new(uv, uv_out.inputs[0])
+
+    if stack is not None:
+        links.new(uv_out.outputs[0], stack.inputs[0])
+    elif source_image is not None:
+        image = nodes.new("ShaderNodeTexImage")
+        image.name = "FBP Effect Boundary Source Image"
+        image.label = "Layer Image"
+        image.location = (-700.0, 120.0)
+        image["fbp_native_sequence_node"] = True
+        image.interpolation = source_image.interpolation
+        image.extension = source_image.extension
+        image.projection = source_image.projection
+        links.new(uv_out.outputs[0], image.inputs["Vector"])
+        links.new(image.outputs["Color"], color_in.inputs[0])
+        links.new(image.outputs["Alpha"], alpha_in.inputs[0])
+    return uv
+
+
+def _fbp_sync_own_surface(material, base, source):
+    """Mirror the live picked color and layer image into a generated material."""
+    from .effect_shader_routing import _fbp_shader_image_node
+    nodes = material.node_tree.nodes
+    solid = nodes.get("FBP Own Surface Solid")
+    if solid is not None:
+        shader = next((node for node in base.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+        if shader is not None:
+            _fbp_set_socket_default_if_changed(
+                solid.outputs[0], tuple(shader.inputs["Base Color"].default_value)
+            )
+    image = nodes.get("FBP Effect Boundary Source Image")
+    source_image = _fbp_shader_image_node(source)
+    if image is None or source_image is None:
+        return
+    _fbp_set_attr_if_changed(image, "image", source_image.image)
+    # The sequence timing is a curve on the layer material: copy it, so the
+    # piece follows playback and renders without a refresh on every frame.
+    _fbp_sync_private_offset_animation(source_image, material.node_tree, [image])
+    _fbp_copy_shader_image_user(source_image, image)
+
+
 def _fbp_geometry_composite_material(
     rig,
     effect_id,
@@ -1864,10 +2122,13 @@ def _fbp_geometry_composite_material(
     boundary_token_override="",
     desired_shader_tokens=None,
     base_material_override=None,
-    uv_attribute_override="",
-    uv_attribute_type="GEOMETRY",
+    surface=None,
 ):
-    """Build the cumulative material consumed at one Mesh-effect boundary."""
+    """Build the cumulative material consumed at one Mesh-effect boundary.
+
+    ``surface`` describes a generated piece that keeps its own shading (see
+    ``_fbp_own_surface``); without it the layer material is copied.
+    """
     from .effect_shader_routing import _fbp_rebuild_shader_stage, _fbp_set_shader_stage_order, _fbp_shader_effect_id, _fbp_shader_effect_nodes, _fbp_shader_image_node, _fbp_shader_node_token
     source = _fbp_plane_source_material(rig)
     if source is None:
@@ -1893,8 +2154,8 @@ def _fbp_geometry_composite_material(
             str(getattr(source, "name_full", getattr(source, "name", "")) or ""),
             str(getattr(base, "name_full", getattr(base, "name", "")) or ""),
             desired,
-            str(uv_attribute_override or ""),
-            str(uv_attribute_type or "GEOMETRY"),
+            _FBP_OWN_SURFACE_VERSION if surface else 0,
+            tuple(sorted(surface.items())) if surface else (),
         )
     )
     existing = _fbp_find_composite_material(owner_id, boundary_token)
@@ -1928,8 +2189,9 @@ def _fbp_geometry_composite_material(
                 ):
                     continue
                 try:
-                    if hasattr(node, "image") and node.image != source_node.image:
-                        node.image = source_node.image
+                    if hasattr(node, "image"):
+                        _fbp_set_attr_if_changed(node, "image", source_node.image)
+                        _fbp_set_attr_if_changed(node, "interpolation", source_node.interpolation)
                     for target_socket, source_socket in _fbp_paired_sockets(
                         getattr(source_node, "inputs", ()), getattr(node, "inputs", ())
                     ):
@@ -1978,28 +2240,7 @@ def _fbp_geometry_composite_material(
             if mask_mute_changed:
                 # Hidden masks must leave the copied Mask Stack, as on the plane.
                 _fbp_rebuild_shader_stage(existing, "MASK")
-            boundary_image = existing.node_tree.nodes.get(
-                "FBP Effect Boundary Source Image"
-            )
-            source_image = _fbp_shader_image_node(source)
-            if boundary_image is not None and source_image is not None:
-                try:
-                    boundary_image.image = source_image.image
-                    for attribute in (
-                        "frame_start",
-                        "frame_duration",
-                        "frame_offset",
-                        "use_auto_refresh",
-                        "use_cyclic",
-                    ):
-                        if hasattr(boundary_image.image_user, attribute):
-                            setattr(
-                                boundary_image.image_user,
-                                attribute,
-                                getattr(source_image.image_user, attribute),
-                            )
-                except FBP_DATA_ERRORS:
-                    pass
+            _fbp_sync_own_surface(existing, base, source)
             return existing
 
     try:
@@ -2022,39 +2263,6 @@ def _fbp_geometry_composite_material(
         composite["fbp_effect_rig_owner"] = str(
             getattr(rig, "name", "") or ""
         )
-        # Effect-owned materials (Glass, Crystal and similar) retain their
-        # custom surface, but also need a live source texture so UV effects
-        # below the Mesh row are evaluated before refraction/tinting.
-        if base != source and uv_attribute_override:
-            source_image = _fbp_shader_image_node(source)
-            if source_image is not None:
-                boundary_image = composite.node_tree.nodes.new(
-                    "ShaderNodeTexImage"
-                )
-                boundary_image.name = "FBP Effect Boundary Source Image"
-                boundary_image.label = "Cumulative Lower Stack Source"
-                boundary_image.location = (-1160.0, 120.0)
-                boundary_image["fbp_native_sequence_node"] = True
-                try:
-                    boundary_image.image = source_image.image
-                    boundary_image.interpolation = source_image.interpolation
-                    boundary_image.extension = source_image.extension
-                    boundary_image.projection = source_image.projection
-                    for attribute in (
-                        "frame_start",
-                        "frame_duration",
-                        "frame_offset",
-                        "use_auto_refresh",
-                        "use_cyclic",
-                    ):
-                        if hasattr(boundary_image.image_user, attribute):
-                            setattr(
-                                boundary_image.image_user,
-                                attribute,
-                                getattr(source_image.image_user, attribute),
-                            )
-                except FBP_DATA_ERRORS:
-                    pass
         # A copied effect-owned base is a derived boundary material, not the
         # canonical owned material found and edited by its effect controls.
         for key in (
@@ -2106,26 +2314,12 @@ def _fbp_geometry_composite_material(
             except FBP_DATA_ERRORS:
                 continue
         boundary_uv_source = None
-        uv_attribute_override = str(uv_attribute_override or "")
-        if uv_attribute_override:
-            attribute = composite.node_tree.nodes.get(
-                "FBP Effect Boundary UV"
+        if surface:
+            composite["fbp_own_surface"] = True
+            boundary_uv_source = _fbp_wire_own_surface(
+                composite, source, surface, desired
             )
-            if attribute is None:
-                attribute = composite.node_tree.nodes.new(
-                    "ShaderNodeAttribute"
-                )
-                attribute.name = "FBP Effect Boundary UV"
-                attribute.label = "Generated Geometry Source UV"
-                attribute.location = (-980.0, -360.0)
-            attribute.attribute_name = uv_attribute_override
-            if hasattr(attribute, "attribute_type"):
-                attribute.attribute_type = str(
-                    uv_attribute_type or "GEOMETRY"
-                )
-            boundary_uv_source = _fbp_node_socket(
-                getattr(attribute, "outputs", ()), "Vector", 1
-            )
+            _fbp_sync_own_surface(composite, base, source)
 
         for stage in ("UV", "COLOR", "MASK"):
             stage_order = [
@@ -2235,6 +2429,31 @@ def _fbp_geometry_material_bases(rig, effect_id):
         result.append(("Glass Material", _fbp_ensure_glass_material(rig)))
     elif effect_id == FBP_EFFECT_CRYSTAL:
         result.append(("Crystal Material", _fbp_ensure_crystal_material(rig)))
+    elif effect_id == FBP_EFFECT_CUTOUT_OUTLINE:
+        result.append((
+            "Outline Material",
+            _fbp_ensure_owned_effect_material(
+                rig,
+                effect_id,
+                "Cutout Outline",
+                tuple(getattr(rig, "fbp_cutout_outline_color", (0.02, 0.02, 0.02, 1.0))),
+            ),
+        ))
+    elif (
+        effect_id == FBP_EFFECT_THICKNESS
+        and not bool(getattr(rig, "fbp_thickness_use_plane_colors", False))
+        and getattr(rig, "fbp_thickness_side_material", None) is None
+    ):
+        # A side material the artist made is theirs: it is never copied.
+        result.append((
+            "Side Material",
+            _fbp_ensure_owned_effect_material(
+                rig,
+                effect_id,
+                "Extrude",
+                tuple(getattr(rig, "fbp_thickness_side_color", (0.18, 0.12, 0.08, 1.0))),
+            ),
+        ))
 
     deduplicated = []
     seen = set()
@@ -2263,58 +2482,18 @@ def _fbp_apply_geometry_material_composites(
         else ""
     )
     boundary = _fbp_effect_ref(effect_id, instance_id)
-    desired = _fbp_geometry_composite_shader_tokens(rig, boundary)
+    below = _fbp_geometry_composite_shader_tokens(rig, boundary)
     changed = False
     interface_inputs = _fbp_interface_inputs(node_group)
     for socket_name, base_material in _fbp_geometry_material_bases(
         rig, effect_id
     ):
         material = base_material
-        # Earlier slices carry their own sampled frame; the shader stack below
-        # only exists for the current frame, so their materials stay as built.
-        if desired and effect_id not in {FBP_EFFECT_FRAME_STACK, FBP_EFFECT_KNIT_CROCHET}:
-            uv_attribute = ""
-            uv_attribute_type = "GEOMETRY"
-            composite_base = base_material
-            attribute_socket = str(
-                fbp_effect_definition(effect_id).get(
-                    "attribute_material_socket", ""
-                ) or ""
-            )
-            if socket_name == attribute_socket:
-                uv_attribute = str(
-                    fbp_effect_definition(effect_id).get(
-                        "attribute_material_uv_name", ""
-                    ) or ""
-                )
-                if uv_attribute:
-                    # Attribute-color materials only know the original sampled
-                    # pixel. Start from the real plane material when a lower
-                    # stack exists, then evaluate that stack at the UV captured
-                    # on the generated points/instances.
-                    composite_base = _fbp_plane_source_material(rig)
-                    uv_attribute_type = "INSTANCER"
-            if (
-                effect_id == FBP_EFFECT_TEXT_MATRIX
-                and socket_name == "Text Material"
-                and bool(getattr(rig, "fbp_text_matrix_use_source_color", True))
-            ):
-                composite_base = _fbp_plane_source_material(rig)
-                uv_attribute = "fbp_text_matrix_uv"
-                uv_attribute_type = (
-                    "GEOMETRY"
-                    if bool(getattr(rig, "fbp_text_matrix_realize", False))
-                    else "INSTANCER"
-                )
-            if effect_id in {FBP_EFFECT_GLASS, FBP_EFFECT_CRYSTAL} and socket_name in {
-                "Glass Material",
-                "Crystal Material",
-            }:
-                # These effects keep their refractive material, while the
-                # boundary material injects the animated source image and reads
-                # the UVMap preserved by their remeshed geometry.
-                uv_attribute = "UVMap"
-                uv_attribute_type = "GEOMETRY"
+        surface = _fbp_own_surface(rig, effect_id, socket_name)
+        desired = (
+            _fbp_own_surface_shader_tokens(rig, boundary, surface) if surface else below
+        )
+        if desired:
             material = _fbp_geometry_composite_material(
                 rig,
                 effect_id,
@@ -2323,9 +2502,8 @@ def _fbp_apply_geometry_material_composites(
                     f"{boundary}::MATERIAL::{socket_name}"
                 ),
                 desired_shader_tokens=desired,
-                base_material_override=composite_base,
-                uv_attribute_override=uv_attribute,
-                uv_attribute_type=uv_attribute_type,
+                base_material_override=base_material,
+                surface=surface,
             )
         if material is None:
             continue
@@ -2337,3 +2515,38 @@ def _fbp_apply_geometry_material_composites(
             interface_inputs,
         ) or changed
     return changed
+
+
+_FBP_OWN_SURFACE_SOCKETS = {
+    FBP_EFFECT_TEXT_MATRIX: ("Text Material", "Background Material"),
+    FBP_EFFECT_KNIT_CROCHET: ("Yarn Material",),
+    FBP_EFFECT_FRAME_STACK: ("Stack Material",),
+    FBP_EFFECT_GLASS: ("Glass Material",),
+    FBP_EFFECT_CRYSTAL: ("Crystal Material",),
+    FBP_EFFECT_CUTOUT_OUTLINE: ("Outline Material",),
+    FBP_EFFECT_THICKNESS: ("Side Material",),
+}
+
+
+def _fbp_own_surface_materials(rig):
+    """Materials of the pieces the layer's mesh effects generate."""
+    plane = _fbp_plane(rig, repair=False)
+    source = _fbp_plane_source_material(rig)
+    result = []
+    for modifier in tuple(getattr(plane, "modifiers", ()) or ()):
+        effect_id = _fbp_geometry_effect_id_for_modifier(modifier)
+        node_group = getattr(modifier, "node_group", None)
+        if not effect_id or node_group is None:
+            continue
+        attribute_socket = str(
+            fbp_effect_definition(effect_id).get("attribute_material_socket", "") or ""
+        )
+        sockets = _FBP_OWN_SURFACE_SOCKETS.get(effect_id, ()) + (
+            (attribute_socket,) if attribute_socket else ()
+        )
+        interface_inputs = _fbp_interface_inputs(node_group) if sockets else {}
+        for socket_name in sockets:
+            material = _fbp_modifier_input_get(modifier, interface_inputs.get(socket_name, ""))
+            if material is not None and material != source and material not in result:
+                result.append(material)
+    return tuple(result)
