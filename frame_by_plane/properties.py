@@ -3168,6 +3168,19 @@ def _fbp_mask_source_poll(owner, candidate):
         return False
 
 
+def _fbp_surface_target_poll(owner, candidate):
+    """Expose objects with a surface, except the layer's own plane."""
+    try:
+        return (
+            candidate is not None
+            and candidate != owner
+            and candidate != getattr(owner, "fbp_plane_target", None)
+            and candidate.type in {"MESH", "CURVE", "SURFACE", "FONT"}
+        )
+    except FBP_DATA_ERRORS:
+        return False
+
+
 def _fbp_layer_blend_source_poll(owner, candidate):
     """Expose image-backed and flat Color Plane sources in the same Scene."""
     try:

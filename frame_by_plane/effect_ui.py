@@ -175,7 +175,9 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_track_to_camera_constraint,
     fbp_effect_debug_mode,
     fbp_effect_ids_for_rig,
+    FBP_SOURCE_READING_EFFECT_RANKS,
     fbp_effect_input_source,
+    fbp_source_reading_effect_covered,
     fbp_effect_instance_animation_item,
     fbp_effect_is_active,
     fbp_effect_mask_raw_target_ref,
@@ -612,7 +614,7 @@ _FBP_EFFECT_UI_GROUPS = {
         ("Optics", "MATERIAL", ("fbp_crystal_distortion", "fbp_crystal_roughness", "fbp_crystal_ior", "fbp_crystal_tint", "fbp_crystal_source_color", "fbp_crystal_absorption", "fbp_crystal_thin_wall")),
     ),
     FBP_EFFECT_SURFACE_CONFORM: (
-        ("Target", "MOD_SHRINKWRAP", ("fbp_surface_conform_target", "fbp_surface_conform_factor", "fbp_surface_conform_offset", "fbp_surface_conform_max_distance")),
+        ("Target", "MOD_SHRINKWRAP", ("fbp_surface_conform_target", "fbp_surface_conform_method", "fbp_surface_conform_factor", "fbp_surface_conform_offset", "fbp_surface_conform_max_distance", "fbp_surface_conform_soft_limit")),
         ("Quality", "MOD_SUBSURF", ("fbp_surface_conform_subdivision", "fbp_surface_conform_playback_subdivision", "fbp_surface_conform_render_subdivision")),
         ("Surface", "NORMALS_FACE", ("fbp_surface_conform_shade_smooth",)),
     ),
@@ -4097,6 +4099,12 @@ def fbp_draw_effect_settings(
     except (ImportError, AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
         pass
 
+    if effect_id in FBP_SOURCE_READING_EFFECT_RANKS:
+        if fbp_source_reading_effect_covered(rig, effect_id):
+            hint_row(box, "Another effect also reads the layer image and can hide this one.", icon="ERROR", alert=True)
+        else:
+            hint_row(box, "Applied before the color effects, because it reads the layer image.", icon="INFO")
+
     if definition.get("supports_input_source"):
         current_source = fbp_effect_input_source(rig, effect_id, instance_id)
         source_row = box.row(align=True)
@@ -4208,6 +4216,13 @@ def fbp_draw_effect_settings(
                 box, rig, effect_id, definition, labels, skip=tuple(skip)
             )
         )
+        if (
+            effect_id == FBP_EFFECT_SURFACE_CONFORM
+            and getattr(rig, "fbp_surface_conform_target", None) is None
+        ):
+            warning = box.row(align=False)
+            warning.alert = True
+            warning.label(text="Choose the surface to lay this plane on", icon="MOD_SHRINKWRAP")
         if effect_id == FBP_EFFECT_GRADIENT_LIGHT:
             # Softness and Shadow Color live outside the shader socket map
             # but are part of the look: keep them in the panel.

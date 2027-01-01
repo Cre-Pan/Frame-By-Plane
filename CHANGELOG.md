@@ -12,6 +12,10 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 ### Fixes
 
+- **Blurs, edges and print effects work together with color effects:** effects that read the layer image again (Gaussian, Directional, Triangle and Depth Blur, Tilt Shift, Oil Paint, Stained Glass, Dot Matrix, RGB Pixels, Ascii, Textellation) erased every color effect applied before them. They are now always applied first, whatever their row, and their settings say so; a red line warns when two of them hide each other. Chromatic Aberration, Riso Print, Sharpness, Sketch and Adaptive Threshold keep their row and follow the colors they receive instead of mixing in the original ones. Layers where a color effect was being erased change look when the file is opened.
+- **Right result on a sequence Blender has not loaded yet:** pixel radii came out as large as the whole image, so Depth Blur made the drawing vanish, Dither turned black and Detect found no edges. The size stored at import is used until the sequence is loaded, and files saved with the wrong size are repaired.
+- **Thin lines survive blurs and Oil Paint in EEVEE:** Gaussian, Directional and Depth Blur and Oil Paint lost outlines that Cycles kept.
+- **Radii that fit the image:** a new blur, edge or print effect scales its pixel sizes to the drawing (twice as large in Full HD, four times in 4K), and so do the built-in presets. A new Adaptive Threshold gives clean white in flat areas instead of grey. Existing effects keep their values.
 - **Blender no longer crashes when an add-on is installed, updated or disabled with the Modifiers tab open:** Frame By Plane and Better Grease Pencil each added a header-less child panel to Blender's Geometry Nodes modifier panel. Blender 5.3.1 then animated the modifier panels without end, on every object with a Geometry Nodes modifier, and crashed when any add-on removed a panel meanwhile. The controls an effect cannot show as modifier inputs (curves, colour ramps, Crop buttons, the effect's mask) are now in one panel at the top of the Modifiers tab that follows the active modifier; Flat Strokes has its own panel there. This also stops the constant redraw of the Properties editor. Before they unregister, the add-ons also end any panel animation still running.
 - **Felt Fuzz follows the silhouette:** every strand is tested against the image alpha. Before, whole blocks of a 4 x 4 grid were kept or dropped, so the edge of a drawing could stay bald and thin lines got no fuzz. The viewport now shows 5% of the strands instead of 0.25%, which was practically nothing; renders are not affected by this setting.
 - **Felt Fuzz Spread:** a new control leans the strands at random, so the fuzz also shows when the camera faces the layer. It starts at zero, which keeps the look of existing projects.
@@ -22,6 +26,14 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Recolor, Gradient Map and Gradient Light show all their settings with several layers selected:** their panel stopped at the Color Ramp with an error, and edits of the ramp were not copied to the other selected layers.
 
 - **Bloom has a real glow:** it only tinted the bright areas. Now the light of the highlights spreads around them and past the edges of the drawing, in Cycles and EEVEE. New Size and Samples settings and three presets (Soft Glow, Neon, Street Lamp). Glow Color tints the color of the highlights instead of replacing it, and Threshold follows the brightness the eye sees. The glow fades out before the picture border, so a drawing close to it shows no straight cut. Bloom already on saved layers is updated when the file opens and keeps its settings and keyframes; the look changes, because the glow is new. The glow reads the original picture: color effects evaluated before Bloom stay visible but do not recolor it.
+
+### Surface Conform
+
+- **It works as soon as you choose the target:** added without a target, the effect was saved as if it had been hidden, so choosing the target did nothing and switching the eye back on left the render off. The same could happen to Accordion Fold, Sculpt Waves and the other mesh effects that pause while their strength is zero.
+- **Project, the new default Method:** the plane is laid straight onto the surface and the drawing keeps its proportions from the front. Nearest wraps it to the closest points as before; layers in saved files keep it.
+- **Clean outline:** the drawing no longer cuts through round or sharp targets between its points, and Nearest no longer gets a ragged outline on faceted ones.
+- **Soft Limit** fades the plane back to flat before Max Distance instead of cutting it off. Targets can also be instances, and a target picked in the Modifiers tab is no longer discarded.
+- New layers start at Viewport 5, Playback 4 and Render 6. Like other defaults, this also applies to saved layers whose quality was never changed.
 
 ### Performance
 
