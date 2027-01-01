@@ -634,7 +634,7 @@ _FBP_EFFECT_UI_GROUPS = {
         ("Quality", "MOD_SUBSURF", ("fbp_kinetic_tiles_subdivision", "fbp_kinetic_tiles_playback_subdivision", "fbp_kinetic_tiles_render_subdivision")),
         ("Tiles", "MESH_GRID", ("fbp_kinetic_tiles_pattern", "fbp_kinetic_tiles_gap", "fbp_kinetic_tiles_thickness")),
         ("Animation", "ANIM", ("fbp_kinetic_tiles_motion", "fbp_kinetic_tiles_frequency", "fbp_kinetic_tiles_phase")),
-        ("Surface", "NORMALS_FACE", ("fbp_kinetic_tiles_shade_smooth",)),
+        ("Surface", "NORMALS_FACE", ("fbp_kinetic_tiles_shade_smooth", "fbp_kinetic_tiles_close_back")),
     ),
     FBP_EFFECT_LAYERED_ECHO: (
         ("Quality", "MOD_SUBSURF", ("fbp_layered_echo_layers", "fbp_layered_echo_playback_layers", "fbp_layered_echo_render_layers")),

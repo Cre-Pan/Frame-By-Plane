@@ -2094,7 +2094,7 @@ def _create_kinetic_tiles(name):
     """Split the source into UV-preserving tiles with three animated patterns."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
-    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=3, minimum=0, maximum=7)
+    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=4, minimum=0, maximum=7)
     _socket(group, "Pattern", "INPUT", "NodeSocketInt", default=0, minimum=0, maximum=2)
     _socket(group, "Gap", "INPUT", "NodeSocketFloat", default=0.08, minimum=0.0, maximum=0.95)
     _socket(group, "Thickness", "INPUT", "NodeSocketFloat", default=0.02, minimum=-10.0, maximum=10.0)
@@ -2103,6 +2103,8 @@ def _create_kinetic_tiles(name):
     _socket(group, "Phase", "INPUT", "NodeSocketFloat", default=0.0, minimum=-100000.0, maximum=100000.0)
     _socket(group, "Shade Smooth", "INPUT", "NodeSocketBool", default=False)
     _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
+    # Created last: saved modifiers keep their values by socket identifier.
+    _socket(group, "Close Back", "INPUT", "NodeSocketBool", default=False)
     inp, out = _group_io(group)
     links = group.links
 
@@ -2166,10 +2168,37 @@ def _create_kinetic_tiles(name):
     links.new(selected, pattern_switch.inputs["True"])
     links.new(scale.outputs["Geometry"], extrude.inputs["Mesh"])
     links.new(depth.outputs[0], extrude.inputs["Offset Scale"])
-    links.new(extrude.outputs["Mesh"], smooth.inputs["Geometry"])
+    # A tile with no depth stays one flat face instead of gaining four walls
+    # of zero height.
+    absolute_depth = _math(group, "ABSOLUTE", "Kinetic Tiles Absolute Depth", 1460, 60, depth.outputs[0])
+    has_depth = _math(group, "GREATER_THAN", "Kinetic Tiles Has Depth", 1460, 220, value_1=absolute_depth.outputs[0], value_2=0.000001)
+    links.new(has_depth.outputs[0], extrude.inputs["Selection"])
+
+    # Extruding moves the face and leaves the tile open behind. The cap is the
+    # original face, turned to look backwards. Tiles pushed back are already
+    # closed there by the face itself.
+    capped = _math(group, "GREATER_THAN", "Kinetic Tiles Needs Cap", 1460, 760, value_1=depth.outputs[0], value_2=0.000001)
+    cap = _node(group, "GeometryNodeSeparateGeometry", "Kinetic Tiles Cap", 1680, 760)
+    cap.domain = "FACE"
+    flip = _node(group, "GeometryNodeFlipFaces", "Kinetic Tiles Cap Backwards", 1900, 760)
+    join = _node(group, "GeometryNodeJoinGeometry", "Kinetic Tiles With Cap", 2120, 700)
+    close = _node(group, "GeometryNodeSwitch", "Kinetic Tiles Close Back", 2340, 560)
+    close.input_type = "GEOMETRY"
+    smooth.location.x = 2560
+    out.location.x = max(out.location.x, 2780)
+    links.new(scale.outputs["Geometry"], cap.inputs["Geometry"])
+    links.new(capped.outputs[0], cap.inputs["Selection"])
+    links.new(cap.outputs["Selection"], flip.inputs["Mesh"])
+    links.new(flip.outputs["Mesh"], join.inputs["Geometry"])
+    links.new(extrude.outputs["Mesh"], join.inputs["Geometry"])
+    links.new(inp.outputs["Close Back"], close.inputs["Switch"])
+    links.new(extrude.outputs["Mesh"], close.inputs["False"])
+    links.new(join.outputs["Geometry"], close.inputs["True"])
+    links.new(close.outputs["Output"], smooth.inputs["Geometry"])
     links.new(inp.outputs["Shade Smooth"], smooth.inputs["Shade Smooth"])
     links.new(smooth.outputs["Geometry"], out.inputs["Geometry"])
-    group["fbp_kinetic_tiles_contract_version"] = 2
+    group["fbp_kinetic_tiles_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 3
     group["fbp_image_geometry_contract_version"] = 1
     return group
 
@@ -2178,7 +2207,7 @@ def _create_layered_echo(name):
     """Build a textured 3D array from shared, unrealized source instances."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
-    _socket(group, "Layers", "INPUT", "NodeSocketInt", default=8, minimum=1, maximum=512)
+    _socket(group, "Layers", "INPUT", "NodeSocketInt", default=16, minimum=1, maximum=512)
     _socket(group, "Offset X", "INPUT", "NodeSocketFloat", default=0.0, minimum=-10.0, maximum=10.0)
     _socket(group, "Offset Y", "INPUT", "NodeSocketFloat", default=0.0, minimum=-10.0, maximum=10.0)
     _socket(group, "Spacing", "INPUT", "NodeSocketFloat", default=0.025, minimum=-10.0, maximum=10.0)
@@ -2229,9 +2258,14 @@ def _create_layered_echo(name):
     links.new(inp.outputs["Geometry"], instance.inputs["Instance"])
     links.new(rotation.outputs["Rotation"], instance.inputs["Rotation"])
     links.new(scale_vector.outputs[0], instance.inputs["Scale"])
+    # A negative Scale Step shrinks the copies to nothing. Leave those out:
+    # clamped to a minimum size they drew a trail of dots behind the stack.
+    visible = _math(group, "GREATER_THAN", "Array Visible Copy", -220, 180, value_1=scale_value.outputs[0], value_2=0.01)
+    links.new(visible.outputs[0], instance.inputs["Selection"])
     links.new(instance.outputs["Instances"], out.inputs["Geometry"])
     group["fbp_instancing_contract_version"] = 1
-    group["fbp_layered_echo_contract_version"] = 1
+    group["fbp_layered_echo_contract_version"] = 2
+    group["fbp_effect_contract_version"] = 2
     return group
 
 

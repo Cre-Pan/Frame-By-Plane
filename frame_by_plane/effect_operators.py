@@ -50,6 +50,7 @@ from .effects_registry import (
     FBP_EFFECT_GLASS,
     FBP_EFFECT_CRYSTAL,
     FBP_EFFECT_LATTICE,
+    FBP_EFFECT_LAYERED_ECHO,
     FBP_EFFECT_PIXELATE,
     FBP_EFFECT_SWIRL,
     FBP_EFFECT_BULGE_PINCH,
@@ -676,10 +677,19 @@ class FBP_OT_AddEffect(Operator):
                 instance_id=_fbp_effect_ref_instance_id(target),
                 normalize=False,
             ):
-                desired = [target] + [
-                    token for token in order if token != target
-                ]
-                _fbp_apply_mixed_effect_order(rig, desired)
+                desired = [token for token in order if token != target]
+                # Array copies the result of the other Mesh effects, so a new
+                # one goes right below it: on top, it would not see the copies.
+                array_row = next(
+                    (
+                        index for index, token in enumerate(desired)
+                        if _fbp_effect_ref_effect_id(token) == FBP_EFFECT_LAYERED_ECHO
+                    ),
+                    -1,
+                ) if definition.get("kind") == "GEOMETRY" else -1
+                desired.insert(array_row + 1, target)
+                if desired != order:
+                    _fbp_apply_mixed_effect_order(rig, desired)
         # Spatial helper objects must be created inside this operator's Undo
         # transaction. The selected-row callback runs later on a timer and now
         # only reveals existing helpers; it never creates datablocks after the
