@@ -14,6 +14,14 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 - **Blender no longer crashes when an add-on is installed, updated or disabled with the Modifiers tab open:** Frame By Plane and Better Grease Pencil each added a header-less child panel to Blender's Geometry Nodes modifier panel. Blender 5.3.1 then animated the modifier panels without end, on every object with a Geometry Nodes modifier, and crashed when any add-on removed a panel meanwhile. The controls an effect cannot show as modifier inputs (curves, colour ramps, Crop buttons, the effect's mask) are now in one panel at the top of the Modifiers tab that follows the active modifier; Flat Strokes has its own panel there. This also stops the constant redraw of the Properties editor. Before they unregister, the add-ons also end any panel animation still running.
 
+### Surface Conform
+
+- **It works as soon as you choose the target:** added without a target, the effect was saved as if it had been hidden, so choosing the target did nothing and switching the eye back on left the render off. The same could happen to Accordion Fold, Sculpt Waves and the other mesh effects that pause while their strength is zero.
+- **Project, the new default Method:** the plane is laid straight onto the surface and the drawing keeps its proportions from the front. Nearest wraps it to the closest points as before; layers in saved files keep it.
+- **Clean outline:** the drawing no longer cuts through round or sharp targets between its points, and Nearest no longer gets a ragged outline on faceted ones.
+- **Soft Limit** fades the plane back to flat before Max Distance instead of cutting it off. Targets can also be instances, and a target picked in the Modifiers tab is no longer discarded.
+- New layers start at Viewport 5, Playback 4 and Render 6. Like other defaults, this also applies to saved layers whose quality was never changed.
+
 ### Performance
 
 - **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.

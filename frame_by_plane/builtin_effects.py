@@ -132,6 +132,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
     "FRAME_STACK": ("frame_by_plane.frame_stack", 5),
     "GLASS": ("frame_by_plane.broken_glass", 2),
+    # Projects along the layer's depth axis, stays above convex targets and
+    # fades out towards Max Distance.
+    "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),

@@ -736,6 +736,7 @@ FBP_EFFECT_REGISTRY = {
         "enabled_key": "fbp_effect_surface_conform", "builtin": True,
         "required_input_sockets": (
             "Target", "Subdivision", "Factor", "Offset", "Max Distance", "Shade Smooth",
+            "Method", "Soft Limit",
         ),
         "property_map": {
             "fbp_surface_conform_target": "Target",
@@ -744,6 +745,8 @@ FBP_EFFECT_REGISTRY = {
             "fbp_surface_conform_offset": "Offset",
             "fbp_surface_conform_max_distance": "Max Distance",
             "fbp_surface_conform_shade_smooth": "Shade Smooth",
+            "fbp_surface_conform_method": "Method",
+            "fbp_surface_conform_soft_limit": "Soft Limit",
         },
         "extra_properties": (
             "fbp_surface_conform_playback_subdivision",
@@ -759,7 +762,7 @@ FBP_EFFECT_REGISTRY = {
         },),
         "evolve_property": "fbp_surface_conform_offset", "evolve_amount": 0.02,
         "supports_seed": True,
-        "description": "Triangulate and non-destructively conform an aspect-balanced plane to the closest target surface while preserving its UV texture.",
+        "description": "Lay the plane on another object's surface without changing either of them: project it straight on, or wrap it to the closest points.",
     },
     FBP_EFFECT_ACCORDION_FOLD: {
         "label": "Accordion Fold", "icon": "MOD_SIMPLEDEFORM", "kind": "GEOMETRY",
@@ -2567,7 +2570,7 @@ FBP_EFFECT_METADATA = {
     FBP_EFFECT_IMAGE_RELIEF: ("3D", "HEAVY", "Displace an aspect-balanced triangular grid from luminance, shadows, saturation or a custom depth image. Point budget remains close to the former square grid."),
     FBP_EFFECT_GLASS: ("3D", "MEDIUM", "Raycast a triangle grid or impact rings onto the plane and move each triangle as one piece. Cost grows with Pieces and doubles with Thickness."),
     FBP_EFFECT_CRYSTAL: ("3D", "HEAVY", "Build an exact-cut rounded alpha relief. Adaptive refinement spends the requested edge density on the painted alpha region instead of the transparent canvas; Roundness Passes remain iterative."),
-    FBP_EFFECT_SURFACE_CONFORM: ("3D", "HEAVY", "Project an aspect-balanced triangular grid through one nearest-surface sample per point. Remesh level has the strongest performance impact."),
+    FBP_EFFECT_SURFACE_CONFORM: ("3D", "HEAVY", "Lay an aspect-balanced triangular grid on the target surface. Remesh level has the strongest performance impact."),
     FBP_EFFECT_ACCORDION_FOLD: ("3D", "MEDIUM", "Fold an aspect-balanced triangular grid with an animatable profile. Playback and render use independent remesh quality."),
     FBP_EFFECT_SCULPT_WAVES: ("3D", "MEDIUM", "Sculpt an aspect-balanced triangular grid with radial, moiré or spiral fields. Remesh level controls most of the cost."),
     FBP_EFFECT_KINETIC_TILES: ("3D", "MEDIUM", "Split an aspect-balanced grid into near-square individually extruded tiles. Remesh level controls tile count and evaluation cost."),

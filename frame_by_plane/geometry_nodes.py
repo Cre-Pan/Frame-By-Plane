@@ -2231,19 +2231,32 @@ def _fbp_geometry_effect_has_visible_work(rig, effect_id):
     return True
 
 
+_FBP_IDLE_MUTED_EFFECT_IDS = frozenset({
+    FBP_EFFECT_STOP_MOTION_CRUMPLE,
+    FBP_EFFECT_WIND_BENDER,
+    FBP_EFFECT_IMAGE_RELIEF,
+    FBP_EFFECT_SURFACE_CONFORM,
+    FBP_EFFECT_ACCORDION_FOLD,
+    FBP_EFFECT_SCULPT_WAVES,
+    FBP_EFFECT_KINETIC_TILES,
+})
+
+
+def _fbp_geometry_effect_is_idle_muted(rig, effect_id):
+    """True while Frame By Plane, not the artist, keeps this modifier off.
+
+    The modifier's own eye and camera say nothing about the artist's choice
+    then: read the stored visibility instead, and never save the muted state.
+    """
+    return (
+        effect_id in _FBP_IDLE_MUTED_EFFECT_IDS
+        and not _fbp_geometry_effect_has_visible_work(rig, effect_id)
+    )
+
+
 def _fbp_sync_geometry_effect_eval_visibility(rig, effect_id, modifier):
     """Mute heavy modifiers only when their current settings are visually inert."""
-    if modifier is None:
-        return False
-    if effect_id not in {
-        FBP_EFFECT_STOP_MOTION_CRUMPLE,
-        FBP_EFFECT_WIND_BENDER,
-        FBP_EFFECT_IMAGE_RELIEF,
-        FBP_EFFECT_SURFACE_CONFORM,
-        FBP_EFFECT_ACCORDION_FOLD,
-        FBP_EFFECT_SCULPT_WAVES,
-        FBP_EFFECT_KINETIC_TILES,
-    }:
+    if modifier is None or effect_id not in _FBP_IDLE_MUTED_EFFECT_IDS:
         return False
     try:
         has_work = _fbp_geometry_effect_has_visible_work(rig, effect_id)
@@ -3838,6 +3851,7 @@ def _fbp_cast_effect_value(prop_name, value):
         "fbp_glass_pattern": {"SHARDS": 0, "IMPACT": 1},
         "fbp_crystal_texture_type": {"VORONOI": 0, "NOISE": 1, "WAVE": 2, "BRICK": 3},
         "fbp_crystal_pattern_mode": {"DIAMOND": 0, "CRYSTAL": 1, "LIQUID": 2},
+        "fbp_surface_conform_method": {"NEAREST": 0, "PROJECT": 1},
         "fbp_sculpt_waves_style": {"RADIAL": 0, "MOIRE": 1, "SPIRAL": 2},
         "fbp_kinetic_tiles_pattern": {"WAVE": 0, "CHECKER": 1, "RIPPLE": 2},
         "fbp_yarn_stitch_type": {"KNIT": 0, "CROCHET": 1},
@@ -4081,7 +4095,9 @@ def fbp_pull_geometry_modifier_edits(rig):
                 inputs = _fbp_interface_inputs(node_group)
             identifier = str(_fbp_interface_socket_for_name(inputs, socket_name) or "")
             current = _fbp_modifier_input_get(modifier, identifier) if identifier else None
-            if current is None:
+            rna = rig.bl_rna.properties.get(prop_name)
+            is_pointer = rna is not None and rna.type == "POINTER"
+            if current is None and not (is_pointer and identifier):
                 continue
             if hasattr(current, "__len__") and not isinstance(current, str):
                 current = tuple(current)
@@ -4089,14 +4105,29 @@ def fbp_pull_geometry_modifier_edits(rig):
                 continue
             _FBP_GEOMETRY_INPUT_WRITTEN[key] = current
             try:
-                rna = rig.bl_rna.properties.get(prop_name)
                 value = current
+                if is_pointer:
+                    # An object picked, or cleared, in the Modifiers panel.
+                    if getattr(rig, prop_name) != value:
+                        setattr(rig, prop_name, value)
+                        pulled += 1
+                    continue
                 if rna is not None and rna.type == "BOOLEAN":
                     value = bool(value)
                 elif rna is not None and rna.type == "INT":
                     value = int(round(float(value)))
                 elif rna is not None and rna.type == "ENUM":
-                    continue
+                    value = next(
+                        (
+                            item.identifier for item in rna.enum_items
+                            if _fbp_effect_values_equal(
+                                _fbp_cast_effect_value(prop_name, item.identifier), current
+                            )
+                        ),
+                        None,
+                    )
+                    if value is None:
+                        continue
                 elif rna is not None and getattr(rna, "is_array", False):
                     value = tuple(value)[:int(rna.array_length)]
                 else:
@@ -10673,6 +10704,38 @@ def fbp_migrate_chroma_key_scene_rigs():
     return migrated
 
 
+def fbp_migrate_surface_conform_rigs():
+    """Carry Surface Conform layers saved before its contract 3 over.
+
+    Those files only knew the nearest-point method, so they keep it. They may
+    also hold the pause of an effect without a target saved as if the artist
+    had hidden it: without a target nothing shows either way, so switch it on.
+    Runs before the saved effect groups are replaced by the current ones.
+    """
+    migrated = 0
+    key = str(fbp_effect_definition(FBP_EFFECT_SURFACE_CONFORM).get("enabled_key", "") or "")
+    for obj in tuple(getattr(bpy.data, "objects", ()) or ()):
+        try:
+            if not key or not obj.get(key, False):
+                continue
+            modifier = fbp_find_effect_modifier(obj, FBP_EFFECT_SURFACE_CONFORM)
+            group = getattr(modifier, "node_group", None)
+            if group is None or int(group.get("fbp_effect_contract_version", 0) or 0) >= 3:
+                continue
+            fbp_set_rna_property_silent(obj, "fbp_surface_conform_method", "NEAREST")
+            if (
+                getattr(obj, "fbp_surface_conform_target", None) is None
+                and not _fbp_stored_effect_visibility(obj, FBP_EFFECT_SURFACE_CONFORM, True)
+                and not _fbp_stored_effect_render_visibility(obj, FBP_EFFECT_SURFACE_CONFORM, True)
+            ):
+                _fbp_store_effect_visibility(obj, FBP_EFFECT_SURFACE_CONFORM, True)
+                _fbp_store_effect_render_visibility(obj, FBP_EFFECT_SURFACE_CONFORM, True)
+            migrated += 1
+        except FBP_DATA_ERRORS:
+            continue
+    return migrated
+
+
 def fbp_resync_geometry_effects():
     """Push every layer's settings into its Geometry Nodes effect modifiers.
 
@@ -11608,6 +11671,8 @@ def fbp_effect_visible_state(rig, effect_id, instance_id=""):
         modifier = profile.get("geometry_modifiers", {}).get(effect_id)
         if modifier is None:
             modifier = fbp_find_effect_modifier(rig, effect_id)
+        if modifier is not None and _fbp_geometry_effect_is_idle_muted(rig, effect_id):
+            return _fbp_stored_effect_visibility(rig, effect_id, True)
         if modifier is not None and not bool(getattr(modifier, "show_viewport", True)):
             # Paused by Light Playback only: the effect is still switched on.
             plane = _fbp_plane(rig, repair=False)
@@ -11674,8 +11739,9 @@ def fbp_set_effect_visible(rig, effect_id, visible, instance_id="", *, refresh_m
         plane = _fbp_plane(rig, repair=False)
         if plane is not None:
             fbp_forget_playback_suspended_modifier(plane, getattr(modifier, "name", ""))
-        if bool(getattr(modifier, "show_viewport", True)) != visible:
-            modifier.show_viewport = visible
+        shown = visible and not _fbp_geometry_effect_is_idle_muted(rig, effect_id)
+        if bool(getattr(modifier, "show_viewport", True)) != shown:
+            modifier.show_viewport = shown
             changed = True
         return changed
     nodes = _fbp_find_shader_effect_nodes_for_rig(
@@ -11953,7 +12019,7 @@ def fbp_effect_render_visible_state(rig, effect_id, instance_id=""):
         modifier = profile.get("geometry_modifiers", {}).get(effect_id)
         if modifier is None and effect_id in profile.get("active_ids", ()):
             modifier = fbp_find_effect_modifier(rig, effect_id)
-        if modifier is not None:
+        if modifier is not None and not _fbp_geometry_effect_is_idle_muted(rig, effect_id):
             return bool(getattr(modifier, "show_render", True))
         return _fbp_stored_effect_render_visibility(rig, effect_id, True)
     instance_id = str(instance_id or "")
@@ -11993,8 +12059,9 @@ def fbp_set_effect_render_visible(rig, effect_id, visible, instance_id=""):
                 ) or changed
     if definition.get("kind") == "GEOMETRY":
         modifier = fbp_find_effect_modifier(rig, effect_id)
-        if modifier and bool(getattr(modifier, "show_render", True)) != visible:
-            modifier.show_render = visible
+        shown = visible and not _fbp_geometry_effect_is_idle_muted(rig, effect_id)
+        if modifier and bool(getattr(modifier, "show_render", True)) != shown:
+            modifier.show_render = shown
             changed = True
     return changed
 
