@@ -7,6 +7,13 @@ nodes in any compositor tree. This module appends them on demand, binds their
 internal Render Layers node to the scene and view layer, enables the Z pass,
 and adds them to the scene stack through ``fbp.add_compositor_library_effect``
 (the node editor's Add > Frame By Plane menus list the same groups).
+
+Depth Fog and Depth Blur are also assets of the compositor effects library, so
+Blender lists them in Add Scene Effect > Camera & Lens Effects. Blender adds
+them unbound, without a scene to read the depth from:
+``fbp_bind_library_effects_handler`` binds them right after.
+
+New Depth Fog and Depth Blur start with distances that fit the scene.
 """
 
 import json
@@ -15,9 +22,12 @@ from pathlib import Path
 import bpy
 from bpy.props import StringProperty
 from bpy.types import Operator
+from mathutils import Vector
 
-from .registration import register_classes, unregister_classes
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .registration import (
+    register_classes, register_handlers, remove_handlers_by_name, unregister_classes,
+)
+from .runtime import FBP_DATA_ERRORS, fbp_scene_compositor_tree, fbp_warn
 from .service_registry import register_service, unregister_service
 
 
@@ -180,6 +190,154 @@ def ensure_group(key, scene, view_layer=None):
     return bind_group(group, scene, view_layer)
 
 
+# ---------------------------------------------------------------------------
+# Start distances
+# ---------------------------------------------------------------------------
+
+_DEPTH_OBJECT_TYPES = {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META', 'GREASEPENCIL', 'VOLUME'}
+
+
+def _camera_depth(camera, point):
+    """Distance of a world point along the view, as in the Depth pass."""
+    return -(camera.matrix_world.normalized().inverted_safe() @ point).z
+
+
+def _scene_depths(scene, view_layer, camera):
+    depths = []
+    for obj in (view_layer.objects if view_layer is not None else scene.objects):
+        if obj.type not in _DEPTH_OBJECT_TYPES or obj.hide_render:
+            continue
+        center = sum((Vector(corner) for corner in obj.bound_box), Vector()) / 8.0
+        depth = _camera_depth(camera, obj.matrix_world @ center)
+        if depth > camera.data.clip_start:
+            depths.append(depth)
+    return sorted(depths)
+
+
+def start_distances(scene, view_layer, key):
+    """{control: value} that suits the distances of the scene's layers."""
+    camera = scene.camera
+    if key not in {"DEPTH_FOG", "DEPTH_BLUR"} or getattr(camera, "type", "") != 'CAMERA':
+        return {}
+    depths = _scene_depths(scene, view_layer, camera)
+    if not depths:
+        return {}
+    near, far = depths[0], depths[-1]
+    span = far - near
+    if span < near * 0.01:
+        # One plane, or all at the same distance: nothing to measure.
+        span = near
+    if key == "DEPTH_FOG":
+        return {"Start": near, "End": near + span * 1.25}
+    dof = camera.data.dof
+    active = view_layer.objects.active if view_layer is not None else None
+    focus = 0.0
+    if dof.use_dof and dof.focus_object is not None:
+        focus = _camera_depth(camera, dof.focus_object.matrix_world.translation)
+    elif dof.use_dof:
+        focus = dof.focus_distance
+    elif active is not None and active is not camera and active.select_get(view_layer=view_layer):
+        focus = _camera_depth(camera, active.matrix_world.translation)
+        if not near <= focus <= far:
+            focus = 0.0
+    if focus <= 0.0:
+        focus = depths[(len(depths) - 1) // 2]
+    return {"Focus Distance": focus, "Focus Range": span * 0.04, "Transition": span * 0.5}
+
+
+def _set_effect_inputs(effect, values):
+    """Set the inputs of a Scene Effect by socket name."""
+    identifiers = {
+        item.name: item.identifier
+        for item in effect.node_group.interface.items_tree
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT'
+    }
+    inputs = effect.properties.inputs
+    for name, value in values.items():
+        target = getattr(inputs, identifiers.get(name, ""), None)
+        if target is not None:
+            target.value = value
+
+
+def _set_node_inputs(node, values):
+    for name, value in values.items():
+        target = node.inputs.get(name)
+        if target is not None and not target.is_linked:
+            target.default_value = value
+
+
+def set_node_start_values(node, scene, view_layer):
+    """Give a new library group node distances that suit the scene."""
+    group = node.node_tree
+    _set_node_inputs(node, start_distances(scene, view_layer, group.get(LIBRARY_ID_KEY) if group else None))
+
+
+# ---------------------------------------------------------------------------
+# Groups added from Blender's own menus
+# ---------------------------------------------------------------------------
+
+
+def _users_of_library_groups(scene):
+    """(holder, apply values) of every Scene Effect or node with a library group."""
+    for effect in getattr(scene, "compositor_effects", ()):
+        group = effect.node_group
+        if group is not None and group.get(LIBRARY_ID_KEY) and group.library is None:
+            yield effect, "node_group", _set_effect_inputs
+    tree = fbp_scene_compositor_tree(scene)
+    for node in getattr(tree, "nodes", ()):
+        group = getattr(node, "node_tree", None)
+        if group is not None and group.get(LIBRARY_ID_KEY) and group.library is None:
+            yield node, "node_tree", _set_node_inputs
+
+
+def bind_added_groups(scene, view_layer=None):
+    """Bind library groups that Blender's asset menus added to scene.
+
+    Returns how many needed it. A group that reads another scene is copied, so
+    both scenes keep their own depth.
+    """
+    if not scene.view_layers:
+        return 0
+    if view_layer is None or view_layer.id_data is not scene:
+        view_layer = scene.view_layers[0]
+    bound_count = 0
+    for holder, attribute, apply_values in tuple(_users_of_library_groups(scene)):
+        group = getattr(holder, attribute)
+        if group.nodes.get(RENDER_LAYERS_NODE) is None:
+            continue
+        bound = _bound_scene(group)
+        if bound is scene:
+            continue
+        if bound is not None:
+            # Keep the values the user may have set: this is an existing effect.
+            setattr(holder, attribute, bind_group(group.copy(), scene, view_layer))
+        else:
+            bind_group(group, scene, view_layer)
+            apply_values(holder, start_distances(scene, view_layer, group.get(LIBRARY_ID_KEY)))
+        bound_count += 1
+    return bound_count
+
+
+_BIND_STATE = {"seen": None}
+
+
+@bpy.app.handlers.persistent
+def fbp_bind_library_effects_handler(scene, _depsgraph=None):
+    """Bind depth effects as soon as Blender's menus add them."""
+    try:
+        effects = getattr(scene, "compositor_effects", None)
+        # Runs on every edit: look closer only when something was added.
+        seen = (scene.session_uid, len(bpy.data.node_groups), len(effects) if effects is not None else 0)
+        if seen == _BIND_STATE["seen"] or bpy.app.is_job_running('RENDER'):
+            return
+        view_layer = bpy.context.view_layer if bpy.context.scene == scene else None
+        bind_added_groups(scene, view_layer)
+        _BIND_STATE["seen"] = (
+            scene.session_uid, len(bpy.data.node_groups), len(effects) if effects is not None else 0)
+    except FBP_DATA_ERRORS as exc:
+        fbp_warn("Could not connect a depth effect to the scene", exc)
+
+
 def add_scene_effect(scene, view_layer, key):
     """Append, bind and add one library effect at the end of the stack."""
     effects = getattr(scene, "compositor_effects", None)
@@ -188,6 +346,7 @@ def add_scene_effect(scene, view_layer, key):
     group = ensure_group(key, scene, view_layer)
     effect = effects.new(group.name)
     effect.node_group = group
+    _set_effect_inputs(effect, start_distances(scene, view_layer, key))
     effects.active = effect
     return effect
 
@@ -229,9 +388,20 @@ def register():
     register_classes(classes)
     register_service("compositor.ensure_library_group", ensure_group, owner=__name__)
     register_service("compositor.library_available", library_available, owner=__name__)
+    register_service("compositor.library_start_values", set_node_start_values, owner=__name__)
+    if not bpy.app.background and bpy.app.version >= MIN_BLENDER:
+        _BIND_STATE["seen"] = None
+        register_handlers((
+            (bpy.app.handlers.depsgraph_update_post, fbp_bind_library_effects_handler, "compositor_library"),
+        ))
 
 
 def unregister():
+    remove_handlers_by_name(
+        bpy.app.handlers.depsgraph_update_post, "fbp_bind_library_effects_handler",
+        module_suffix="compositor_library",
+    )
+    unregister_service("compositor.library_start_values")
     unregister_service("compositor.library_available")
     unregister_service("compositor.ensure_library_group")
     unregister_classes(classes)

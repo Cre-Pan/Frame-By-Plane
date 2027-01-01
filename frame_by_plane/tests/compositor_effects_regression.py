@@ -63,7 +63,9 @@ for group in wanted.node_groups:
     if not pixels or max(pixels[:-1]) - min(pixels[:-1]) < 0.1:
         no_preview.append(group.name)
 report("without_preview", no_preview)
-assert len(wanted.node_groups) == len(entries) and not no_preview, no_preview
+depth_groups = index["depth_groups"]
+assert set(depth_groups) == {"DEPTH_BLUR", "DEPTH_FOG"}, depth_groups
+assert len(wanted.node_groups) == len(entries) + len(depth_groups) and not no_preview, no_preview
 bpy.data.libraries.remove(wanted.node_groups[0].library)
 
 scene = bpy.context.scene
@@ -95,6 +97,62 @@ assert strip.modifiers[-1].node_group.get(effects.EFFECT_ID_KEY) == "UV_DISTORTI
 assert scene.compositor_effects[-1].node_group is strip.modifiers[-1].node_group
 assert len([g for g in bpy.data.node_groups if g.get(effects.EFFECT_ID_KEY) == "UV_DISTORTION"]) == 1
 scene.compositor_effects.remove(scene.compositor_effects[-1])
+
+# Depth Fog and Depth Blur from Blender's own menu arrive without a scene:
+# they get bound, with distances that fit the layers, and never offered to strips.
+library = importlib.import_module(f"{PACKAGE_NAME}.compositor_library")
+for item in tuple(scene.objects):
+    bpy.data.objects.remove(item)
+camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+scene.collection.objects.link(camera)
+scene.camera = camera
+plane_mesh = bpy.data.meshes.new("Plane")
+plane_mesh.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)])
+for distance in (2.0, 4.0, 12.0):
+    layer = bpy.data.objects.new(f"Plane {distance}", plane_mesh)
+    layer.location.z = -distance
+    scene.collection.objects.link(layer)
+bpy.context.view_layer.update()
+
+
+def effect_value(effect, name):
+    item = next(
+        item for item in effect.node_group.interface.items_tree
+        if item.item_type == 'SOCKET' and item.in_out == 'INPUT' and item.name == name
+    )
+    return getattr(effect.properties.inputs, item.identifier).value
+
+
+expected = {
+    "DEPTH_FOG": {"Start": 2.0, "End": 14.5},
+    "DEPTH_BLUR": {"Focus Distance": 4.0, "Focus Range": 0.4, "Transition": 5.0},
+}
+for key, data in depth_groups.items():
+    assert data["catalog"] in categories, (key, data["catalog"])
+    bpy.context.view_layer.use_pass_z = False
+    with bpy.data.libraries.load(str(library_path), link=False) as (found, wanted):
+        wanted.node_groups = [data["name"]]
+    group = wanted.node_groups[0]
+    assert group.allow_usage_in_scene_compositor_effect and not group.is_strip_modifier, key
+    effect = scene.compositor_effects.new(data["name"])
+    effect.node_group = group
+    assert group.nodes[library.RENDER_LAYERS_NODE].scene is None, key
+    assert library.bind_added_groups(scene) == 1, key
+    assert library.bind_added_groups(scene) == 0, key
+    assert group.nodes[library.RENDER_LAYERS_NODE].scene is scene, key
+    assert bpy.context.view_layer.use_pass_z, key
+    for name, value in expected[key].items():
+        assert abs(effect_value(effect, name) - value) < 0.001, (key, name, effect_value(effect, name))
+    # Another scene gets its own copy, and the first one keeps its depth.
+    other = bpy.data.scenes.new("Other")
+    other_effect = other.compositor_effects.new(data["name"])
+    other_effect.node_group = group
+    assert library.bind_added_groups(other) == 1, key
+    assert other_effect.node_group is not group, key
+    assert group.nodes[library.RENDER_LAYERS_NODE].scene is scene, key
+    bpy.data.scenes.remove(other)
+    scene.compositor_effects.remove(effect)
+report("depth_effects", sorted(depth_groups))
 
 RENDER = os.environ.get("FBP_TEST_RENDER") == "1"
 report("render", RENDER)

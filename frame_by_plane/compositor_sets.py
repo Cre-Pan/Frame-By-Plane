@@ -3545,6 +3545,7 @@ class FBP_OT_AddCompositorAsset(_FBP_CompositorPreviewPoll, Operator):
                 scene,
                 context.view_layer,
             )
+            call_service("compositor.library_start_values", node, scene, context.view_layer)
             node.label = self.label
             created_node = node
         elif self.kind.startswith('ASSET_'):

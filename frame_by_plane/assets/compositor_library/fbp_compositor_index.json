@@ -1,15 +1,15 @@
 {
- "blender": "5.3.0",
+ "blender": "5.3.1",
  "file": "fbp_compositor.blend",
  "groups": {
   "DEPTH_BLUR": {
-   "description": "Depth of field from the Depth pass: sharp around Focus Distance, blurred before and after",
-   "name": "FBP Depth Blur",
+   "description": "Fake depth of field from the Depth pass: sharp around Focus Distance, blurred in front and behind",
+   "name": "Depth Blur",
    "role": "effect"
   },
   "DEPTH_FOG": {
-   "description": "Atmospheric depth: fade distant planes toward a fog color and desaturate them",
-   "name": "FBP Depth Fog",
+   "description": "Fog from the Depth pass: distant planes fade toward a fog color and lose saturation",
+   "name": "Depth Fog",
    "role": "effect"
   },
   "DEPTH_OUTLINE": {
@@ -53,5 +53,5 @@
    "role": "utility"
   }
  },
- "version": 1
+ "version": 2
 }
