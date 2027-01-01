@@ -132,6 +132,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "CROSSHATCH": ("frame_by_plane.shader.crosshatch", 2),
     "FRAME_STACK": ("frame_by_plane.frame_stack", 5),
     "GLASS": ("frame_by_plane.broken_glass", 2),
+    # The silhouette follows the alpha contour and the edge width no longer
+    # depends on the grid density.
+    "CRYSTAL": ("frame_by_plane.crystal", 3),
     # Projects along the layer's depth axis, stays above convex targets and
     # fades out towards Max Distance.
     "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),

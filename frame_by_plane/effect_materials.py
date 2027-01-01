@@ -1432,6 +1432,186 @@ def _fbp_ensure_glass_material(rig):
     return material
 
 
+# Value node in the Crystal material: (rig property, default, minimum).
+CRYSTAL_LENS_CONTROLS = {
+    "FBP Crystal Lens Stretch": ("fbp_crystal_lens_stretch", 0.8, -0.9),
+    "FBP Crystal Lens Wave": ("fbp_crystal_lens_wave", 0.3, 0.0),
+    "FBP Crystal Lens Facets": ("fbp_crystal_lens_facets", 0.08, 0.0),
+    "FBP Crystal Lens Facet Size": ("fbp_crystal_lens_facet_size", 0.3, 0.001),
+    "FBP Crystal Lens Edge": ("fbp_crystal_lens_edge", 0.3, -10.0),
+    "FBP Crystal Lens Distance": ("fbp_crystal_lens_distance", 0.5, 0.001),
+    "FBP Crystal Lens Roughness": ("fbp_crystal_roughness", 0.1, 0.0),
+    "FBP Crystal Lens IOR": ("fbp_crystal_ior", 1.47, 1.0),
+}
+# Index of refraction of the lens itself. Far below 1, every bend needs only a
+# slight tilt from the view direction; a strong tilt against the relief would be
+# "corrected" by Cycles and scatter the image. The visible IOR only drives the
+# strength of the reflections.
+CRYSTAL_LENS_IOR = 0.25
+
+
+def _fbp_build_crystal_lens(node_tree, color):
+    """Bend what is behind the crystal by an amount the artist chooses.
+
+    Real refraction follows every bump of the relief and turns a character into
+    confetti. Here the shift of the image is built first, in the plane of the
+    crystal: a stretch along the long axis, waves, facet jumps and a pull at the
+    bevel. The refraction normal is then solved for the ray that lands there on
+    a plane ``Distance`` behind: Snell's law gives ``normal ~ ior * T - I``.
+    Reflections keep the relief normal, so the surface still sparkles.
+    """
+    nodes, links = node_tree.nodes, node_tree.links
+    place = [0]
+
+    def new(node_type, label):
+        node = nodes.new(node_type)
+        node.label = label
+        node.location = (-2600.0 + 200.0 * (place[0] % 13), -500.0 - 220.0 * (place[0] // 13))
+        place[0] += 1
+        return node
+
+    def feed(socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def math(operation, label, *values):
+        node = new("ShaderNodeMath", label)
+        node.operation = operation
+        for socket, value in zip(node.inputs, values):
+            feed(socket, value)
+        return node.outputs[0]
+
+    def vector(operation, label, first, second=None, *, scale=None):
+        node = new("ShaderNodeVectorMath", label)
+        node.operation = operation
+        feed(node.inputs[0], first)
+        if second is not None:
+            feed(node.inputs[1], second)
+        if scale is not None:
+            feed(node.inputs["Scale"], scale)
+        return node.outputs["Value" if operation == "DOT_PRODUCT" else "Vector"]
+
+    def attribute(name, label):
+        node = new("ShaderNodeAttribute", label)
+        node.attribute_name = name
+        return node.outputs["Vector"]
+
+    control = {}
+    for name, (_prop, default, _minimum) in CRYSTAL_LENS_CONTROLS.items():
+        node = new("ShaderNodeValue", name.removeprefix("FBP Crystal "))
+        node.name = name
+        node.outputs[0].default_value = default
+        control[name.removeprefix("FBP Crystal Lens ")] = node.outputs[0]
+
+    lens_position = attribute("fbp_crystal_local", "Crystal Local")
+    local = vector("MULTIPLY", "Local Position", lens_position, (1.0, 1.0, 0.0))
+    axis = attribute("fbp_crystal_axis", "Crystal Axis")
+    across = vector("CROSS_PRODUCT", "Short Axis", (0.0, 0.0, 1.0), axis)
+    along_position = vector("DOT_PRODUCT", "Along", local, axis)
+    across_position = vector("DOT_PRODUCT", "Across", local, across)
+
+    # Squash and stretch: longer one way, thinner the other.
+    amount = math("ADD", "Stretch Factor", control["Stretch"], 1.0)
+    along_shift = math("MULTIPLY", "Stretch Shift", along_position, math("SUBTRACT", "Stretch Lookup", math("DIVIDE", "Stretch Inverse", 1.0, amount), 1.0))
+    across_shift = math("MULTIPLY", "Squash Shift", across_position, math("SUBTRACT", "Squash Lookup", math("POWER", "Squash Root", amount, 0.5), 1.0))
+
+    # Waves run along the crystal and sway the image across it.
+    wave_position = new("ShaderNodeCombineXYZ", "Wave Position")
+    links.new(math("MULTIPLY", "Wave Length", along_position, 3.0), wave_position.inputs["X"])
+    links.new(across_position, wave_position.inputs["Y"])
+    noise = new("ShaderNodeTexNoise", "Wave")
+    noise.inputs["Scale"].default_value = 1.0
+    noise.inputs["Detail"].default_value = 0.0
+    links.new(wave_position.outputs[0], noise.inputs["Vector"])
+    wave = vector("SUBTRACT", "Centred Wave", noise.outputs["Color"], (0.5, 0.5, 0.5))
+    wave_parts = new("ShaderNodeSeparateXYZ", "Wave Parts")
+    links.new(wave, wave_parts.inputs[0])
+    along_shift = math("MULTIPLY_ADD", "Along Shift", wave_parts.outputs["Y"], control["Wave"], along_shift)
+    across_wave = math("MULTIPLY", "Sway", control["Wave"], 2.0)
+    across_shift = math("MULTIPLY_ADD", "Across Shift", wave_parts.outputs["X"], across_wave, across_shift)
+
+    # Every facet shows its own displaced piece of the image.
+    cells = new("ShaderNodeTexVoronoi", "Facets")
+    cells.voronoi_dimensions = "2D"
+    links.new(local, cells.inputs["Vector"])
+    links.new(math("DIVIDE", "Facet Frequency", 1.0, control["Facet Size"]), cells.inputs["Scale"])
+    facet = vector("SCALE", "Facet Shift", vector("SUBTRACT", "Centred Facet", cells.outputs["Color"], (0.5, 0.5, 0.5)), scale=control["Facets"])
+    edge = vector("SCALE", "Edge Shift", attribute("fbp_crystal_edge", "Crystal Edge"), scale=math("MULTIPLY", "Edge Amount", control["Edge"], -0.5))
+
+    shift = vector("ADD", "Stretch and Squash", vector("SCALE", "Along Vector", axis, scale=along_shift), vector("SCALE", "Across Vector", across, scale=across_shift))
+    shift = vector("ADD", "With Edge", vector("ADD", "With Facets", shift, facet), edge)
+    shift = vector("MULTIPLY", "Flat Shift", shift, (1.0, 1.0, 0.0))
+
+    def to_world(kind, label, value):
+        node = new("ShaderNodeVectorTransform", label)
+        node.vector_type = kind
+        node.convert_from, node.convert_to = "OBJECT", "WORLD"
+        # By name: Blender 5.3.0 lists another socket before Vector.
+        feed(node.inputs["Vector"], value)
+        return node.outputs[0]
+
+    shift = to_world("VECTOR", "World Shift", shift)
+    plane_normal = vector("NORMALIZE", "Plane Normal", to_world("NORMAL", "World Plane Normal", (0.0, 0.0, 1.0)))
+    geometry = new("ShaderNodeNewGeometry", "Surface")
+    view = vector("SCALE", "View Ray", geometry.outputs["Incoming"], scale=-1.0)
+    facing = math("MAXIMUM", "Safe Facing", math("ABSOLUTE", "Facing", vector("DOT_PRODUCT", "View Facing", view, plane_normal)), 0.05)
+    # Bumps start closer to the camera: count their height, or each would aim
+    # at a slightly different spot.
+    height = vector("DOT_PRODUCT", "Relief Height", to_world("VECTOR", "World Relief", vector("MULTIPLY", "Relief", lens_position, (0.0, 0.0, 1.0))), plane_normal)
+    travel = math("MAXIMUM", "Safe Distance", math("ADD", "Distance From Relief", control["Distance"], height), 0.001)
+    reach = vector("SCALE", "Straight Ray", view, scale=math("DIVIDE", "Ray Length", travel, facing))
+    target = vector("NORMALIZE", "Bent Ray", vector("ADD", "Bent Target", reach, shift))
+    lens_normal = vector("NORMALIZE", "Lens Normal", vector("SUBTRACT", "Snell Normal", vector("SCALE", "Ray Inside", target, scale=CRYSTAL_LENS_IOR), view))
+
+    refraction = new("ShaderNodeBsdfRefraction", "Bent Image")
+    links.new(color, refraction.inputs["Color"])
+    links.new(math("MULTIPLY", "Image Roughness", control["Roughness"], 0.25), refraction.inputs["Roughness"])
+    refraction.inputs["IOR"].default_value = CRYSTAL_LENS_IOR
+    links.new(lens_normal, refraction.inputs["Normal"])
+    gloss = new("ShaderNodeBsdfAnisotropic", "Sparkle")
+    links.new(control["Roughness"], gloss.inputs["Roughness"])
+    fresnel = new("ShaderNodeFresnel", "Reflection Strength")
+    links.new(control["IOR"], fresnel.inputs["IOR"])
+    front = new("ShaderNodeMixShader", "Front Surface")
+    links.new(fresnel.outputs[0], front.inputs[0])
+    links.new(refraction.outputs[0], front.inputs[1])
+    links.new(gloss.outputs[0], front.inputs[2])
+    # The ray is aimed once, where it enters: another bump of the relief, its
+    # back or the back of a closed volume lets it through unchanged.
+    path = new("ShaderNodeLightPath", "Ray")
+    passed = math("MAXIMUM", "Already Bent", geometry.outputs["Backfacing"], path.outputs["Transmission Depth"])
+    clear = new("ShaderNodeBsdfTransparent", "Back Surface")
+    lens = new("ShaderNodeMixShader", "Lens")
+    # A bend that would leave through the same side of a steep slope has nowhere
+    # to go and would render black.
+    escape = vector("DOT_PRODUCT", "Ray Against Surface", target, geometry.outputs["True Normal"])
+    passed = math("MAXIMUM", "No Way Through", passed, math("GREATER_THAN", "Ray Escapes", escape, -0.02))
+    links.new(math("MINIMUM", "Pass Through", passed, 1.0), lens.inputs[0])
+    links.new(front.outputs[0], lens.inputs[1])
+    links.new(clear.outputs[0], lens.inputs[2])
+    return lens.outputs[0]
+
+
+def _fbp_sync_crystal_eevee_lens(material, enabled):
+    """Let Eevee trace the bent ray once; Cycles ignores both settings.
+
+    Without a thickness Eevee guesses one from the object and bends the ray a
+    second time where it leaves, which undoes the aim of the lens.
+    """
+    _fbp_set_attr_if_changed(material, "use_raytrace_refraction", enabled)
+    nodes = material.node_tree.nodes
+    thickness = nodes["FBP Crystal Output"].inputs.get("Thickness")
+    if thickness is None or bool(thickness.is_linked) == enabled:
+        return
+    if enabled:
+        material.node_tree.links.new(nodes["FBP Crystal Lens Thickness"].outputs[0], thickness)
+    else:
+        for link in tuple(thickness.links):
+            material.node_tree.links.remove(link)
+
+
 def _fbp_ensure_crystal_material(rig):
     """Create one source-colored refractive Crystal material per layer."""
     plane = _fbp_plane(rig)
@@ -1463,9 +1643,10 @@ def _fbp_ensure_crystal_material(rig):
             "FBP Crystal Distortion Mask", "FBP Crystal Bump",
             "FBP Crystal Opaque Surface", "FBP Crystal Surface",
             "FBP Crystal Surface Mix", "FBP Crystal Absorption", "FBP Crystal Output",
+            "FBP Crystal Lens Switch", "FBP Crystal Lens Thickness", *CRYSTAL_LENS_CONTROLS,
         )
         if (
-            int(material.get("fbp_crystal_material_version", 0) or 0) != 6
+            int(material.get("fbp_crystal_material_version", 0) or 0) != 7
             or any(nodes.get(name) is None for name in required)
         ):
             nodes.clear()
@@ -1526,10 +1707,23 @@ def _fbp_ensure_crystal_material(rig):
             links.new(tint.outputs["Color"], absorption.inputs["Color"])
             links.new(influence.outputs["Fac"], surface_mix.inputs[0])
             links.new(opaque.outputs["BSDF"], surface_mix.inputs[1])
-            links.new(glass.outputs["BSDF"], surface_mix.inputs[2])
+            lens_switch = nodes.new("ShaderNodeMixShader")
+            lens_switch.name = "FBP Crystal Lens Switch"
+            lens_switch.location = (150.0, 120.0)
+            lens_switch.inputs[0].default_value = 0.0
+            thin = nodes.new("ShaderNodeValue")
+            thin.name = "FBP Crystal Lens Thickness"
+            thin.location = (280.0, 40.0)
+            thin.outputs[0].default_value = 0.0
+            links.new(glass.outputs["BSDF"], lens_switch.inputs[1])
+            links.new(
+                _fbp_build_crystal_lens(node_tree, source_mix.outputs["Color"]),
+                lens_switch.inputs[2],
+            )
+            links.new(lens_switch.outputs["Shader"], surface_mix.inputs[2])
             links.new(surface_mix.outputs["Shader"], output.inputs["Surface"])
             links.new(absorption.outputs["Volume"], output.inputs["Volume"])
-            material["fbp_crystal_material_version"] = 6
+            material["fbp_crystal_material_version"] = 7
             organize_node_tree(node_tree)
 
         tint_value = tuple(getattr(rig, "fbp_crystal_tint", (0.48, 0.82, 1.0, 1.0)))
@@ -1554,6 +1748,17 @@ def _fbp_ensure_crystal_material(rig):
             glass.inputs["IOR"],
             max(1.0, float(getattr(rig, "fbp_crystal_ior", 1.47) or 1.47)),
         )
+        _fbp_set_socket_default_if_changed(
+            nodes["FBP Crystal Lens Switch"].inputs[0],
+            1.0 if bool(getattr(rig, "fbp_crystal_lens", False)) else 0.0,
+        )
+        _fbp_sync_crystal_eevee_lens(material, bool(getattr(rig, "fbp_crystal_lens", False)))
+        for node_name, (prop_name, default, minimum) in CRYSTAL_LENS_CONTROLS.items():
+            value = getattr(rig, prop_name, default)
+            _fbp_set_socket_default_if_changed(
+                nodes[node_name].outputs[0],
+                max(minimum, float(default if value is None else value)),
+            )
         # Thin Wall is an artistic choice: Blender 5.2's implementation changes
         # image distortion substantially, so never infer it from mesh thickness.
         # Volume absorption still requires an explicitly thick shell.
