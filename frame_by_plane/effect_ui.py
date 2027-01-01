@@ -2344,7 +2344,7 @@ def _draw_crystal_settings(box, rig, effect_id, definition, labels, context, ins
     if int(getattr(rig, "fbp_crystal_subdivision", 0) or 0) >= 7 or int(getattr(rig, "fbp_crystal_silhouette_detail", 0) or 0) >= 4 or int(getattr(rig, "fbp_crystal_surface_subdivision", 0) or 0) >= 2:
         warning = box.row(align=False)
         warning.alert = True
-        warning.label(text="Maximum Crystal remesh, boost or clay smoothing is render-heavy", icon="ERROR")
+        warning.label(text="Maximum Crystal remesh, boost or surface detail is render-heavy", icon="ERROR")
 
 
 def _draw_shadow_settings(box, rig, effect_id, definition, labels, context, instance_id):

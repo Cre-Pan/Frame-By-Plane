@@ -622,7 +622,7 @@ def _register_crystal_properties():
         default=1.0, min=0.0, max=1.0, subtype='FACTOR',
         options={'ANIMATABLE'}, update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_blur_iterations = IntProperty(
-        name="Edge Width", description="Width of the topology-derived black-to-white edge-distance profile; it behaves like an internal AO map without changing the exact silhouette cutoff",
+        name="Edge Width", description="Width of the slope between the silhouette and the full depth; it is measured on the plane, so it stays the same at every quality level",
         default=4, min=0, soft_max=16, max=32, options={'ANIMATABLE'},
         update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_use_influence_map = BoolProperty(
@@ -701,7 +701,7 @@ def _register_crystal_properties():
         name="Alpha Cutoff", description="Exact binary silhouette cutoff; source alpha still shapes depth but never creates a translucent edge fade",
         default=0.5, min=0.0, max=1.0, subtype='FACTOR', update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_surface_subdivision = IntProperty(
-        name="Clay Smoothing", description="Subdivision Surface passes applied after closing the volume; use zero for crisp silhouettes",
+        name="Surface Detail", description="Extra subdivisions of the painted region; each one makes the relief, colors and silhouette finer and the mesh four times denser",
         default=1, min=0, max=2, update=_effect_setting('CRYSTAL'))
     _FBP_OBJECT_RNA.fbp_crystal_shade_smooth = BoolProperty(
         name="Shade Smooth", description="Smooth-shade the closed Crystal volume",
