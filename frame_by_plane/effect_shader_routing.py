@@ -59,6 +59,7 @@ from .geometry_nodes import (  # noqa: E402 - geometry_nodes imports this module
     _fbp_sync_layer_blend_mode,
     _fbp_sync_mask_source,
     _fbp_sync_object_mask_helper,
+    _fbp_sync_extend_border_inputs,
     _fbp_sync_private_shader_source,
     _fbp_sync_sample_tap_mutes,
     defaultdict,
@@ -2091,9 +2092,12 @@ def _fbp_set_shader_node_values(
     if full_update and bool(definition.get("image_aware", False)):
         material = _fbp_material_for_shader_node(rig, node)
         has_image, source_changed = _fbp_sync_private_shader_source(
-            material, getattr(node, "node_tree", None)
+            material, getattr(node, "node_tree", None), rig
         )
         changed = source_changed or changed
+        changed = _fbp_sync_extend_border_inputs(
+            rig, node, effect_id, _fbp_shader_image_node(material) if material else None
+        ) or changed
         use_image = _fbp_node_socket(getattr(node, "inputs", ()), "Use Image Sample")
         if use_image is not None:
             value = 1.0 if has_image else 0.0

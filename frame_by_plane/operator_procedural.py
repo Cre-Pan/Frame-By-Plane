@@ -375,6 +375,8 @@ class FBP_OT_ResetExtend(Operator):
                 getattr(rig, 'fbp_crop_left', 0.0), getattr(rig, 'fbp_crop_right', 0.0),
                 getattr(rig, 'fbp_crop_bottom', 0.0), getattr(rig, 'fbp_crop_top', 0.0),
             )
+            from .geometry_nodes import fbp_refresh_extend_shader_sampling
+            fbp_refresh_extend_shader_sampling(rig)
         self.report({'INFO'}, f"Reset Extend on {len(rigs)} layer(s)")
         return {'FINISHED'} if rigs else {'CANCELLED'}
 
