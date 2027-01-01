@@ -2227,7 +2227,7 @@ def _register_dot_matrix_properties():
         description="Shape the luminance-to-size response: below 1 lifts dark regions, above 1 concentrates dots in highlights",
         default=1.0, min=0.1, soft_max=4.0, max=8.0, update=_effect_setting('DOT_MATRIX'))
     _FBP_OBJECT_RNA.fbp_dot_matrix_invert = BoolProperty(
-        name="Invert", description="Invert source luminance before generating dot size and brightness",
+        name="Large on Dark", description="Draw the large dots on the dark areas, as in print, instead of on the light ones, as on a LED screen",
         default=False, update=_effect_setting('DOT_MATRIX'))
     _FBP_OBJECT_RNA.fbp_dot_matrix_random_size = FloatProperty(
         name="Random Size", description="Amount of deterministic per-cell size variation applied to Dot Matrix elements. Zero keeps every cell uniform.",

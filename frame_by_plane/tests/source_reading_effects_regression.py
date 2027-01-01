@@ -5,6 +5,7 @@
   0 x 0 sequence, and a saved one-pixel size is repaired on load.
 * A new effect scales its pixel sizes to the layer image; values the artist
   set are never touched. Built-in presets scale the same way.
+* A new Dot Matrix and its presets keep dark drawings visible.
 * A new Wave Mask, and a reset one, starts where its Detail has an effect; a
   saved one keeps its look.
 * Neighbor samples follow the color effects evaluated before (checked with a
@@ -216,6 +217,27 @@ def test_neighbor_samples_follow_earlier_effects(rig, work):
         assert near(found, plain), (effect_id, found, plain)
 
 
+def test_dot_matrix_dark_drawings(rig):
+    """New Dot Matrix effects and presets keep a dark drawing visible."""
+    assert geo.fbp_add_effect(rig, "DOT_MATRIX")
+    assert abs(rig.fbp_dot_matrix_response - 0.5) < 1e-5
+    assert abs(rig.fbp_dot_matrix_min_size - 0.3) < 1e-5
+    presets = operators.FBP_BUILTIN_EFFECT_PRESETS["DOT_MATRIX"]
+    written = [set(values) - {"fbp_dot_matrix_foreground"} for values in presets.values()]
+    assert all(names == written[0] for names in written), "a preset leaves values of the previous one"
+    for name in ("Printed Dots", "LED Wall"):
+        assert operators._fbp_apply_preset_values(rig, "DOT_MATRIX", presets[name]), name
+        assert rig.fbp_dot_matrix_invert == (name == "Printed Dots"), name
+        assert not rig.fbp_dot_matrix_transparent_background, name
+    geo.fbp_remove_effect(rig, "DOT_MATRIX")
+
+    # Values the artist already chose survive adding the effect again.
+    rig.fbp_dot_matrix_response = 2.0
+    assert geo.fbp_add_effect(rig, "DOT_MATRIX")
+    assert abs(rig.fbp_dot_matrix_response - 2.0) < 1e-5
+    geo.fbp_remove_effect(rig, "DOT_MATRIX")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="fbp_source_reading_") as folder:
         work = Path(folder)
@@ -226,6 +248,7 @@ def main():
         test_order(small)
         test_unloaded_sequence_size(small)
         test_start_values(small, large)
+        test_dot_matrix_dark_drawings(small)
         test_wave_mask_start(small)
         if os.environ.get("FBP_TEST_RENDER") == "1":
             test_neighbor_samples_follow_earlier_effects(small, work)

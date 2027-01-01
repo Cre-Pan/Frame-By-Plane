@@ -3417,7 +3417,7 @@ def _draw_dot_matrix_settings(box, rig, effect_id, definition, labels, context, 
     )
     _fbp_draw_toggle_strip(
         box, rig, (
-            ("fbp_dot_matrix_invert", "Invert", ui_icon("action.invert")),
+            ("fbp_dot_matrix_invert", "Large on Dark", ui_icon("action.invert")),
             ("fbp_dot_matrix_use_source_color", "Source", "IMAGE_DATA"),
             ("fbp_dot_matrix_transparent_background", "Alpha", "IMAGE_ALPHA"),
         )
