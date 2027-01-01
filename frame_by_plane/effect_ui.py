@@ -2836,12 +2836,15 @@ def _draw_color_mask_settings(box, rig, effect_id, definition, labels, context, 
             "fbp_color_mask_color",
             "fbp_color_mask_tolerance",
             "fbp_color_mask_softness",
+            "fbp_color_mask_light_variation",
             "fbp_color_mask_factor",
             "fbp_color_mask_invert",
             "fbp_color_mask_despill",
+            "fbp_color_mask_despill_reach",
         ),
         labels,
     )
+    box.operator("fbp.color_key_from_background", icon="EYEDROPPER")
     box.label(
         text="Samples the original image or animated sequence color",
         icon="IMAGE_DATA",

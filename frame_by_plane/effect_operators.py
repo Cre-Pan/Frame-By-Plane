@@ -850,9 +850,9 @@ FBP_BUILTIN_EFFECT_PRESETS = {
         "Prism Blocks": {"fbp_crystal_texture_type": "BRICK", "fbp_crystal_depth": 0.2, "fbp_crystal_roundness": 0.72, "fbp_crystal_pattern_scale": 10.0, "fbp_crystal_pattern_detail": 2.0, "fbp_crystal_pattern_strength": 0.07, "fbp_crystal_distortion": 0.75, "fbp_crystal_roughness": 0.06, "fbp_crystal_tint": (0.4, 0.8, 1.0, 1.0)},
     },
     FBP_EFFECT_COLOR_MASK: {
-        "Green Screen": {"fbp_color_mask_color": (0.0, 1.0, 0.0, 1.0), "fbp_color_mask_tolerance": 0.20, "fbp_color_mask_softness": 0.08, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": True, "fbp_color_mask_despill": 0.65},
-        "Blue Screen": {"fbp_color_mask_color": (0.0, 0.18, 1.0, 1.0), "fbp_color_mask_tolerance": 0.20, "fbp_color_mask_softness": 0.08, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": True, "fbp_color_mask_despill": 0.55},
-        "Keep Color": {"fbp_color_mask_tolerance": 0.12, "fbp_color_mask_softness": 0.08, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": False, "fbp_color_mask_despill": 0.0},
+        "Green Screen": {"fbp_color_mask_color": (0.02, 0.35, 0.03, 1.0), "fbp_color_mask_tolerance": 0.16, "fbp_color_mask_softness": 0.10, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": True, "fbp_color_mask_light_variation": 1.0, "fbp_color_mask_despill": 1.0, "fbp_color_mask_despill_reach": 0.3},
+        "Blue Screen": {"fbp_color_mask_color": (0.0, 0.06, 0.5, 1.0), "fbp_color_mask_tolerance": 0.16, "fbp_color_mask_softness": 0.10, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": True, "fbp_color_mask_light_variation": 1.0, "fbp_color_mask_despill": 1.0, "fbp_color_mask_despill_reach": 0.3},
+        "Keep Color": {"fbp_color_mask_tolerance": 0.12, "fbp_color_mask_softness": 0.08, "fbp_color_mask_factor": 1.0, "fbp_color_mask_invert": False, "fbp_color_mask_light_variation": 0.0, "fbp_color_mask_despill": 0.0, "fbp_color_mask_despill_reach": 0.0},
     },
     FBP_EFFECT_SOLARIZE: {
         "Classic Solarize": {"fbp_solarize_threshold": 0.5, "fbp_solarize_softness": 0.04, "fbp_solarize_factor": 1.0},
@@ -1132,6 +1132,17 @@ def _fbp_read_effect_property(rig, prop_name):
         return None
 
 
+def _fbp_serialized_values_match(stored, wanted):
+    """Equality that accepts Blender's 32-bit rounding (0.2 reads 0.2000000030)."""
+    if isinstance(stored, (list, tuple)) and isinstance(wanted, (list, tuple)):
+        return len(stored) == len(wanted) and all(
+            _fbp_serialized_values_match(a, b) for a, b in zip(stored, wanted)
+        )
+    if isinstance(stored, float) and isinstance(wanted, (int, float)):
+        return math.isclose(stored, wanted, rel_tol=1.0e-6, abs_tol=1.0e-6)
+    return stored == wanted
+
+
 def _fbp_write_effect_property(rig, prop_name, value):
     value = _fbp_deserialize_value(value)
     try:
@@ -1141,9 +1152,9 @@ def _fbp_write_effect_property(rig, prop_name, value):
             # the latter as success: default-valued properties are a normal
             # part of every complete effect snapshot.
             fbp_set_rna_property_silent(rig, prop_name, value)
-            return (
-                _fbp_serialize_value(getattr(rig, prop_name))
-                == _fbp_serialize_value(value)
+            return _fbp_serialized_values_match(
+                _fbp_serialize_value(getattr(rig, prop_name)),
+                _fbp_serialize_value(value),
             )
         rig[prop_name] = value
         return True
@@ -1485,6 +1496,7 @@ def _fbp_apply_effect_state(
         inherit_active_group=False,
         sync_items=False,
         rebuild_shader=not bool(defer_shader_rebuild),
+        auto_setup=False,
     )
     if not added and not fbp_effect_is_active(rig, effect_id):
         return False
@@ -3085,6 +3097,9 @@ class FBP_OT_ResetActiveEffect(Operator):
                     fbp_set_rna_property_silent(rig, prop_name, value)
                 except FBP_DATA_ERRORS:
                     continue
+            if effect_id == FBP_EFFECT_COLOR_MASK:
+                from .color_key import fbp_prepare_new_color_key
+                fbp_prepare_new_color_key(rig, force=True)
             definition = fbp_effect_definition(effect_id)
             if effect_id == FBP_EFFECT_LATTICE:
                 # The standard header Reset is the single recovery action for
@@ -3151,6 +3166,31 @@ class FBP_OT_SortEffectStack(Operator):
         )
         if not changed:
             self.report({"INFO"}, "Effect Stack already uses the default order")
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class FBP_OT_ColorKeyFromBackground(Operator):
+    bl_idname = "fbp.color_key_from_background"
+    bl_label = "Remove Background Color"
+    bl_description = "Find the flat background color along the borders of the drawing shown now and key it out"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(_fbp_selected_rigs(context))
+
+    def execute(self, context):
+        from .color_key import fbp_color_key_from_background
+        rigs = [
+            rig for rig in _fbp_selected_rigs(context)
+            if fbp_effect_is_active(rig, FBP_EFFECT_COLOR_MASK)
+        ]
+        changed = [rig for rig in rigs if fbp_color_key_from_background(rig)]
+        for rig in changed:
+            fbp_update_shader_effect(rig, FBP_EFFECT_COLOR_MASK)
+        if not changed:
+            self.report({"WARNING"}, "No flat background color found along the image borders")
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -3495,7 +3535,7 @@ def fbp_copy_effect_settings_to_rigs(source, targets, effect_id, context=None):
     source_visible = fbp_effect_visible_state(source, effect_id)
     source_render_visible = fbp_effect_render_visible_state(source, effect_id)
     for target in targets:
-        if not fbp_effect_is_active(target, effect_id) and not fbp_add_effect(target, effect_id):
+        if not fbp_effect_is_active(target, effect_id) and not fbp_add_effect(target, effect_id, auto_setup=False):
             continue
         for prop_name in dict.fromkeys((*prop_names, *animation_keys)):
             if not hasattr(source, prop_name) or not hasattr(target, prop_name):

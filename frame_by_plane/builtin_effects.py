@@ -140,6 +140,9 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),
     "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 3),
     "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 3),
+    # Light Variation, and a despill that only takes out the key's hue.
+    "COLOR_MASK": ("frame_by_plane.shader.color_mask", 2),
+    "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
     # Bloom samples the highlights around each pixel and adds its own alpha.
     "BLOOM": ("frame_by_plane.shader.bloom", 2),
 }
@@ -802,6 +805,30 @@ def _finish_alpha_safe_blur(group, inp, out, color_terms, alpha_terms, *, total_
 
 
 
+def _key_color_distance(group, color, key, variation, *, prefix, x, y):
+    """Distance of ``color`` from ``key``; returns the value socket.
+
+    Light Variation first brings a darker or lighter shade of the key (a
+    shadow on a green screen) to the key's own brightness, within a limit, so
+    black lines never match. At zero this is the plain RGB distance.
+    """
+    key_dot = _vector_math(group, "DOT_PRODUCT", f"{prefix} Key Brightness", x, y, key, key)
+    color_dot = _vector_math(group, "DOT_PRODUCT", f"{prefix} Color Brightness", x, y - 160, color, key)
+    # The small offset keeps a black key at plain distance.
+    key_safe = _math(group, "ADD", f"{prefix} Safe Key Brightness", x + 180, y, key_dot.outputs["Value"], 1.0e-4)
+    color_safe = _math(group, "ADD", f"{prefix} Safe Color Brightness", x + 180, y - 160, color_dot.outputs["Value"], 1.0e-4)
+    shade = _math(group, "DIVIDE", f"{prefix} Shade", x + 360, y - 80, color_safe.outputs[0], key_safe.outputs[0])
+    darkest = _math(group, "MULTIPLY_ADD", f"{prefix} Darkest Shade", x + 360, y - 260, variation, -0.75, 1.0)
+    lightest = _math(group, "ADD", f"{prefix} Lightest Shade", x + 360, y - 420, variation, 1.0)
+    above = _math(group, "MAXIMUM", f"{prefix} Shade Above Darkest", x + 540, y - 80, shade.outputs[0], darkest.outputs[0])
+    limited = _math(group, "MINIMUM", f"{prefix} Limited Shade", x + 720, y - 80, above.outputs[0], lightest.outputs[0])
+    gain = _math(group, "DIVIDE", f"{prefix} Shade Gain", x + 900, y - 80, 1.0, limited.outputs[0])
+    even = _vector_math(group, "SCALE", f"{prefix} Even Light", x + 1080, y, color)
+    group.links.new(gain.outputs[0], even.inputs["Scale"])
+    distance = _vector_math(group, "DISTANCE", f"{prefix} Distance", x + 1260, y, even.outputs[0], key)
+    return _output(distance, "Value", 1)
+
+
 def _create_track_matte(name, *, luma=False, source_opacity=False):
     """Create an alpha-only track matte sampled from another FBP source image.
 
@@ -862,6 +889,9 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
         _socket(group, "Softness", "INPUT", "NodeSocketFloat", default=0.15, minimum=0.0, maximum=1.0)
     _socket(group, "Alpha Out", "OUTPUT", "NodeSocketFloat")
     _socket(group, "Mask Out", "OUTPUT", "NodeSocketFloat")
+    if source_opacity:
+        # Added last: saved files match sockets by their creation number.
+        _socket(group, "Source Key Light Variation", "INPUT", "NodeSocketFloat", default=0.0, minimum=0.0, maximum=1.0)
     inp, out = _group_io(group)
     links = group.links
 
@@ -1052,7 +1082,10 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
     if source_opacity:
         # Mirror Chroma Key's alpha stage from the source layer so clipping uses
         # keyed transparency immediately, without requiring a baked proxy.
-        ck_distance = _vector_math(group, "DISTANCE", "Source Chroma Distance", -1040, -430, image.outputs["Color"], inp.outputs["Source Key Color"])
+        ck_distance = _key_color_distance(
+            group, image.outputs["Color"], inp.outputs["Source Key Color"],
+            inp.outputs["Source Key Light Variation"], prefix="Source Chroma", x=-2300, y=-900,
+        )
         ck_low = _math(group, "SUBTRACT", "Source Chroma Lower", -860, -560, inp.outputs["Source Key Tolerance"], inp.outputs["Source Key Softness"])
         ck_high = _math(group, "ADD", "Source Chroma Upper", -860, -660, inp.outputs["Source Key Tolerance"], inp.outputs["Source Key Softness"])
         ck_range = _node(group, "ShaderNodeMapRange", "Source Chroma Softness", -660, -500)
@@ -1068,7 +1101,7 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
         ck_delta = _math(group, "SUBTRACT", "Source Chroma Alpha Delta", 340, -520, ck_keyed.outputs[0], raw_source)
         ck_scaled = _math(group, "MULTIPLY", "Source Chroma Alpha Scale", 540, -520, ck_delta.outputs[0], inp.outputs["Use Source Chroma Key"])
         ck_mixed = _math(group, "ADD", "Source Chroma Alpha Result", 740, -520, raw_source, ck_scaled.outputs[0])
-        links.new(_output(ck_distance, "Value", 1), ck_range.inputs["Value"])
+        links.new(ck_distance, ck_range.inputs["Value"])
         links.new(ck_low.outputs[0], ck_range.inputs["From Min"]); links.new(ck_high.outputs[0], ck_range.inputs["From Max"])
         raw_source = ck_mixed.outputs[0]
 
@@ -1124,7 +1157,9 @@ def _create_track_matte(name, *, luma=False, source_opacity=False):
 
     links.new(preview_output.outputs[0], out.inputs["Alpha Out"])
     links.new(effective.outputs[0], out.inputs["Mask Out"])
-    group["fbp_track_matte_contract_version"] = 10
+    group["fbp_track_matte_contract_version"] = 11 if source_opacity else 10
+    if source_opacity:
+        group["fbp_effect_contract_version"] = 2
     return group
 
 
@@ -2642,7 +2677,7 @@ def _builtin_group_is_complete(group, definition):
     if required_uv_store and group.nodes.get(required_uv_store) is None:
         return False
     generated_mask_contracts = {
-        "frame_by_plane.shader.color_mask": 3,
+        "frame_by_plane.shader.color_mask": 4,
         "frame_by_plane.shader.luminance_mask": 3,
         "frame_by_plane.shader.channel_mask": 3,
         "frame_by_plane.shader.gradient_mask": 4,
