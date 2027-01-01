@@ -1524,67 +1524,220 @@ def _create_crystal(name):
     return group
 
 
+def _surface_conform_projection(group, geometry, target, x, y):
+    """Drop every point onto the target along the layer's own depth axis.
+
+    The drawing keeps its proportions when seen from the front. A point takes
+    the surface behind it, or the one in front of it when it is buried in the
+    target; where the axis misses the target it takes the nearest point, so the
+    sheet closes around the silhouette instead of tearing.
+    """
+    links = group.links
+    position = _node(group, "GeometryNodeInputPosition", "Conform Ray Source", x, y - 200)
+    rays = {}
+    for label, direction, offset in (("Behind", -1.0, 0), ("Front", 1.0, -360)):
+        ray = _node(group, "GeometryNodeRaycast", f"Conform Ray {label}", x + 220, y + offset)
+        ray.inputs["Ray Direction"].default_value = (0.0, 0.0, direction)
+        ray.inputs["Ray Length"].default_value = 100000.0
+        links.new(target, ray.inputs["Target Geometry"])
+        links.new(position.outputs["Position"], ray.inputs["Source Position"])
+        rays[label] = ray
+    behind, front = rays["Behind"], rays["Front"]
+    nearest = _node(group, "GeometryNodeSampleNearestSurface", "Conform Ray Fallback", x + 220, y - 720)
+    nearest.data_type = "FLOAT_VECTOR"
+    links.new(target, nearest.inputs["Mesh"])
+    links.new(position.outputs["Position"], _input(nearest, "Value"))
+    links.new(position.outputs["Position"], nearest.inputs["Sample Position"])
+
+    # Leaving the target through a face that looks forward: the point is inside.
+    front_normal = _node(group, "ShaderNodeSeparateXYZ", "Conform Front Normal", x + 440, y - 360)
+    links.new(front.outputs["Hit Normal"], front_normal.inputs[0])
+    leaving = _math(group, "GREATER_THAN", "Conform Point Is Inside", x + 660, y - 360, value_1=front_normal.outputs["Z"], value_2=0.0)
+    no_behind = _node(group, "FunctionNodeBooleanMath", "Conform Nothing Behind", x + 440, y - 160)
+    no_behind.operation = "NOT"
+    links.new(behind.outputs["Is Hit"], no_behind.inputs[0])
+    prefer_front = _node(group, "FunctionNodeBooleanMath", "Conform Prefer Front", x + 880, y - 300)
+    prefer_front.operation = "OR"
+    links.new(leaving.outputs[0], prefer_front.inputs[0])
+    links.new(no_behind.outputs[0], prefer_front.inputs[1])
+    use_front = _node(group, "FunctionNodeBooleanMath", "Conform Use Front", x + 1100, y - 300)
+    use_front.operation = "AND"
+    links.new(front.outputs["Is Hit"], use_front.inputs[0])
+    links.new(prefer_front.outputs[0], use_front.inputs[1])
+
+    previous = _output(nearest, "Value")
+    for label, condition, value, offset in (
+        ("Behind Or Nearest", behind.outputs["Is Hit"], behind.outputs["Hit Position"], 1100),
+        ("Projected Point", use_front.outputs[0], front.outputs["Hit Position"], 1320),
+    ):
+        switch = _node(group, "GeometryNodeSwitch", f"Conform {label}", x + offset, y)
+        switch.input_type = "VECTOR"
+        links.new(condition, switch.inputs["Switch"])
+        links.new(previous, switch.inputs["False"])
+        links.new(value, switch.inputs["True"])
+        previous = switch.outputs["Output"]
+    place = _node(group, "GeometryNodeSetPosition", "Project On Target", x + 1540, y + 120)
+    links.new(geometry, place.inputs["Geometry"])
+    links.new(previous, place.inputs["Position"])
+    return place.outputs["Geometry"]
+
+
 def _create_surface_conform(name):
-    """Conform a subdivided plane to the nearest points of a target mesh."""
+    """Lay a subdivided plane on a target mesh, always just above its surface."""
     group = bpy.data.node_groups.new(name, "GeometryNodeTree")
     _socket(group, "Geometry", "INPUT", "NodeSocketGeometry")
     _socket(group, "Target", "INPUT", "NodeSocketObject")
-    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=3, minimum=0, maximum=8)
+    _socket(group, "Subdivision", "INPUT", "NodeSocketInt", default=5, minimum=0, maximum=8)
     _socket(group, "Factor", "INPUT", "NodeSocketFloat", default=1.0, minimum=0.0, maximum=1.0)
     _socket(group, "Offset", "INPUT", "NodeSocketFloat", default=0.002, minimum=-10.0, maximum=10.0)
     _socket(group, "Max Distance", "INPUT", "NodeSocketFloat", default=10.0, minimum=0.0, maximum=100000.0)
     _socket(group, "Shade Smooth", "INPUT", "NodeSocketBool", default=True)
+    _socket(group, "Method", "INPUT", "NodeSocketInt", default=1, minimum=0, maximum=1)
+    _socket(group, "Soft Limit", "INPUT", "NodeSocketFloat", default=0.25, minimum=0.0, maximum=1.0)
     _socket(group, "Geometry", "OUTPUT", "NodeSocketGeometry")
     inp, out = _group_io(group)
     links = group.links
 
     remeshed = _aspect_remesh(
         group, inp.outputs["Geometry"], inp.outputs["Subdivision"],
-        prefix="Surface Conform", x=-4600, y=620, triangulate=True,
+        prefix="Surface Conform", x=-3200, y=620, triangulate=True,
     )
-    target = _node(group, "GeometryNodeObjectInfo", "Surface Conform Target", -1120, -80)
-    try:
-        target.transform_space = "RELATIVE"
-    except (AttributeError, TypeError, ValueError):
-        pass
-    position = _node(group, "GeometryNodeInputPosition", "Surface Conform Source Position", -880, 40)
-    sample_position = _node(group, "GeometryNodeSampleNearestSurface", "Sample Closest Target Position", -640, 80)
-    sample_position.data_type = "FLOAT_VECTOR"
-    target_size = _node(group, "GeometryNodeAttributeDomainSize", "Surface Conform Target Size", -640, -180)
-    normal = _node(group, "GeometryNodeInputNormal", "Conformed Surface Normal", 900, -180)
-
+    target = _node(group, "GeometryNodeObjectInfo", "Surface Conform Target", -3200, -80)
+    target.transform_space = "RELATIVE"
     links.new(inp.outputs["Target"], target.inputs["Object"])
-    links.new(target.outputs["Geometry"], sample_position.inputs["Mesh"])
-    links.new(position.outputs["Position"], sample_position.inputs["Value"])
-    links.new(position.outputs["Position"], sample_position.inputs["Sample Position"])
-    links.new(target.outputs["Geometry"], target_size.inputs["Geometry"])
+    # Targets built from instances have no faces of their own until realized.
+    realize = _node(group, "GeometryNodeRealizeInstances", "Surface Conform Realize Target", -2980, -80)
+    links.new(target.outputs["Geometry"], realize.inputs["Geometry"])
+    surface = realize.outputs["Geometry"]
+    target_size = _node(group, "GeometryNodeAttributeDomainSize", "Surface Conform Target Size", -2760, -260)
+    links.new(surface, target_size.inputs["Geometry"])
+    has_faces = _math(group, "GREATER_THAN", "Surface Conform Has Target Faces", -2540, -260, value_1=_output(target_size, "Face Count", 2), value_2=0.5)
 
-    delta = _vector_math(group, "SUBTRACT", "Surface Conform Delta", -400, 80, sample_position.outputs["Value"], position.outputs["Position"])
-    influence = _vector_math(group, "SCALE", "Surface Conform Influence", -180, 80, value_1=delta.outputs[0], value_4=inp.outputs["Factor"])
-    blended = _vector_math(group, "ADD", "Surface Conform Position", 40, 80, position.outputs["Position"], influence.outputs[0])
-    distance = _vector_math(group, "DISTANCE", "Surface Conform Distance", -400, -180, sample_position.outputs["Value"], position.outputs["Position"])
+    def capture(geometry, label, data_type, value, x, y):
+        node = _node(group, "GeometryNodeCaptureAttribute", label, x, y)
+        node.capture_items.new(data_type, "Value")
+        node.domain = "POINT"
+        links.new(geometry, node.inputs["Geometry"])
+        links.new(value, node.inputs["Value"])
+        return node.outputs["Geometry"], node.outputs["Value"]
 
-    within_distance = _math(group, "LESS_THAN", "Surface Conform Within Distance", -180, -260, distance.outputs["Value"], inp.outputs["Max Distance"])
-    has_target_faces = _math(group, "GREATER_THAN", "Surface Conform Has Target Faces", -180, -400, value_1=_output(target_size, "Face Count", 2), value_2=0.5)
-    valid = _node(group, "FunctionNodeBooleanMath", "Surface Conform Valid", 40, -260)
-    valid.operation = "AND"
-    links.new(has_target_faces.outputs[0], valid.inputs[0])
-    links.new(within_distance.outputs[0], valid.inputs[1])
+    position = _node(group, "GeometryNodeInputPosition", "Surface Conform Position", -2760, 300)
+    flat, source = capture(remeshed, "Surface Conform Flat Position", "VECTOR", position.outputs["Position"], -2540, 620)
 
-    set_position = _node(group, "GeometryNodeSetPosition", "Conform To Surface", 280, 300)
-    normal_offset = _vector_math(group, "SCALE", "Surface Conform Normal Offset", 500, -140, value_1=normal.outputs["Normal"], value_4=inp.outputs["Offset"])
-    offset_position = _node(group, "GeometryNodeSetPosition", "Offset Conformed Surface", 720, 300)
-    smooth = _node(group, "GeometryNodeSetShadeSmooth", "Smooth Conformed Surface", 960, 300)
-    links.new(remeshed, set_position.inputs["Geometry"])
-    links.new(valid.outputs[0], set_position.inputs["Selection"])
-    links.new(blended.outputs[0], set_position.inputs["Position"])
-    links.new(set_position.outputs["Geometry"], offset_position.inputs["Geometry"])
-    links.new(valid.outputs[0], offset_position.inputs["Selection"])
+    # 1. Put every point on the target. Only the chosen method is evaluated.
+    # From a distance the closest points bunch up on the edges of a faceted
+    # target and the drawing gets a ragged outline: even them out, then land
+    # again from close by.
+    even = _node(group, "GeometryNodeBlurAttribute", "Even Out Nearest Points", -1880, 300)
+    even.data_type = "FLOAT_VECTOR"
+    even.inputs["Iterations"].default_value = 6
+    links.new(position.outputs["Position"], _input(even, "Value"))
+    nearest_geometry = flat
+    for label, sample_from, x in (
+        ("Closest Target Position", position.outputs["Position"], -2320),
+        ("Evened Target Position", _output(even, "Value"), -1660),
+    ):
+        nearest = _node(group, "GeometryNodeSampleNearestSurface", f"Sample {label}", x, 300)
+        nearest.data_type = "FLOAT_VECTOR"
+        links.new(surface, nearest.inputs["Mesh"])
+        links.new(position.outputs["Position"], _input(nearest, "Value"))
+        links.new(sample_from, nearest.inputs["Sample Position"])
+        place = _node(group, "GeometryNodeSetPosition", f"Move To {label}", x + 220, 460)
+        links.new(nearest_geometry, place.inputs["Geometry"])
+        links.new(_output(nearest, "Value"), place.inputs["Position"])
+        nearest_geometry = place.outputs["Geometry"]
+    projected = _surface_conform_projection(group, flat, surface, -2320, -500)
+    method = _node(group, "GeometryNodeSwitch", "Surface Conform Method", -560, 460)
+    method.input_type = "GEOMETRY"
+    links.new(inp.outputs["Method"], method.inputs["Switch"])
+    links.new(nearest_geometry, method.inputs["False"])
+    links.new(projected, method.inputs["True"])
+
+    # 2. Read the surface there, then blend by Factor and by the distance.
+    touching, landed = capture(method.outputs["Output"], "Surface Conform Landing Point", "VECTOR", position.outputs["Position"], -340, 460)
+    normal = _node(group, "GeometryNodeInputNormal", "Surface Conform Normal", -560, 60)
+    sample_normal = _node(group, "GeometryNodeSampleNearestSurface", "Sample Target Normal", -340, 200)
+    sample_normal.data_type = "FLOAT_VECTOR"
+    links.new(surface, sample_normal.inputs["Mesh"])
+    links.new(normal.outputs["Normal"], _input(sample_normal, "Value"))
+    links.new(position.outputs["Position"], sample_normal.inputs["Sample Position"])
+    touching, target_normal = capture(touching, "Surface Conform Target Normal", "VECTOR", _output(sample_normal, "Value"), -120, 460)
+
+    distance = _vector_math(group, "DISTANCE", "Surface Conform Distance", -120, 60, source, landed)
+    within = _math(group, "LESS_THAN", "Surface Conform Within Distance", 100, -40, distance.outputs["Value"], inp.outputs["Max Distance"])
+    hard_part = _math(group, "SUBTRACT", "Surface Conform Hard Part", -120, -140, value_1=1.0, value_2=inp.outputs["Soft Limit"])
+    soft_start = _math(group, "MULTIPLY", "Surface Conform Soft Start", 100, -200, hard_part.outputs[0], inp.outputs["Max Distance"])
+    fade = _node(group, "ShaderNodeMapRange", "Surface Conform Soft Limit", 320, 60)
+    fade.interpolation_type = "SMOOTHSTEP"
+    fade.inputs["To Min"].default_value = 1.0
+    fade.inputs["To Max"].default_value = 0.0
+    links.new(distance.outputs["Value"], fade.inputs["Value"])
+    links.new(soft_start.outputs[0], fade.inputs["From Min"])
+    links.new(inp.outputs["Max Distance"], fade.inputs["From Max"])
+    limited = _math(group, "MULTIPLY", "Surface Conform Limit", 540, 0, fade.outputs["Result"], within.outputs[0])
+    valid = _math(group, "MULTIPLY", "Surface Conform Valid", 760, 0, limited.outputs[0], has_faces.outputs[0])
+    weight_field = _math(group, "MULTIPLY", "Surface Conform Influence", 980, 0, valid.outputs[0], inp.outputs["Factor"])
+    touching, weight = capture(touching, "Surface Conform Weight", "FLOAT", weight_field.outputs[0], 1200, 460)
+    delta = _vector_math(group, "SUBTRACT", "Surface Conform Delta", 1200, 200, landed, source)
+    travel = _vector_math(group, "SCALE", "Surface Conform Travel", 1420, 200, value_1=delta.outputs[0], value_4=weight)
+    blended = _vector_math(group, "ADD", "Surface Conform Blend", 1640, 200, source, travel.outputs[0])
+    conform = _node(group, "GeometryNodeSetPosition", "Conform To Surface", 1860, 460)
+    links.new(touching, conform.inputs["Geometry"])
+    links.new(blended.outputs[0], conform.inputs["Position"])
+
+    # 3. Lift along the target normal, on the side the layer faces. Between
+    # its points a flat face cuts through a convex target, which would hide
+    # ragged pieces of the drawing: measure how deep and add it to the Offset.
+    facing = _vector_math(group, "DOT_PRODUCT", "Surface Conform Facing", 1860, 60, normal.outputs["Normal"], target_normal)
+    flipped = _math(group, "LESS_THAN", "Surface Conform Flipped", 2080, 60, value_1=facing.outputs["Value"], value_2=0.0)
+    side = _math(group, "MULTIPLY_ADD", "Surface Conform Side", 2300, 60, value_1=flipped.outputs[0], value_2=-2.0)
+    side.inputs[2].default_value = 1.0
+    outward = _vector_math(group, "SCALE", "Surface Conform Outward", 2520, 60, value_1=target_normal, value_4=side.outputs[0])
+    below = _node(group, "GeometryNodeSampleNearestSurface", "Sample Target Under Faces", 1860, -240)
+    below.data_type = "FLOAT_VECTOR"
+    links.new(surface, below.inputs["Mesh"])
+    links.new(position.outputs["Position"], _input(below, "Value"))
+    links.new(position.outputs["Position"], below.inputs["Sample Position"])
+    sunk = _vector_math(group, "SUBTRACT", "Surface Conform Sunk", 2080, -240, _output(below, "Value"), position.outputs["Position"])
+    depth = _vector_math(group, "DOT_PRODUCT", "Surface Conform Depth", 2740, -240, sunk.outputs[0], outward.outputs[0])
+    area = _node(group, "GeometryNodeInputMeshFaceArea", "Surface Conform Face Area", 2080, -480)
+    face_size = _math(group, "SQRT", "Surface Conform Face Size", 2300, -480, area.outputs[0])
+    most = _math(group, "MULTIPLY", "Surface Conform Most Lift", 2520, -480, value_1=face_size.outputs[0], value_2=0.5)
+    capped = _math(group, "MINIMUM", "Surface Conform Capped Depth", 2960, -240, depth.outputs["Value"], most.outputs[0])
+    positive = _math(group, "MAXIMUM", "Surface Conform Positive Depth", 3180, -240, value_1=capped.outputs[0], value_2=0.0)
+    per_face = _node(group, "GeometryNodeFieldOnDomain", "Surface Conform Depth Per Face", 3400, -240)
+    per_face.domain = "FACE"
+    per_face.data_type = "FLOAT"
+    # A face that folds over a sharp edge has corners with different normals, so
+    # their mean is short: the edge sticks out more than its centre tells.
+    agreement = _vector_math(group, "LENGTH", "Surface Conform Normal Agreement", 2740, -420, outward.outputs[0])
+    bend = _math(group, "SUBTRACT", "Surface Conform Bend", 2960, -420, value_1=1.0, value_2=agreement.outputs["Value"])
+    bend_gain = _math(group, "MULTIPLY_ADD", "Surface Conform Edge Clearance", 3180, -360, value_1=bend.outputs[0], value_2=25.0)
+    bend_gain.inputs[2].default_value = 1.5
+    cleared = _math(group, "MULTIPLY", "Surface Conform Cleared Depth", 3400, -60, positive.outputs[0], bend_gain.outputs[0])
+    # A point reads the mean of its faces; through a fourth power that is
+    # close to the deepest one, which matters along the target's sharp edges.
+    fourth = _math(group, "POWER", "Surface Conform Depth Fourth Power", 3620, -60, value_1=cleared.outputs[0], value_2=4.0)
+    links.new(fourth.outputs[0], _input(per_face, "Value"))
+    deepest = _math(group, "POWER", "Surface Conform Deepest Face", 3620, -400, value_1=_output(per_face, "Value"), value_2=0.25)
+    # Half way between the layer and the target there is nothing to clear.
+    settled = _math(group, "POWER", "Surface Conform Settled", 3180, -480, value_1=weight, value_2=4.0)
+    above = _math(group, "GREATER_THAN", "Surface Conform Offset Is Outward", 3180, -640, value_1=inp.outputs["Offset"], value_2=-1.0e-6)
+    allowed = _math(group, "MULTIPLY", "Surface Conform Lift Allowed", 3400, -480, settled.outputs[0], above.outputs[0])
+    lift = _math(group, "MULTIPLY", "Surface Conform Lift", 3840, -240, deepest.outputs[0], allowed.outputs[0])
+    offset = _math(group, "MULTIPLY", "Surface Conform Weighted Offset", 3620, -60, inp.outputs["Offset"], weight)
+    total = _math(group, "ADD", "Surface Conform Total Offset", 4060, -140, offset.outputs[0], lift.outputs[0])
+    normal_offset = _vector_math(group, "SCALE", "Surface Conform Normal Offset", 4280, 60, value_1=outward.outputs[0], value_4=total.outputs[0])
+    offset_position = _node(group, "GeometryNodeSetPosition", "Offset Conformed Surface", 4500, 460)
+    links.new(conform.outputs["Geometry"], offset_position.inputs["Geometry"])
     links.new(normal_offset.outputs[0], offset_position.inputs["Offset"])
+
+    smooth = _node(group, "GeometryNodeSetShadeSmooth", "Smooth Conformed Surface", 4720, 460)
     links.new(offset_position.outputs["Geometry"], smooth.inputs["Geometry"])
     links.new(inp.outputs["Shade Smooth"], smooth.inputs["Shade Smooth"])
     links.new(smooth.outputs["Geometry"], out.inputs["Geometry"])
-    group["fbp_surface_conform_contract_version"] = 2
+    group["fbp_surface_conform_contract_version"] = 3
+    group["fbp_effect_contract_version"] = 3
     return group
 
 

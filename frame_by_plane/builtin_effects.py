@@ -136,11 +136,22 @@ _BUILTIN_EFFECT_CONTRACTS = {
     "KINETIC_TILES": ("frame_by_plane.kinetic_tiles", 3),
     # Copies scaled down to nothing are left out.
     "LAYERED_ECHO": ("frame_by_plane.array", 2),
+    # Projects along the layer's depth axis, stays above convex targets and
+    # fades out towards Max Distance.
+    "SURFACE_CONFORM": ("frame_by_plane.surface_conform", 3),
     # Blurs sample a golden-angle (Vogel) spiral turned per pixel, so large
     # radii read as soft grain instead of ghost copies of the image.
-    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 3),
-    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 3),
-    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 3),
+    "GAUSSIAN_BLUR": ("frame_by_plane.shader.gaussian_blur", 4),
+    "DIRECTIONAL_BLUR": ("frame_by_plane.shader.directional_blur", 4),
+    "DEPTH_BLUR": ("frame_by_plane.shader.depth_blur", 4),
+    # Neighbor samples of the layer image are corrected by what the effects
+    # evaluated before did to the current pixel (_source_color_change).
+    "UNSHARP_MASK": ("frame_by_plane.shader.unsharp_mask", 2),
+    "ADAPTIVE_THRESHOLD": ("frame_by_plane.shader.adaptive_threshold", 2),
+    "PENCIL_SKETCH": ("frame_by_plane.shader.pencil_sketch", 2),
+    "CHROMATIC_ABERRATION": ("frame_by_plane.shader.chromatic_aberration", 2),
+    "RISO_PRINT": ("frame_by_plane.shader.riso_print", 2),
+    "OIL_PAINT": ("frame_by_plane.shader.oil_paint", 2),
     # Light Variation, and a despill that only takes out the key's hue.
     "COLOR_MASK": ("frame_by_plane.shader.color_mask", 2),
     "CLIPPING_MASK": ("frame_by_plane.shader.clipping_mask", 2),
@@ -689,18 +700,22 @@ def _uv_center_vector(group, inp, *, prefix, x=-1100, y=0):
 
 
 
-def _blur_sample(group, inp, uv_socket, weight, label, x, y, prefix):
+def _blur_sample(group, inp, uv_socket, weight, label, x, y, prefix, interpolation="Linear"):
     """Create one premultiplied image sample used by an alpha-safe blur.
 
     ``weight`` can be a numeric constant or a node socket. Socket weights let
     Samples disable taps without rebuilding the material node tree.
+
+    Taps that move at random from pixel to pixel need ``Closest``: with Linear,
+    EEVEE reads the jump between neighbors as a huge footprint and picks a tiny
+    mipmap, so thin lines vanish from the blur.
     """
     links = group.links
     image = _node(group, "ShaderNodeTexImage", f"{prefix} {label}", x, y)
     image["fbp_matrix_source_image_node"] = True
-    image["fbp_source_interpolation"] = "Linear"
+    image["fbp_source_interpolation"] = interpolation
     try:
-        image.interpolation = "Linear"
+        image.interpolation = interpolation
         image.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
@@ -1308,16 +1323,58 @@ def _float_style_select(group, links, current_socket, candidate_socket, style_so
 
 
 
-def _source_image_node(group, name, x, y):
+def _source_image_node(group, name, x, y, interpolation="Linear"):
     node = _node(group, "ShaderNodeTexImage", name, x, y)
     node["fbp_matrix_source_image_node"] = True
-    node["fbp_source_interpolation"] = "Linear"
+    node["fbp_source_interpolation"] = interpolation
     try:
-        node.interpolation = "Linear"; node.extension = "EXTEND"
+        node.interpolation = interpolation; node.extension = "EXTEND"
     except (AttributeError, TypeError, ValueError):
         pass
     return node
 
+
+
+def _source_center_color(group, inp, prefix, x, y):
+    """Sample the layer image at the current pixel, before any color effect."""
+    image = _source_image_node(group, f"{prefix} Center Sample", x, y)
+    group.links.new(inp.outputs["UV Vector"], image.inputs["Vector"])
+    return image.outputs["Color"]
+
+
+def _source_color_change(group, inp, prefix, x, y):
+    """Return Color In minus the layer image at the same pixel.
+
+    Neighbor samples come from the layer image, so they miss the color effects
+    evaluated before this one. Adding this difference brings them to the same
+    grade as the pixel being shaded; it is zero without earlier effects.
+    """
+    center = _source_center_color(group, inp, prefix, x, y)
+    return _vector_math(
+        group, "SUBTRACT", f"{prefix} Earlier Effects", x + 240, y,
+        inp.outputs["Color In"], center,
+    ).outputs[0]
+
+
+def _graded_sample(group, color_socket, change_socket, prefix, x, y):
+    """Add the earlier color effects to one neighbor sample, without overshoot."""
+    graded = _vector_math(group, "ADD", f"{prefix} Graded", x, y, color_socket, change_socket)
+    low = _vector_math(group, "MAXIMUM", f"{prefix} Graded Low", x + 190, y, graded.outputs[0])
+    low.inputs[1].default_value = (0.0, 0.0, 0.0)
+    # Above 1 only where the image itself is (HDR).
+    limit = _vector_math(group, "MAXIMUM", f"{prefix} Graded Limit", x + 190, y - 120, color_socket)
+    limit.inputs[1].default_value = (1.0, 1.0, 1.0)
+    return _vector_math(group, "MINIMUM", f"{prefix} Graded High", x + 380, y, low.outputs[0], limit.outputs[0]).outputs[0]
+
+
+def _graded_luma_average(group, inp, average_socket, prefix, x, y):
+    """Shift a neighborhood luminance average by the earlier color effects."""
+    center = _node(group, "ShaderNodeRGBToBW", f"{prefix} Center Luminance", x + 240, y)
+    current = _node(group, "ShaderNodeRGBToBW", f"{prefix} Input Luminance", x + 240, y - 120)
+    group.links.new(_source_center_color(group, inp, prefix, x, y), center.inputs[0])
+    group.links.new(inp.outputs["Color In"], current.inputs[0])
+    change = _math(group, "SUBTRACT", f"{prefix} Earlier Effects", x + 430, y, current.outputs[0], center.outputs[0])
+    return _math(group, "ADD", f"{prefix} Graded Average", x + 620, y, average_socket, change.outputs[0]).outputs[0]
 
 
 def _sample_source_luma(group, inp, radius_socket, ox, oy, prefix, x, y):
@@ -2380,9 +2437,11 @@ class _Graph:
         self._feed(node.inputs[0], color)
         return node.outputs[0]
 
-    def sample(self, uv, label="Sample"):
+    def sample(self, uv, label="Sample", interpolation="Linear"):
         x, y = self._place()
-        node = _source_image_node(self.group, f"{self.prefix} {label} {self.count}", x, y)
+        node = _source_image_node(
+            self.group, f"{self.prefix} {label} {self.count}", x, y, interpolation
+        )
         self._feed(node.inputs["Vector"], uv)
         return node.outputs["Color"], node.outputs["Alpha"]
 

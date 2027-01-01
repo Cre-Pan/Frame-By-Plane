@@ -736,6 +736,7 @@ FBP_EFFECT_REGISTRY = {
         "enabled_key": "fbp_effect_surface_conform", "builtin": True,
         "required_input_sockets": (
             "Target", "Subdivision", "Factor", "Offset", "Max Distance", "Shade Smooth",
+            "Method", "Soft Limit",
         ),
         "property_map": {
             "fbp_surface_conform_target": "Target",
@@ -744,6 +745,8 @@ FBP_EFFECT_REGISTRY = {
             "fbp_surface_conform_offset": "Offset",
             "fbp_surface_conform_max_distance": "Max Distance",
             "fbp_surface_conform_shade_smooth": "Shade Smooth",
+            "fbp_surface_conform_method": "Method",
+            "fbp_surface_conform_soft_limit": "Soft Limit",
         },
         "extra_properties": (
             "fbp_surface_conform_playback_subdivision",
@@ -759,7 +762,7 @@ FBP_EFFECT_REGISTRY = {
         },),
         "evolve_property": "fbp_surface_conform_offset", "evolve_amount": 0.02,
         "supports_seed": True,
-        "description": "Triangulate and non-destructively conform an aspect-balanced plane to the closest target surface while preserving its UV texture.",
+        "description": "Lay the plane on another object's surface without changing either of them: project it straight on, or wrap it to the closest points.",
     },
     FBP_EFFECT_ACCORDION_FOLD: {
         "label": "Accordion Fold", "icon": "MOD_SIMPLEDEFORM", "kind": "GEOMETRY",
@@ -2573,7 +2576,7 @@ FBP_EFFECT_METADATA = {
     FBP_EFFECT_IMAGE_RELIEF: ("3D", "HEAVY", "Displace an aspect-balanced triangular grid from luminance, shadows, saturation or a custom depth image. Point budget remains close to the former square grid."),
     FBP_EFFECT_GLASS: ("3D", "MEDIUM", "Raycast a triangle grid or impact rings onto the plane and move each triangle as one piece. Cost grows with Pieces and doubles with Thickness."),
     FBP_EFFECT_CRYSTAL: ("3D", "HEAVY", "Build an exact-cut rounded alpha relief. Adaptive refinement spends the requested edge density on the painted alpha region instead of the transparent canvas; Roundness Passes remain iterative."),
-    FBP_EFFECT_SURFACE_CONFORM: ("3D", "HEAVY", "Project an aspect-balanced triangular grid through one nearest-surface sample per point. Remesh level has the strongest performance impact."),
+    FBP_EFFECT_SURFACE_CONFORM: ("3D", "HEAVY", "Lay an aspect-balanced triangular grid on the target surface. Remesh level has the strongest performance impact."),
     FBP_EFFECT_ACCORDION_FOLD: ("3D", "MEDIUM", "Fold an aspect-balanced triangular grid with an animatable profile. Playback and render use independent remesh quality."),
     FBP_EFFECT_SCULPT_WAVES: ("3D", "MEDIUM", "Sculpt an aspect-balanced triangular grid with radial, moiré or spiral fields. Remesh level controls most of the cost."),
     FBP_EFFECT_KINETIC_TILES: ("3D", "MEDIUM", "Split an aspect-balanced grid into near-square individually extruded tiles. Remesh level controls tile count and evaluation cost."),
@@ -2817,6 +2820,59 @@ def fbp_refresh_custom_effect_registry(force=False):
         for effect_id in custom_ids:
             _FBP_CUSTOM_EFFECT_MISS_CACHE.pop(effect_id, None)
     return custom_ids
+
+
+# Color effects that read the layer image again instead of only the color they
+# receive. A shader cannot sample its input next to the current pixel, so one of
+# these evaluated late discards every color effect evaluated before it. They run
+# first, whatever their row: smoothing effects, then effects that redraw the
+# image in cells. Inside each rank the stack order still counts.
+FBP_SOURCE_READING_EFFECT_RANKS = {
+    FBP_EFFECT_DEPTH_BLUR: 0,
+    FBP_EFFECT_GAUSSIAN_BLUR: 0,
+    FBP_EFFECT_DIRECTIONAL_BLUR: 0,
+    FBP_EFFECT_TRIANGLE_BLUR: 0,
+    FBP_EFFECT_TILT_SHIFT: 0,
+    FBP_EFFECT_OIL_PAINT: 0,
+    FBP_EFFECT_STAINED_GLASS: 1,
+    FBP_EFFECT_DOT_MATRIX: 1,
+    FBP_EFFECT_RGB_PIXELS: 1,
+    FBP_EFFECT_ASCII_MATRIX: 1,
+    FBP_EFFECT_ASCII: 1,
+}
+
+
+# Values a newly added effect starts from instead of the property default, which
+# has to stay what saved files were made with.
+FBP_EFFECT_START_VALUES = {
+    # With no offset every flat area sits exactly on the cutoff and turns grey.
+    FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_offset": -0.05},
+}
+
+
+# Settings measured in source-image pixels, with the height of the image (its
+# shorter side) their default was made for. A newly added effect and the
+# built-in presets scale them on larger images, so the same look does not
+# shrink away in Full HD and 4K.
+FBP_PIXEL_SIZE_PROPERTIES = {
+    FBP_EFFECT_DEPTH_BLUR: {"fbp_depth_blur_manual_radius": 540, "fbp_depth_blur_max_radius": 540},
+    FBP_EFFECT_GAUSSIAN_BLUR: {"fbp_gaussian_blur_radius_x": 540, "fbp_gaussian_blur_radius_y": 540},
+    FBP_EFFECT_DIRECTIONAL_BLUR: {"fbp_directional_blur_distance": 540},
+    FBP_EFFECT_TRIANGLE_BLUR: {"fbp_triangle_blur_radius": 540},
+    FBP_EFFECT_TILT_SHIFT: {"fbp_tilt_shift_radius": 540},
+    FBP_EFFECT_UNSHARP_MASK: {"fbp_unsharp_radius": 540},
+    FBP_EFFECT_OIL_PAINT: {"fbp_oil_paint_radius": 540},
+    FBP_EFFECT_EDGE_DETECT: {"fbp_edge_detect_width": 540},
+    FBP_EFFECT_INK: {"fbp_ink_width": 540},
+    FBP_EFFECT_EDGE_WORK: {"fbp_edge_work_radius": 1080, "fbp_edge_work_thickness": 1080},
+    FBP_EFFECT_PENCIL_SKETCH: {"fbp_pencil_sketch_radius": 540},
+    FBP_EFFECT_POSTER_EDGES: {"fbp_poster_edges_width": 540},
+    FBP_EFFECT_ADAPTIVE_THRESHOLD: {"fbp_adaptive_threshold_radius": 540},
+    FBP_EFFECT_EMBOSS: {"fbp_emboss_distance": 540},
+    FBP_EFFECT_CHROMATIC_ABERRATION: {"fbp_chromatic_aberration_distance": 540},
+    FBP_EFFECT_RISO_PRINT: {"fbp_riso_misregistration": 540, "fbp_riso_dot_size": 540},
+    FBP_EFFECT_DITHER: {"fbp_dither_size": 540},
+}
 
 
 FBP_SHADER_STAGE_ORDER = {
