@@ -175,6 +175,53 @@ def case_bad_file():
         _check("bad file raises", True)
 
 
+def case_same_names_and_nested_groups():
+    """Two layers may share a name in other apps; a hidden nested group hides its layers."""
+    small = np.ones((4, 4, 4), dtype=np.float32)
+    xml = """<?xml version='1.0' encoding='UTF-8'?>
+<image version="0.0.3" w="8" h="8"><stack>
+  <stack name="Art"><stack name="Off" visibility="hidden"><layer name="Ink" src="a.png"/></stack>
+    <stack name="Faint" opacity="0.5"><layer name="Ink" src="a.png" opacity="0.5"/></stack>
+    <layer name="Ink" src="a.png"/></stack>
+  <layer name="Art" src="a.png"/>
+</stack></image>"""
+    path = os.path.join(TMP, "names.ora")
+    _write_ora(path, xml, {"a.png": ora.encode_png(small)})
+    document, _count = ora.import_ora(path)
+    names = [i.name for i in document.bie_layers]
+    _check("names: every layer has its own", names == ["Art", "Ink", "Ink 1", "Ink 2", "Art 1"], names)
+    state = [(i.visible, round(i.opacity, 3)) for i in document.bie_layers][1:4]
+    _check("nested group: hidden and opacity kept", state == [(False, 1.0), (True, 0.25), (True, 1.0)], state)
+
+
+def case_damaged_files():
+    """Cut short or damaged files give a message and leave no images behind."""
+    good = os.path.join(TMP, "good.ora")
+    ora.export_ora(_document(), good)
+    with zipfile.ZipFile(good) as archive:
+        contents = {name: archive.read(name) for name in archive.namelist()}
+    path = os.path.join(TMP, "damaged.ora")
+    layer = contents["data/layer001.png"]
+    xml = contents.pop("stack.xml")
+    contents["data/layer001.png"] = layer[: len(layer) // 3][:20]
+    _write_ora(path, xml, {k: v for k, v in contents.items() if k != "mimetype"})
+    data = open(good, "rb").read()
+    offset = data.find(b"stack.xml") + len(b"stack.xml")
+    broken = os.path.join(TMP, "broken.ora")
+    with open(broken, "wb") as stream:  # the packed stack.xml itself is damaged
+        stream.write(data[:offset] + b"\xff" * 40 + data[offset + 40:])
+    skipped = []
+    document, count = ora.import_ora(path, skipped=skipped)
+    _check("damaged layer: the others open", count == 3 and len(skipped) == 1, (count, skipped))
+    before = set(bpy.data.images.keys())
+    try:
+        ora.import_ora(broken)
+        _check("damaged file: raises", False)
+    except Exception as exc:
+        _check("damaged file: an error the operator reports", isinstance(exc, ora.READ_ERRORS), repr(exc))
+    _check("damaged file: nothing left behind", set(bpy.data.images.keys()) == before)
+
+
 def case_registration():
     _check("operators", hasattr(bpy.types, "BIE_OT_export_openraster") or hasattr(bpy.ops.bie, "export_openraster"))
     funcs = getattr(bpy.types.IMAGE_MT_image.draw, "_draw_funcs", ())
@@ -182,7 +229,7 @@ def case_registration():
 
 
 def main():
-    for case in (case_png_roundtrip, case_export_import, case_import_other_apps, case_bad_file, case_registration):
+    for case in (case_png_roundtrip, case_export_import, case_import_other_apps, case_bad_file, case_same_names_and_nested_groups, case_damaged_files, case_registration):
         try:
             case()
         except Exception:

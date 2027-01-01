@@ -24,6 +24,13 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Effect presets apply again:** most built-in presets (117 of 141, on every effect) changed nothing and answered "already applied", because a value such as 0.2 is read back from Blender as 0.2000000030.
 - **Effects no longer change place in the stack by themselves:** when image and mesh effects were mixed on a layer, an effect copied to other layers could move to another position at the next refresh, which changed the look of the layer.
 - **Recolor, Gradient Map and Gradient Light show all their settings with several layers selected:** their panel stopped at the Color Ramp with an error, and edits of the ramp were not copied to the other selected layers.
+- **Apply Effects, layers without Emission:** with the default EEVEE engine their baked images came out black. They now keep their colors, as with Cycles.
+- **Apply Effects, Opacity:** keyframed Opacity and Group Opacity acted twice after baking, so a layer at 40% dropped to 16%. Opacity is no longer written into the images: the layer keeps it, with its keyframes.
+- **Apply Effects changes only its own layer:** with several layers selected, the others lost their Start Frame, Playback mode and Opacity. The baked images also have no dithering noise.
+- **A layer with keyframed or Group Opacity accepts a new image sequence:** replacing its images, or Apply Effects, could fail and put the old sequence back.
+- **Transform Layer and Timing / Sequence Settings:** no more errors in Adjust Last Operation after the layer is deselected.
+- **Better Image Editor, OpenRaster:** a damaged file gives a clear message and leaves no half-read images; if only one layer is damaged, the others open and the message names it. Layers with the same name, which Krita allows, each get their own, and layers in a hidden or transparent nested group stay hidden or transparent.
+- **Better Grease Pencil, Round Corners:** points that already look smooth are left alone. Repeating the command multiplied the points of a stroke by up to 26 each time, until Blender stopped responding.
 - **Array and Kinetic Tiles no longer turn black in Cycles:** the transparency limit Frame By Plane raises for a render now counts every Array copy and every tile wall a ray can cross, also together, with Frame Stack or keyframed, up to Blender's maximum of 1024 (it stopped at 128). The image does not change where it was already right.
 - **Array no longer hides or ignores other mesh effects:** Array is now added above the other mesh effects, and a mesh effect added later goes right below it, so every copy shows it. Adding Kinetic Tiles, Sculpt Waves, Accordion Fold or Image Relief to a layer with Array made the layer disappear; those four now also keep the copies when Array is moved below them by hand, and in files saved that way.
 - **Array leaves out copies scaled down to nothing:** with a negative Scale Step and many copies they drew a trail of dots behind the stack.
@@ -48,6 +55,8 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 - **Faster first use of an effect:** the bundled effects library now holds the groups with their sequence timing, blur samples and panel inputs already set, instead of preparing them the first time each effect is used in a session. The first Gaussian Blur takes about 160 ms instead of 240 and the first Wind about 110 instead of 200; Wave Warp and Mesh Wiggle are about the same. Saved node layouts are also recognized after a restart.
 - **Crystal is much lighter:** the relief is refined before it is shaped instead of passing through a Subdivision Surface, which took about 90% of its time. On a 1280 × 720 drawing at the default viewport quality it evaluates in about 12 ms instead of 33, and with Back Thickness in about 20 ms instead of 170; at render quality with Back Thickness, in about 0.2 s instead of 0.8.
 - **Lighter effect stack refresh:** the stack order is read without rebuilding every effect's settings, and the layer's materials are scanned once per refresh instead of once per effect. On layers with seven effects, adding one takes about 60 ms instead of 80 and a refresh about 13 ms instead of 19.
+- **Faster timing edits in plane groups:** changing Start Frame, Duration or Playback of a layer with Group Opacity or keyframed Opacity no longer rebuilds its material. It takes about 5 ms instead of 75.
+- **Better Image Editor merges layers about three times faster without a GPU**, and saves OpenRaster files faster.
 
 ### Crystal
 

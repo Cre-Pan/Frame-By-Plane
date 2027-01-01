@@ -151,6 +151,14 @@ try:
     radii = [math.hypot(x - 0.5, y - 0.5) for x, y, _z in points]
     assert max(radii) - min(radii) < 1.0e-4, (min(radii), max(radii))
 
+    # Rounding again rounds only what still turns: the points do not multiply.
+    for _repeat in range(3):
+        bpy.ops.bgp.round_corners(width=0.5)
+    again = len(layer3.frames[0].drawing.strokes[0].points)
+    bpy.ops.bgp.round_corners(width=0.5)
+    settled = len(layer3.frames[0].drawing.strokes[0].points)
+    assert settled == again < 400, (again, settled)
+
     print("FBPTEST gp round corners: PASS")
 except Exception:
     traceback.print_exc()
