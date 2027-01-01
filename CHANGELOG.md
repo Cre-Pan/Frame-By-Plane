@@ -21,6 +21,14 @@ Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updat
 
 - **Bloom has a real glow:** it only tinted the bright areas. Now the light of the highlights spreads around them and past the edges of the drawing, in Cycles and EEVEE. New Size and Samples settings and three presets (Soft Glow, Neon, Street Lamp). Glow Color tints the color of the highlights instead of replacing it, and Threshold follows the brightness the eye sees. The glow fades out before the picture border, so a drawing close to it shows no straight cut. Bloom already on saved layers is updated when the file opens and keeps its settings and keyframes; the look changes, because the glow is new. The glow reads the original picture: color effects evaluated before Bloom stay visible but do not recolor it.
 
+### Surface Conform
+
+- **It works as soon as you choose the target:** added without a target, the effect was saved as if it had been hidden, so choosing the target did nothing and switching the eye back on left the render off. The same could happen to Accordion Fold, Sculpt Waves and the other mesh effects that pause while their strength is zero.
+- **Project, the new default Method:** the plane is laid straight onto the surface and the drawing keeps its proportions from the front. Nearest wraps it to the closest points as before; layers in saved files keep it.
+- **Clean outline:** the drawing no longer cuts through round or sharp targets between its points, and Nearest no longer gets a ragged outline on faceted ones.
+- **Soft Limit** fades the plane back to flat before Max Distance instead of cutting it off. Targets can also be instances, and a target picked in the Modifiers tab is no longer discarded.
+- New layers start at Viewport 5, Playback 4 and Render 6. Like other defaults, this also applies to saved layers whose quality was never changed.
+
 ### Performance
 
 - **Adding effects is about three times faster:** in the 60-layer profile scene a Gaussian Blur takes about 50-60 ms instead of 180 and a Wave Warp about 20 ms instead of 50. The sequence timing and the unused blur samples are set once on the effect's template instead of on every copy, and the effect's row in the Modifiers panel is copied from an identical, unedited one instead of being rebuilt input by input.
