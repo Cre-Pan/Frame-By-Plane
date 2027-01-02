@@ -52,6 +52,8 @@ from .runtime import FBP_DATA_ERRORS, fbp_undo_guard_active, fbp_warn
 
 LAYERS_DIRNAME = "+Livelli"
 MANIFEST_NAME = "fbp_layers.json"
+MANIFEST_BACKUP_NAME = "fbp_layers.backup.json"
+MANIFEST_DAMAGED_NAME = "fbp_layers.damaged.json"
 COMPOSITE_DIRNAME = ".composito"
 COMPOSITE_INDEX_NAME = "fbp_composite.json"
 TRASH_DIRNAME = ".cestino"
@@ -59,11 +61,14 @@ ORIGINAL_DIRNAME = "Originale"
 MASK_DIRNAME = "mask"
 MANIFEST_VERSION = 1
 LAYER_FILE_EXT = ".png"
-COMPOSITE_REVISION = 1
+COMPOSITE_REVISION = 2
 
 _MODULE_SUFFIX = "paint_layers"
 _SYNCING = set()
 _SESSION = {}
+# Drawings whose file could not be written: path -> RGBA bytes, or None when the
+# file had to be removed. Tried again at every save, kept until Blender closes.
+_UNSAVED = {}
 _PREVIEW_MATERIAL = "FBP_PaintLayers_Preview"
 # Session description kept on the preview material, so Undo/Redo bring it back.
 _SESSION_STATE_KEY = "fbp_paint_layers_session"
@@ -130,19 +135,55 @@ def _clean_layer(raw):
     }
 
 
-def read_manifest(layers_dir):
-    """Return the manifest of ``layers_dir``; missing or broken -> empty one.
-
-    Layer order is top first, as the panel shows it.
-    """
-    path = os.path.join(str(layers_dir or ""), MANIFEST_NAME)
-    manifest = _default_manifest()
+def _read_manifest_file(path):
+    """The JSON object in ``path``, ``None`` when missing. Raises when damaged."""
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
-    except (OSError, ValueError):
-        return manifest
+    except FileNotFoundError:
+        return None
     if not isinstance(data, dict):
+        raise ValueError(f"{os.path.basename(path)} is not a layer list")
+    return data
+
+
+def _recovered_manifest(layers_dir):
+    """Layer list of a damaged ``fbp_layers.json``: its backup plus the folders."""
+    try:
+        backup = _read_manifest_file(os.path.join(layers_dir, MANIFEST_BACKUP_NAME)) or {}
+    except (OSError, ValueError):
+        backup = {}
+    try:
+        with os.scandir(layers_dir) as entries:
+            folders = sorted(entry.name for entry in entries if entry.is_dir())
+    except OSError:
+        folders = []
+    listed = backup.get("layers") if isinstance(backup.get("layers"), list) else []
+    layers = [raw for raw in listed if isinstance(raw, dict) and raw.get("folder") in folders]
+    known = {raw["folder"] for raw in layers}
+    added = [
+        {"folder": name, "mask": os.path.isdir(os.path.join(layers_dir, name, MASK_DIRNAME))}
+        for name in folders if name not in known
+    ]
+    original = backup.get("original")
+    if not isinstance(original, dict):
+        original = {"mask": os.path.isdir(os.path.join(layers_dir, ORIGINAL_DIRNAME, MASK_DIRNAME))}
+    return {"original": original, "layers": added + layers}
+
+
+def read_manifest(layers_dir):
+    """Return the validated manifest (empty defaults when missing).
+
+    Layer order is top first, as the panel shows it. A damaged file never
+    reads as an empty list: the layers come from the backup and the folders.
+    """
+    manifest = _default_manifest()
+    try:
+        data = _read_manifest_file(os.path.join(str(layers_dir or ""), MANIFEST_NAME))
+    except (OSError, ValueError) as exc:
+        _warn(f"{MANIFEST_NAME} cannot be read: using the layers found in {layers_dir}", exc)
+        data = _recovered_manifest(layers_dir)
+    if data is None:
         return manifest
     original = data.get("original") if isinstance(data.get("original"), dict) else {}
     manifest["original"] = {
@@ -167,6 +208,12 @@ def write_manifest(layers_dir, manifest):
         "original": dict(manifest.get("original") or {}),
         "layers": [dict(layer) for layer in manifest.get("layers", [])],
     }
+    try:
+        if _read_manifest_file(path) is not None:
+            shutil.copyfile(path, os.path.join(layers_dir, MANIFEST_BACKUP_NAME))
+    except ValueError:
+        # Keep the damaged list beside the new one instead of overwriting it.
+        os.replace(path, os.path.join(layers_dir, MANIFEST_DAMAGED_NAME))
     with open(temp, "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False, indent=2)
     os.replace(temp, path)
@@ -174,6 +221,47 @@ def write_manifest(layers_dir, manifest):
 
 def manifest_has_content(manifest):
     return bool(manifest.get("layers")) or bool((manifest.get("original") or {}).get("mask"))
+
+
+def retouch_rename_pairs(source_directory, sources, targets):
+    """``(old, new)`` paths of the retouch files of drawings being renamed.
+
+    Layers and masks are matched to a drawing by name, so they must be renamed
+    with it. Hidden folders (merged frames, trash) are left alone.
+    """
+    layers_dir = layers_dir_for(source_directory)
+    pairs = []
+    for root, folders, files in os.walk(layers_dir):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        if root == layers_dir:
+            continue
+        present = set(files)
+        for source, target in zip(sources, targets, strict=True):
+            old, new = (
+                os.path.splitext(os.path.basename(path))[0] + LAYER_FILE_EXT for path in (source, target)
+            )
+            if old in present and old != new:
+                pairs.append((os.path.join(root, old), os.path.join(root, new)))
+    return pairs
+
+
+def rename_blocker(source_directory):
+    """Why the drawings of a folder cannot be renamed now, or ``""``."""
+    layers_dir = layers_dir_for(source_directory)
+    if _SESSION and _same_path(_SESSION.get("layers_dir", ""), layers_dir):
+        return "Finish Retouch before renaming the drawings"
+    save_unsaved_drawings()
+    if any(_inside(path, layers_dir) for path in _UNSAVED):
+        return "Some retouched drawings are not saved yet: check the disk, then save the file"
+    return ""
+
+
+def _same_path(first, second):
+    return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+
+
+def _inside(path, folder):
+    return os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(folder)) + os.sep)
 
 
 def unique_layer_folder(layers_dir, manifest, base="Livello"):
@@ -219,7 +307,7 @@ def _oiio():
 
 
 def read_rgba(path, size=None):
-    """Read ``path`` as float RGBA, top row first, values as stored in the file.
+    """Read ``path`` as straight-alpha float RGBA, top row first.
 
     ``size`` = ``(width, height)`` resizes a file of another size. Returns
     ``None`` when the file is missing or unreadable.
@@ -229,8 +317,12 @@ def read_rgba(path, size=None):
     oiio = _oiio()
     np = _np()
     try:
-        buf = oiio.ImageBuf(str(path))
+        # By default OpenImageIO multiplies the colors by the alpha.
+        config = oiio.ImageSpec()
+        config.attribute("oiio:UnassociatedAlpha", 1)
+        buf = oiio.ImageBuf(str(path), 0, 0, config)
         spec = buf.spec()
+        premultiplied = not spec.get_int_attribute("oiio:UnassociatedAlpha")
         if spec.width <= 0 or spec.height <= 0:
             return None
         if size and (spec.width, spec.height) != tuple(size):
@@ -260,6 +352,10 @@ def read_rgba(path, size=None):
         rgba[:, :, :3] = pixels[:, :, :3]
         if channels >= 4:
             rgba[:, :, 3] = pixels[:, :, 3]
+    if premultiplied and channels in {2, 4}:
+        # Formats that always store multiplied colors, such as OpenEXR.
+        alpha = rgba[:, :, 3:4]
+        rgba[:, :, :3] /= np.where(alpha > 1e-6, alpha, 1.0)
     return rgba
 
 
@@ -382,6 +478,9 @@ def write_rgba(path, rgba, *, like=None):
     if extension in {".jpg", ".jpeg", ".bmp"}:
         channels = 3
         data = rgba[:, :, :3] * rgba[:, :, 3:4]
+    elif extension == ".exr":
+        data = rgba.copy()
+        data[:, :, :3] *= rgba[:, :, 3:4]
     pixel_format = oiio.UINT8
     if like:
         try:
@@ -394,18 +493,27 @@ def write_rgba(path, rgba, *, like=None):
         except Exception:
             pixel_format = oiio.UINT8
     spec = oiio.ImageSpec(int(width), int(height), channels, pixel_format)
+    if channels == 4 and extension != ".exr":
+        spec.attribute("oiio:UnassociatedAlpha", 1)
     buf = oiio.ImageBuf(spec)
     buf.set_pixels(oiio.ROI(0, int(width), 0, int(height), 0, 1, 0, channels), np.ascontiguousarray(np.clip(data, 0.0, 1.0), dtype=np.float32))
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     temp = os.path.join(folder, f".{os.path.splitext(os.path.basename(path))[0]}.tmp_{os.getpid()}{extension}")
-    if not buf.write(temp):
-        try:
-            os.remove(temp)
-        except OSError:
-            pass
-        raise OSError(f"Could not write {path}: {buf.geterror()}")
-    os.replace(temp, path)
+    try:
+        if not buf.write(temp):
+            raise OSError(f"Could not write {path}: {buf.geterror()}")
+        os.replace(temp, path)
+    except OSError:
+        _remove_file(temp)
+        raise
+
+
+def _remove_file(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _link_or_copy(source, target):
@@ -1062,6 +1170,55 @@ def _target_layer(rig):
     return item, target
 
 
+def _read_painted(path, size):
+    """The layer or mask in ``path``, with the strokes that could not be saved."""
+    if path not in _UNSAVED:
+        return read_rgba(path, size)
+    data = _UNSAVED[path]
+    if data is None:
+        return None
+    if (data.shape[1], data.shape[0]) != tuple(size):
+        return read_rgba(path, size)
+    return data.astype(_np().float32) / 255.0
+
+
+def unsaved_count():
+    return len(_UNSAVED)
+
+
+def _forget_unsaved(folder):
+    for path in [path for path in _UNSAVED if _inside(path, folder)]:
+        del _UNSAVED[path]
+
+
+def _canvas_is_dirty():
+    image = bpy.data.images.get(_SESSION.get("images", {}).get("canvas", ""))
+    return image is not None and bool(image.is_dirty)
+
+
+def save_unsaved_drawings():
+    """Try again to write the retouched drawings whose save failed."""
+    np = _np()
+    for path, data in list(_UNSAVED.items()):
+        if path == _SESSION.get("canvas_path") and _canvas_is_dirty():
+            continue  # The image being painted is newer.
+        try:
+            if data is not None:
+                write_rgba(path, data.astype(np.float32) / 255.0)
+            elif os.path.isfile(path):
+                os.remove(path)
+        except (OSError, RuntimeError) as exc:
+            _warn(f"Could not save {path}", exc)
+            continue
+        del _UNSAVED[path]
+        for obj in bpy.data.objects:
+            if getattr(obj, "fbp_plane_target", None) is None:
+                continue
+            layers_dir = rig_layers_dir(obj)
+            if layers_dir and _inside(path, layers_dir):
+                _request_refresh(obj.name)
+
+
 def _session_layers(rig, basename):
     """Images for the preview of ``basename``: below, content, mask, clip, above."""
     np = _np()
@@ -1078,7 +1235,7 @@ def _session_layers(rig, basename):
     layers_top_first = manifest["layers"]
     if target == 'ORIGINAL_MASK':
         mask_path = original_mask_file(layers_dir, basename)
-        mask = read_rgba(mask_path, size)
+        mask = _read_painted(mask_path, size)
         content = original_raw
         content_alpha_now = original_raw[:, :, 3] * (mask_values(mask) if mask is not None else 1.0)
         above_stack = _load_stack(layers_dir, list(reversed(layers_top_first)), basename, size)
@@ -1097,9 +1254,9 @@ def _session_layers(rig, basename):
     below, clip_base = compose_stack(original, original[:, :, 3].copy(), _load_stack(layers_dir, below_layers, basename, size))
     layer = layers_top_first[position]
     content_path = layer_file(layers_dir, layer["folder"], basename)
-    content = read_rgba(content_path, size)
+    content = _read_painted(content_path, size)
     mask_path = layer_file(layers_dir, layer["folder"], basename, mask=True)
-    mask = read_rgba(mask_path, size) if layer.get("mask") else None
+    mask = _read_painted(mask_path, size) if layer.get("mask") else None
     visible_layer = dict(layer, visible=True)
     alpha_now = layer_alpha(content, visible_layer, mask) if content is not None else np.zeros(original.shape[:2], np.float32)
     if layer.get("clip"):
@@ -1146,8 +1303,29 @@ def _release_retired_images():
     _RETIRED_IMAGES[:] = keep
 
 
+def _save_image(image, path):
+    """Save through a temporary file: a failed write keeps the previous one."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    temp = os.path.join(folder, f".{os.path.splitext(os.path.basename(path))[0]}.tmp_{os.getpid()}{LAYER_FILE_EXT}")
+    try:
+        image.filepath_raw = temp
+        image.file_format = 'PNG'
+        image.save()
+        os.replace(temp, path)
+    except (OSError, RuntimeError):
+        _remove_file(temp)
+        raise
+    finally:
+        image.filepath_raw = path
+
+
 def _save_session_target():
-    """Write the painted layer or mask of the current drawing. Returns basename."""
+    """Write the painted layer or mask of the current drawing. Returns basename.
+
+    When the file cannot be written the pixels stay in ``_UNSAVED``.
+    """
+    save_unsaved_drawings()
     basename = _SESSION.get("basename", "")
     canvas_name = _SESSION.get("images", {}).get("canvas", "")
     path = _SESSION.get("canvas_path", "")
@@ -1169,13 +1347,12 @@ def _save_session_target():
             if os.path.isfile(path):
                 os.remove(path)
         else:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            image.filepath_raw = path
-            image.file_format = 'PNG'
-            image.save()
+            _save_image(image, path)
     except (OSError, RuntimeError) as exc:
-        _warn(f"Could not save {path}", exc)
+        _UNSAVED[path] = None if empty else np.rint(np.clip(pixels, 0.0, 1.0) * 255.0).astype(np.uint8)
+        _warn(f"Could not save {path}: the drawing stays in memory and is saved again later", exc)
         return ""
+    _UNSAVED.pop(path, None)
     _SESSION.setdefault("touched", set()).add(basename)
     return basename
 
@@ -1674,9 +1851,12 @@ def fbp_paint_layers_frame_change(_scene, _depsgraph=None):
 
 @persistent
 def fbp_paint_layers_save_pre(*_args):
-    if _SESSION:
+    if _SESSION or _UNSAVED:
         try:
-            _save_session_target()
+            if _SESSION:
+                _save_session_target()
+            else:
+                save_unsaved_drawings()
         except Exception as exc:
             _warn("Could not save the retouch layer before saving the file", exc)
 
@@ -1798,6 +1978,7 @@ def remove_layer(rig, index):
         move_to_trash(layers_dir, folder)
     except OSError as exc:
         return f"Cannot move the layer to {TRASH_DIRNAME}: {exc}"
+    _forget_unsaved(os.path.join(layers_dir, folder))
     key = rig.as_pointer()
     _SYNCING.add(key)
     try:
@@ -1829,6 +2010,7 @@ def set_mask(rig, index, enable):
             os.makedirs(os.path.join(layers_dir, relative), exist_ok=True)
         else:
             move_to_trash(layers_dir, relative)
+            _forget_unsaved(os.path.join(layers_dir, relative))
     except OSError as exc:
         return str(exc)
     _SYNCING.add(key)
@@ -2049,6 +2231,11 @@ class FBP_OT_PaintLayersEdit(_RigOperator, bpy.types.Operator):
         rig = _context_rig(context)
         if session_active(rig):
             finish_session(context)
+            if _UNSAVED:
+                self.report({'WARNING'}, (
+                    f"{len(_UNSAVED)} retouched drawing(s) could not be written. They stay in memory: "
+                    "check the disk, then save the file before closing Blender"
+                ))
             return {'FINISHED'}
         if rig.fbp_paint_target == 'LAYER':
             item, _target = _target_layer(rig)

@@ -162,6 +162,12 @@ def draw_layers_panel(layout, context):
     )
     row.operator("fbp.paint_layers_refresh", text="", icon='FILE_REFRESH')
 
+    if pl.unsaved_count():
+        warning = layout.column(align=True)
+        warning.alert = True
+        warning.label(text=f"{pl.unsaved_count()} drawing(s) not saved: check the disk,", icon='ERROR')
+        warning.label(text="then save the file before closing Blender", icon='BLANK1')
+
     basename = pl.current_drawing(rig)
     info = layout.row()
     info.enabled = False

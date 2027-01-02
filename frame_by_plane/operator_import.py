@@ -2925,7 +2925,7 @@ class FBP_OT_RenameSequenceForBlender(Operator):
             "finalized_at": "",
             "note": "Blender Undo cannot restore filesystem names. Rename target back to source to roll back.",
             "files": [
-                {"source": os.path.basename(source), "target": os.path.basename(target)}
+                {"source": os.path.relpath(source, directory), "target": os.path.relpath(target, directory)}
                 for source, target in zip(sources, targets, strict=True)
             ],
         }
@@ -3057,19 +3057,28 @@ class FBP_OT_RenameSequenceForBlender(Operator):
             for index in range(len(abs_sources))
         ]
 
-        norm_sources = {self._normalized_path(path) for path in abs_sources}
-        for target in targets:
-            norm_target = self._normalized_path(target)
-            if os.path.exists(target) and norm_target not in norm_sources:
-                return False, f"Target already exists: {os.path.basename(target)}"
-
         if [self._normalized_path(p) for p in abs_sources] == [self._normalized_path(p) for p in targets]:
             return False, "Files are already using the requested pattern"
+
+        # Retouch layers and masks belong to a drawing by name: rename them too.
+        from .paint_layers import rename_blocker, retouch_rename_pairs
+        blocker = rename_blocker(directory)
+        if blocker:
+            return False, blocker
+        retouch_pairs = retouch_rename_pairs(directory, abs_sources, targets)
+        disk_sources = abs_sources + [old for old, _new in retouch_pairs]
+        disk_targets = targets + [new for _old, new in retouch_pairs]
+
+        norm_sources = {self._normalized_path(path) for path in disk_sources}
+        for target in disk_targets:
+            norm_target = self._normalized_path(target)
+            if os.path.exists(target) and norm_target not in norm_sources:
+                return False, f"Target already exists: {os.path.relpath(target, directory)}"
 
         manifest_path = ""
         if self.write_rename_manifest:
             manifest_path, manifest_error = self._write_rename_manifest(
-                directory, abs_sources, targets
+                directory, disk_sources, disk_targets
             )
             if manifest_error:
                 return False, f"Could not write rollback manifest; no files renamed: {manifest_error}"
@@ -3137,9 +3146,9 @@ class FBP_OT_RenameSequenceForBlender(Operator):
             rollback_errors = []
             rollback_stamp = str(int(time.time() * 1000))
             rollback_pairs = []
-            for index, (target, source) in enumerate(zip(targets, abs_sources, strict=True)):
+            for index, (target, source) in enumerate(zip(disk_targets, disk_sources, strict=True)):
                 tmp = os.path.join(
-                    directory,
+                    os.path.dirname(target),
                     f".fbp_rollback_{rollback_stamp}_{index}_{os.path.basename(target)}",
                 )
                 try:
@@ -3157,15 +3166,15 @@ class FBP_OT_RenameSequenceForBlender(Operator):
             return rollback_errors
 
         stamp = str(int(time.time() * 1000))
-        temps = [os.path.join(directory, f".fbp_tmp_{stamp}_{i}_{os.path.basename(src)}") for i, src in enumerate(abs_sources)]
+        temps = [os.path.join(os.path.dirname(src), f".fbp_tmp_{stamp}_{i}_{os.path.basename(src)}") for i, src in enumerate(disk_sources)]
 
         moved_to_temp = []
         moved_to_target = []
         try:
-            for src, tmp in zip(abs_sources, temps, strict=True):
+            for src, tmp in zip(disk_sources, temps, strict=True):
                 os.rename(src, tmp)
                 moved_to_temp.append((tmp, src))
-            for tmp, target in zip(temps, targets, strict=True):
+            for tmp, target in zip(temps, disk_targets, strict=True):
                 os.rename(tmp, target)
                 moved_to_target.append((target, tmp))
         except Exception as exc:
