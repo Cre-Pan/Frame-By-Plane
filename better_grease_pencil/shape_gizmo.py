@@ -369,9 +369,6 @@ class Target:
     def local_to_world(self, q):
         return self.plane.to3d(h_apply(self.h, q))
 
-    def world_to_local(self, point):
-        return h_apply(self.h.inverted_safe(), self.plane.to2d(point))
-
     def copy(self):
         other = Target()
         other.__dict__.update(self.__dict__)

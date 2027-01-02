@@ -28,7 +28,7 @@ Drawing tools for Grease Pencil, split out of Frame By Plane 10.
   the drawing turns towards the next pose a little more at each frame, so a swinging arm moves on
   an arc and keeps its length (a straight blend of the points shortens it). Step (1 on ones, 2 on
   twos) and Easing in the redo panel; the in-betweens are breakdown keyframes, replaced when made
-  again, and the two poses must have the same strokes (one posed from a copy of the other).
+  again (a breakdown drawn or posed by hand stays, and counts as a pose), and the two poses must have the same strokes (one posed from a copy of the other).
   Header: Falloff, Along Lines, Active/All Layers, Only Selected (Edit Mode), New Keyframe, Show
   Pins, Clear Pins, In-betweens.
 * **Round Corners**: `Ctrl+B` in Edit Mode rounds the selected corners of the strokes.

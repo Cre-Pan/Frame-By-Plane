@@ -207,7 +207,7 @@
 "Strength of the gradual transition into direct cursor mapping outside the exact inner zone": "正確な内側ゾーンの外側で、直接カーソルマッピングへ徐々に移行する強さ",
 "Stretch or squeeze the animation between two frames to a new length: keys, Grease Pencil frames and markers inside move with it, everything after it follows": "2つのフレーム間のアニメーションを新しい長さに伸縮します: 内部のキー、グリースペンシルフレーム、マーカーも移動し、後のものも追従します",
 "Tag Color": "タグの色",
-"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter": "現在のフレームの後のフレームを取り除きます: そこにあるキー、グリースペンシルフレーム、マーカーは削除され、後のものは前へ移動し、シーンが短くなります",
+"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter. A drawing still shown after them stays": "現在のフレームの後のフレームを取り除きます: そこにあるキー、グリースペンシルフレーム、マーカーは削除され、後のものは前へ移動し、シーンが短くなります。その後もまだ表示される描画は残ります",
 "Tap < Pins the Bar": "< をタップでバーを固定",
 "Text": "テキスト",
 "Text Color": "テキストカラー",

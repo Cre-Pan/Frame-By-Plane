@@ -705,6 +705,65 @@ def test_playback_buttons_skip_frame_by_plane_wrapper():
         buttons._patch_playback_controls()
 
 
+def case_bookmark_deleted_next_to_marker():
+    """Deleting a bookmark leaves another marker on its frame alone."""
+    scrub = importlib.import_module(f"{PACKAGE}.scrub_bar")
+    scene = bpy.data.scenes.new("Bookmarks")
+    bookmark = scene.timeline_markers.new("\u2726 - Note", frame=10)
+    scrub.reconcile_scrub_bookmarks(scene)
+    scene.timeline_markers.new("Camera B", frame=10)
+    scene.timeline_markers.remove(bookmark)
+    records = scrub.scrub_bookmark_records(scene)
+    names = [marker.name for marker in scene.timeline_markers]
+    _check("bookmarks: a plain marker on the same frame stays plain", names == ["Camera B"] and not records, (names, records))
+    bpy.data.scenes.remove(scene)
+
+
+def case_scrub_clipboard_survives_undo():
+    scrub = importlib.import_module(f"{PACKAGE}.scrub_bar")
+    classes = (scrub.BTL_OT_CopyGreasePencilScrubKeyframes, scrub.BTL_OT_PasteGreasePencilScrubKeyframes)
+    added = [cls for cls in classes if not cls.is_registered]
+    for cls in added:
+        bpy.utils.register_class(cls)
+    try:
+        data = bpy.data.grease_pencils.new("Clip")
+        obj = bpy.data.objects.new("Clip", data)
+        bpy.context.scene.collection.objects.link(obj)
+        bpy.context.view_layer.objects.active = obj
+        for name in ("Clip A", "Clip B"):
+            data.materials.append(bpy.data.materials.new(name))
+        layer = data.layers.new("Lines")
+        for number in (1, 5):
+            frame = layer.frames.new(number)
+            frame.drawing.add_strokes([number + 1])
+            frame.drawing.strokes[0].material_index = 1
+            frame.select = True
+        materials = len(bpy.data.materials)
+        bpy.ops.ed.undo_push(message="one")
+        bpy.context.scene.frame_set(3)
+        bpy.ops.ed.undo_push(message="two")
+        _check("clipboard: copy", bpy.ops.btl.copy_grease_pencil_scrub_keyframes() == {"FINISHED"})
+        for attempt in (20, 30):
+            bpy.ops.ed.undo()
+            bpy.context.scene.frame_set(attempt)
+            _check("clipboard: paste after Undo", bpy.ops.btl.paste_grease_pencil_scrub_keyframes() == {"FINISHED"})
+            layer = bpy.data.objects["Clip"].data.layers["Lines"]
+            pasted = {
+                frame.frame_number: (len(frame.drawing.strokes[0].points), frame.drawing.strokes[0].material_index)
+                for frame in layer.frames if frame.frame_number >= 20
+            }
+            _check("clipboard: same drawings and materials", pasted == {attempt: (2, 1), attempt + 4: (6, 1)}, pasted)
+            bpy.ops.ed.undo_push(message="pasted")
+        _check("clipboard: no materials brought along", len(bpy.data.materials) == materials, len(bpy.data.materials))
+        _check("clipboard: no library left", not len(bpy.data.libraries), list(bpy.data.libraries))
+        path = scrub._SCRUB_FRAME_CLIPBOARD["path"]
+        scrub._clear_scrub_frame_clipboard()
+        _check("clipboard: its file is removed", bool(path) and not os.path.exists(path), path)
+    finally:
+        for cls in added:
+            bpy.utils.unregister_class(cls)
+
+
 def main():
     cases = (
         test_scrub_bar_regressions,
@@ -718,6 +777,8 @@ def main():
         case_migration,
         case_translations,
         case_header_draw,
+        case_bookmark_deleted_next_to_marker,
+        case_scrub_clipboard_survives_undo,
         case_lifecycle,
     )
     for case in cases:
