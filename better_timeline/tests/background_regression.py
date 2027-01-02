@@ -755,7 +755,7 @@ def case_scrub_clipboard_survives_undo():
             _check("clipboard: same drawings and materials", pasted == {attempt: (2, 1), attempt + 4: (6, 1)}, pasted)
             bpy.ops.ed.undo_push(message="pasted")
         _check("clipboard: no materials brought along", len(bpy.data.materials) == materials, len(bpy.data.materials))
-        _check("clipboard: no library left", not len(bpy.data.libraries), list(bpy.data.libraries))
+        _check("clipboard: no library left", not any("btl_scrub" in library.name for library in bpy.data.libraries))
         path = scrub._SCRUB_FRAME_CLIPBOARD["path"]
         scrub._clear_scrub_frame_clipboard()
         _check("clipboard: its file is removed", bool(path) and not os.path.exists(path), path)

@@ -979,6 +979,9 @@ def _scrub_clipboard_data(clipboard):
             with bpy.data.libraries.load(path) as (source, target):
                 target.grease_pencils = list(source.grease_pencils)
             data = target.grease_pencils[0] if target.grease_pencils else None
+            for library in tuple(bpy.data.libraries):
+                if os.path.basename(library.filepath) == os.path.basename(path):
+                    bpy.data.libraries.remove(library)  # the temporary file is no source to keep
         except (OSError, *DATA_ERRORS) as exc:
             warn("Could not read the copied drawings again", exc)
     clipboard["data"] = data
