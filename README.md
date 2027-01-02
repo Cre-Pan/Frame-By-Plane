@@ -18,6 +18,7 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 - 🖌️ **Retouch keeps your work:** soft strokes no longer get darker, and renaming a sequence or a failed save no longer loses the retouch.
 - 🗂️ **PSD import:** layers keep the order of Photoshop, and group masks, Fill, opacity and visibility are read correctly.
 - 🧩 **Commands work in every mode:** also while you edit a Lattice or paint a layer.
+- 🧩 **Better add-ons 1.1.2:** safer OpenRaster export and locked layers, Puppet In-betweens that keep your breakdowns, and Remove Frames that keeps your drawings.
 - ⚡ **Faster with many layers:** the Add Effect menus and the import of many sequences.
 
 Full notes: [10.1.2 release notes](release-notes/10.1.2.md) · [10.1.1 release notes](release-notes/10.1.1.md) · [10.1.0 release notes](release-notes/10.1.0.md) · [10.0.0 release notes](release-notes/10.0.0.md).
@@ -127,7 +128,7 @@ Requires **Blender 5.2.x LTS or 5.3.x** on Windows (x64, ARM64), macOS (Apple Si
 | Apple Silicon Mac | `frame_by_plane-10.1.2-macos_arm64.zip` |
 | Intel Mac | `frame_by_plane-10.1.2-macos_x64.zip` |
 | 64-bit Linux | `frame_by_plane-10.1.2-linux_x64.zip` |
-| Any (Better add-ons) | `better_timeline-1.1.1.zip` · `better_grease_pencil-1.1.1.zip` · `better_image_editor-1.1.1.zip` |
+| Any (Better add-ons) | `better_timeline-1.1.2.zip` · `better_grease_pencil-1.1.2.zip` · `better_image_editor-1.1.2.zip` |
 
 > [!IMPORTANT]
 > Don't install GitHub's **Source code (zip)**: use the release assets above. Checksums are in `SHA256SUMS.txt`.

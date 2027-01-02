@@ -8,7 +8,7 @@ Frame By Plane 10.1.2 stops Blender from crashing after Undo, keeps retouches sa
 
 ### Release
 
-- Version 10.1.2 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. The Better add-ons have not changed and stay at 1.1.1.
+- Version 10.1.2 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. Better Timeline, Better Grease Pencil and Better Image Editor 1.1.2.
 
 ### Fixes
 
