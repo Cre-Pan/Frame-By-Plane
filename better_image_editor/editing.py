@@ -57,19 +57,6 @@ def paint_image(context):
     return image
 
 
-def image_key(context, image):
-    """(name, frame): the selection and the floating pixels belong to one
-    frame of one image. Single images use frame 0."""
-    frame = 0
-    if image.source == "SEQUENCE":
-        space = paint_space(context)
-        try:
-            frame = int(space.image_user.frame_current) if space is not None else 0
-        except DATA_ERRORS:
-            frame = 0
-    return (image.name, frame)
-
-
 def premultiplied(image):
     """Whether the image keeps its colors multiplied by alpha (float images do)."""
     return bool(image.is_float) or image.alpha_mode == "PREMUL"

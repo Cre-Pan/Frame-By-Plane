@@ -333,7 +333,7 @@ def refresh_locks(document):
             render.forget_lock(layer.image.name)
 
 
-# Image name -> pixels a locked layer keeps.
+# Image session_uid (it survives a rename and Undo) -> pixels a locked layer keeps.
 _FROZEN = {}
 
 
@@ -347,24 +347,33 @@ def is_locked(document, layer):
     return group >= 0 and bool(document.bie_layers[group].locked)
 
 
+def _forget_frozen(document, layer):
+    """Take new copies of ``layer`` (and of the layers in a group)."""
+    for item in document.bie_layers:
+        if item == layer or (is_group(layer) and item.parent and item.parent == layer.uid):
+            for image in (item.image, item.mask):
+                if image is not None:
+                    _FROZEN.pop(image.session_uid, None)
+
+
 def refresh_frozen(document):
     for layer in document.bie_layers:
         for image in (layer.image, layer.mask):
             if image is None:
                 continue
             if is_locked(document, layer):
-                if image.name not in _FROZEN:
+                if image.session_uid not in _FROZEN:
                     try:
-                        _FROZEN[image.name] = np.array(editing.read_pixels(image), copy=True)
+                        _FROZEN[image.session_uid] = np.array(editing.read_pixels(image), copy=True)
                     except (*DATA_ERRORS, MemoryError) as exc:
                         warn_once("image_layers.freeze", "Could not lock a layer", exc)
             else:
-                _FROZEN.pop(image.name, None)
+                _FROZEN.pop(image.session_uid, None)
 
 
 def restore_frozen(image):
     """Take back a stroke on a locked layer."""
-    frozen = _FROZEN.get(getattr(image, "name", ""))
+    frozen = _FROZEN.get(getattr(image, "session_uid", None))
     if frozen is None:
         return False
     try:
@@ -613,7 +622,13 @@ def _on_name_changed(self, _context):
         if image is None:
             continue
         try:
+            old = image.name
             image.name = f"{document.name} · {self.name}{suffix}"
+            lock = _LOCKS.pop(old, None)
+            render.forget_lock(old)
+            if lock is not None:
+                lock.key = image.name
+                _LOCKS[image.name] = lock
         except DATA_ERRORS:
             pass
 
@@ -670,6 +685,7 @@ def _on_locked_changed(self, _context):
     document = _owner_document(self)
     if document is None:
         return
+    _forget_frozen(document, self)
     refresh_frozen(document)
     redraw_editors()
 
@@ -1089,6 +1105,10 @@ def bie_image_layers_load_post(*_args):
 
 
 def _after_undo():
+    # Undo changes pixels and locks: what locked layers keep is what is there now.
+    _FROZEN.clear()
+    for document in _all_documents():
+        refresh_frozen(document)
     for document in shown_documents():
         refresh_locks(document)
         update_document(document)
@@ -2326,6 +2346,7 @@ def unregister():
         remove_handlers_by_name(handlers, callback.__name__)
     editing.remove_pixels_listener(_on_pixels_changed)
     _LOCKS.clear()
+    _FROZEN.clear()
     _OPENED_SPACES.clear()
     unregister_type_properties(bpy.types.Image, _PROPERTIES)
     unregister_classes(classes)

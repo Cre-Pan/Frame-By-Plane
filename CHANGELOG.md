@@ -34,6 +34,16 @@ Frame By Plane 10.1.2 stops Blender from crashing after Undo, imports PSD files 
 - **Many selected layers:** the Add Effect menus open about five times faster with 64 layers selected, as fast as with one.
 - **Import and timing:** importing many sequences takes about 20% less time, and changing Start Frame on a looping sequence about half.
 
+### Better add-ons 1.1.2
+
+- **Better Image Editor, OpenRaster export:** an export that stops half way, for example with a full disk, no longer ruins the `.ora` file already there.
+- **Better Image Editor, locked layers:** after undoing a lock, painting and locking again, a stroke on the locked layer brought back the old pixels and lost the new ones. Renaming a layer no longer disables its lock.
+- **Better Grease Pencil, Puppet In-betweens:** a breakdown drawn or posed by hand between the two poses is kept and used as a pose, instead of being replaced. In-betweens made with an earlier version count as drawn by hand: delete them to make them again.
+- **Better Grease Pencil, renamed layers:** Puppet pins and Clipping Masks follow a layer or group when it is renamed.
+- **Better Timeline, Remove Frames:** a drawing or a stepped key on the removed frames that was still shown after them stays, from the first frame left.
+- **Better Timeline, bookmarks:** deleting a bookmark no longer turns another marker on the same frame into a bookmark.
+- **Better Timeline, Scrub Bar:** copied drawings can still be pasted after Ctrl+Z.
+
 ### Maintenance
 
 - Functions copied in several files (compositor library index, 3D Viewport checks, Shape Mask gizmos, selection changes) exist once.

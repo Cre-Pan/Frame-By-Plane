@@ -101,6 +101,23 @@ def case_remove():
     _check("remove: scene shorter", scene.frame_end == 37, scene.frame_end)
 
 
+def case_remove_keeps_held_drawing():
+    """A drawing (or a stepped key) on the removed frames that is still shown after them stays."""
+    scene = _fresh_scene()
+    _obj_gp, layer = _grease_pencil(scene, (1, 11, 13, 31))
+    for index, frame in enumerate(sorted(layer.frames, key=lambda f: f.frame_number)):
+        frame.drawing.add_strokes([index + 2])
+    obj = _keyed_object(scene, "A", (1, 11, 13, 31))
+    for point in next(iter(tools.action_fcurves(obj.animation_data.action))).keyframe_points:
+        point.interpolation = 'CONSTANT'
+    bpy.ops.anim.btl_remove_frames(amount=5)
+    _check("remove held: GP frames", _gp_frames(layer) == [1, 11, 26], _gp_frames(layer))
+    shown = len(layer.get_frame_at(15).drawing.strokes[0].points)
+    _check("remove held: the last drawing shown stays", shown == 4, shown)
+    _check("remove held: stepped keys", _key_frames(obj) == [1, 11, 26], _key_frames(obj))
+    _check("remove held: stepped values", _key_values(obj) == [1, 13, 31], _key_values(obj))
+
+
 def case_remove_into_end():
     scene = _fresh_scene()
     scene.frame_end = 11
@@ -203,6 +220,7 @@ def main():
     for case in (
         case_insert,
         case_remove,
+        case_remove_keeps_held_drawing,
         case_remove_into_end,
         case_only_selected,
         case_shared_action_once,

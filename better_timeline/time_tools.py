@@ -150,6 +150,14 @@ def retime_map(start, end, new_length):
 
 # -- Applying a map -------------------------------------------------------------------
 
+def _first_frame_kept(frame, time_map):
+    """The first whole frame after ``frame`` that is not removed."""
+    frame = math.floor(frame) + 1
+    while time_map.drops(frame):
+        frame += 1
+    return frame
+
+
 def remap_fcurve(fcurve, time_map, snap=False):
     """Move the keys of ``fcurve``. Returns the number of keys that changed."""
     points = fcurve.keyframe_points
@@ -159,7 +167,14 @@ def remap_fcurve(fcurve, time_map, snap=False):
     for index, point in enumerate(points):
         x = point.co.x
         if time_map.drops(x):
-            plan.append((index, None))
+            new_x = None
+            if point.interpolation == 'CONSTANT':
+                # A value held beyond the removed frames (a drawing of a Stepped
+                # animation) starts on the first frame that stays.
+                held = _first_frame_kept(x, time_map)
+                if index + 1 == len(points) or points[index + 1].co.x > held + _EPS:
+                    new_x = time_map(held)
+            plan.append((index, new_x))
             continue
         new_x = time_map(x)
         if snap and abs(new_x - x) > _EPS:
@@ -194,6 +209,14 @@ def remap_fcurve(fcurve, time_map, snap=False):
     return changed + len(removed)
 
 
+def _first_frame_held(layer, number, time_map):
+    """The first frame that stays and still shows the drawing of the removed
+    key ``number``, or None."""
+    frame = _first_frame_kept(number, time_map)
+    shown = layer.get_frame_at(frame)
+    return frame if shown is not None and shown.frame_number == number else None
+
+
 def remap_grease_pencil(grease_pencil, time_map):
     """Move the frames of every layer. Returns the number of frames moved or removed."""
     total = 0
@@ -206,7 +229,11 @@ def remap_grease_pencil(grease_pencil, time_map):
         dropped = []
         for number in numbers:
             if time_map.drops(number):
-                dropped.append(number)
+                held = _first_frame_held(layer, number, time_map)
+                if held is None:
+                    dropped.append(number)
+                else:
+                    target[number] = _round(time_map(held))
                 continue
             target[number] = _round(time_map(number))
         # Frames that land on the same number: the later one wins.
@@ -345,7 +372,8 @@ class ANIM_OT_btl_remove_frames(_ScopedTimeOperator, bpy.types.Operator):
     bl_label = "Remove Frames"
     bl_description = (
         "Take frames out after the current frame: keys, Grease Pencil frames and markers on "
-        "them are deleted, the ones after move earlier and the scene gets shorter"
+        "them are deleted, the ones after move earlier and the scene gets shorter. A drawing "
+        "still shown after them stays"
     )
     bl_options = {"REGISTER", "UNDO"}
 

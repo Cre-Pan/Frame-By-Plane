@@ -37,6 +37,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, Po
 from bpy.types import Operator, PropertyGroup, WorkSpaceTool
 from bpy_extras import view3d_utils
 from mathutils import Vector
+from . import layer_names
 from ._shared.errors import DATA_ERRORS
 from ._shared.log import warn_once
 from ._shared.registration import register_classes, unregister_classes
@@ -47,6 +48,8 @@ from .quick_shape import _layer_to_world
 
 ICON = os.path.join(os.path.dirname(__file__), "icons", "tools", "ops.bgp.puppet")
 PINS_PROPERTY = "bgp_puppet_pins"
+# On every stroke of the in-betweens made by In-betweens.
+INBETWEEN_ATTRIBUTE = "bgp_inbetween"
 TOOL_ID = "bgp.gp_puppet"
 TOOL_EDIT_ID = "bgp.gp_puppet_edit"
 TOOL_IDS = frozenset({TOOL_ID, TOOL_EDIT_ID})
@@ -215,6 +218,7 @@ def write_pins(gp, layer, pins, key=None, locks=None):
         stored = read_locks(gp, layer, key)
         locks = stored if len(stored) == len(pins) else [0.0] * len(pins)
     locks = [float(radius) for radius in locks]
+    layer_names.follow(gp)
     store = gp.get(PINS_PROPERTY)
     data = store.to_dict() if store is not None else {}
     name = _layer_key(layer)
@@ -241,6 +245,7 @@ def write_pins(gp, layer, pins, key=None, locks=None):
         gp[PINS_PROPERTY] = data
     elif store is not None:
         del gp[PINS_PROPERTY]
+    layer_names.follow(gp)
 
 
 def forget_pins(gp, layer, key):
@@ -259,6 +264,15 @@ def forget_pins(gp, layer, key):
         gp[PINS_PROPERTY] = data
     else:
         del gp[PINS_PROPERTY]
+
+
+def _follow_renames(gp, renames):
+    """Pins stay with their layer when it is renamed."""
+    store = gp.get(PINS_PROPERTY)
+    if store is not None:
+        gp[PINS_PROPERTY] = {
+            renames.get("L:" + name, "L:" + name)[2:]: entry for name, entry in store.to_dict().items()
+        }
 
 
 def _selection_key(gp, layer):
@@ -1479,6 +1493,10 @@ class BGP_OT_GPPuppet(Operator):
         if not self.dragged and not self.added:
             # A click that only picked a pin changes no data: no Undo step.
             return {"CANCELLED"}
+        if self.deformer is not None:
+            for part in self.deformer.parts:
+                # Posed by hand: no longer an in-between to replace.
+                _unmark_inbetween(part.drawing)
         return {"FINISHED"}
 
 
@@ -1601,9 +1619,34 @@ def ease(t, mode):
     return t
 
 
+def _mark_inbetween(drawing):
+    """Remember that ``drawing`` was made by ``make_inbetweens``, so making
+    them again replaces it and nothing else."""
+    attribute = drawing.attributes.get(INBETWEEN_ATTRIBUTE)
+    if attribute is None:
+        attribute = drawing.attributes.new(INBETWEEN_ATTRIBUTE, "BOOLEAN", "CURVE")
+    attribute.data.foreach_set("value", [True] * len(attribute.data))
+
+
+def _unmark_inbetween(drawing):
+    attribute = drawing.attributes.get(INBETWEEN_ATTRIBUTE)
+    if attribute is not None:
+        drawing.attributes.remove(attribute)
+
+
+def _is_inbetween(frame):
+    """Whether ``frame`` is an in-between made here. One with strokes added
+    by hand (they have no mark) is not: it has work to keep."""
+    if frame.keyframe_type != "BREAKDOWN":
+        return False
+    attribute = frame.drawing.attributes.get(INBETWEEN_ATTRIBUTE)
+    return attribute is not None and len(attribute.data) > 0 and all(item.value for item in attribute.data)
+
+
 def _poses_around(layer, frame_number):
-    """The two keyframes (not in-betweens) around ``frame_number``."""
-    frames = sorted((frame for frame in layer.frames if frame.keyframe_type != "BREAKDOWN"),
+    """The two poses (not in-betweens made here) around ``frame_number``. A
+    breakdown drawn or posed by hand is a pose."""
+    frames = sorted((frame for frame in layer.frames if not _is_inbetween(frame)),
                     key=lambda frame: int(frame.frame_number))
     before = [frame for frame in frames if int(frame.frame_number) <= frame_number]
     after = [frame for frame in frames if int(frame.frame_number) > frame_number]
@@ -1718,6 +1761,7 @@ def make_inbetweens(obj, layer, frame_number, step=1, easing="LINEAR"):
         for name, (values_a, values_b) in floats.items():
             values = ((1.0 - t) * values_a + t * values_b).astype(numpy.float32)
             drawing.attributes[name].data.foreach_set("value", values)
+        _mark_inbetween(drawing)
         drawing.tag_positions_changed()
         if pins_a:
             # Each pin rides on the point of pose A nearest to it.
@@ -2042,6 +2086,7 @@ classes = (BGP_GPPuppetSettings, BGP_OT_GPPuppet, BGP_OT_GPPuppetClear, BGP_OT_G
 def register():
     register_classes(classes)
     bpy.types.Scene.bgp_gp_puppet = PointerProperty(type=BGP_GPPuppetSettings)
+    layer_names.add_follower((PINS_PROPERTY,), _follow_renames)
     if not bpy.app.background:
         _register_tools()
         _OVERLAY["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_overlay, (), "WINDOW", "POST_PIXEL")
@@ -2055,6 +2100,7 @@ def unregister():
             pass
         _OVERLAY["handle"] = None
     _unregister_tools()
+    layer_names.remove_follower((PINS_PROPERTY,))
     _SELECTION.clear()
     _ACTIVE.clear()
     try:

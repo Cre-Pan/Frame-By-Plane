@@ -12,6 +12,7 @@ import bpy
 
 _MODULE_NAMES = (
     "preferences",
+    "layer_names",
     "vertex_colors",
     "quick_shape",
     "round_corners",
