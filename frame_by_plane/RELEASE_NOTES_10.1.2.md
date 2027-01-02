@@ -1,12 +1,13 @@
 # 🎞️ Frame By Plane — 10.1.2
 
-Frame By Plane 10.1.2 stops Blender from **crashing after Undo**, imports **PSD files** with the right layer order, masks and opacity, and makes commands work while a Lattice is edited or a layer is painted. The Better add-ons have not changed and stay at **1.1.1**. It installs on **Blender 5.2 LTS** and **Blender 5.3** and includes everything from 10.1.1.
+Frame By Plane 10.1.2 stops Blender from **crashing after Undo**, keeps your **retouches** safe, imports **PSD files** with the right layer order, masks and opacity, and makes commands work while a Lattice is edited or a layer is painted. The Better add-ons have not changed and stay at **1.1.1**. It installs on **Blender 5.2 LTS** and **Blender 5.3** and includes everything from 10.1.1.
 
 > **Updating from 10.1.0 or earlier:** open Blender on a new, empty file before you install. Those versions can crash Blender while they are being replaced. From 10.1.1 this is not needed.
 
 ## 🩺 Fixed
 
 - **Crashes after Undo:** pressing Ctrl+Z could close Blender after Retouch, after rebuilding a Lattice or editing its poses, after changing object masks, puppet grids, plane groups or Motion, and after removing an effect. Part of the cause is a fault in Blender, which Frame By Plane now avoids.
+- **Retouch keeps your work:** soft strokes no longer get darker each time a drawing is shown, renaming a sequence on disk keeps its retouch, strokes that cannot be saved stay in memory, and a damaged layer list is rebuilt.
 - 🖌️ **Retouch** follows Undo and Redo: undoing its start closes it, redoing opens it again, and the painted layers are never replaced by a black image.
 - 🗂️ **PSD import, layer order:** the background was placed nearest to the camera and the top layer farthest. Layers now keep the order of Photoshop.
 - 🗂️ **PSD import, opacity, visibility and masks:** one hidden layer no longer hides the others, group masks and Fill are read, and the thin line around masked layers is gone. A group with a mask becomes one plane.

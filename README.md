@@ -15,6 +15,7 @@ Rooted in the layered tradition of animation (Lotte Reiniger's silhouettes, the 
 ## 🆕 What's new in 10.1.2
 
 - 🩺 **No more crashes after Undo:** Ctrl+Z is safe after Retouch, Lattice, object masks, plane groups, Motion and removed effects.
+- 🖌️ **Retouch keeps your work:** soft strokes no longer get darker, and renaming a sequence or a failed save no longer loses the retouch.
 - 🗂️ **PSD import:** layers keep the order of Photoshop, and group masks, Fill, opacity and visibility are read correctly.
 - 🧩 **Commands work in every mode:** also while you edit a Lattice or paint a layer.
 - ⚡ **Faster with many layers:** the Add Effect menus and the import of many sequences.
