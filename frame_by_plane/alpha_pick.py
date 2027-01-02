@@ -18,6 +18,7 @@ from bpy.types import Operator
 from mathutils import Vector, geometry
 
 from .runtime import FBP_DATA_ERRORS
+from .ui_context import view3d_object_mode
 from .common import ui_scale as _ui_scale, view_ray as fbp_view_ray
 
 
@@ -441,11 +442,7 @@ class FBP_OT_SelectThroughAlpha(Operator):
 
     @classmethod
     def poll(cls, context):
-        return (
-            getattr(context, "mode", "") == 'OBJECT'
-            and getattr(getattr(context, "area", None), "type", "") == 'VIEW_3D'
-            and getattr(context, "region_data", None) is not None
-        )
+        return view3d_object_mode(context)
 
     def invoke(self, context, event):
         region = context.region
@@ -552,11 +549,7 @@ class FBP_OT_SelectPlaneLabel(Operator):
 
     @classmethod
     def poll(cls, context):
-        return (
-            getattr(context, "mode", "") == 'OBJECT'
-            and getattr(getattr(context, "area", None), "type", "") == 'VIEW_3D'
-            and getattr(context, "region_data", None) is not None
-        )
+        return view3d_object_mode(context)
 
     def invoke(self, context, event):
         try:

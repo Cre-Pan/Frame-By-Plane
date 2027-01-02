@@ -16,14 +16,12 @@ them unbound, without a scene to read the depth from:
 New Depth Fog and Depth Blur start with distances that fit the scene.
 """
 
-import json
-from pathlib import Path
-
 import bpy
 from bpy.props import StringProperty
 from bpy.types import Operator
 from mathutils import Vector
 
+from .compositor_index import MIN_BLENDER, CompositorLibraryIndex
 from .registration import (
     register_classes, register_handlers, remove_handlers_by_name, unregister_classes,
 )
@@ -36,9 +34,6 @@ INDEX_FILENAME = "fbp_compositor_index.json"
 RENDER_LAYERS_NODE = "FBP Render Layers"
 LIBRARY_ID_KEY = "fbp_compositor_library_id"
 LIBRARY_VERSION_KEY = "fbp_compositor_library_version"
-MIN_BLENDER = (5, 3, 0)
-
-_INDEX_CACHE = {"key": None, "payload": None}
 
 EFFECT_ICONS = {
     "DEPTH_BLUR": 'CAMERA_DATA',
@@ -53,40 +48,10 @@ EFFECT_ICONS = {
     "SCENE_DEPTH": 'IMAGE_ZDEPTH',
 }
 
-
-def library_folder():
-    return Path(__file__).resolve().parent / "assets" / LIBRARY_FOLDER
-
-
-def library_index():
-    """Return the parsed index, or None when the library is missing."""
-    path = library_folder() / INDEX_FILENAME
-    try:
-        stat = path.stat()
-    except OSError:
-        return None
-    key = (stat.st_mtime_ns, stat.st_size)
-    if _INDEX_CACHE["key"] != key:
-        payload = None
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            if int(payload.get("version", 0)) < 1 or not isinstance(payload.get("groups"), dict):
-                payload = None
-        except (OSError, TypeError, ValueError, AttributeError) as exc:
-            fbp_warn(f"Could not read {path.name}", exc)
-            payload = None
-        _INDEX_CACHE["key"] = key
-        _INDEX_CACHE["payload"] = payload
-    return _INDEX_CACHE["payload"]
-
-
-def library_available():
-    if bpy.app.version < MIN_BLENDER:
-        return False
-    index = library_index()
-    if not index:
-        return False
-    return (library_folder() / str(index.get("file", ""))).is_file()
+_LIBRARY = CompositorLibraryIndex(LIBRARY_FOLDER, INDEX_FILENAME)
+library_folder = _LIBRARY.folder
+library_index = _LIBRARY.index
+library_available = _LIBRARY.available
 
 
 def library_entries(role=None):

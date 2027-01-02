@@ -72,6 +72,7 @@ from .core import (
 )
 from .shortcut_runtime import alt_modifier_name
 from .operator_common import (
+    fbp_deselect_all_objects,
     FBP_VerticalDragModalMixin,
     fbp_jump_timeline_to_sequence_row,
 )
@@ -802,7 +803,7 @@ class FBP_OT_SelectImageExclusive(Operator):
         fbp_jump_timeline_to_sequence_row(context, rig, self.index)
 
         if object_in_view_layer(rig, context):
-            bpy.ops.object.select_all(action='DESELECT')
+            fbp_deselect_all_objects(context)
             rig.select_set(True)
             context.view_layer.objects.active = rig
 
@@ -2328,7 +2329,7 @@ class FBP_OT_DuplicateSelectedLayers(Operator):
             return {'CANCELLED'}
 
         context.view_layer.update()
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         selectable = []
         for obj in duplicated:
             if not object_in_view_layer(obj, context):
@@ -2426,7 +2427,7 @@ class FBP_OT_MergeSelectedToActiveSequence(Operator):
                 {'WARNING'},
                 f"Sequence merged, but only {deleted} of {len(source_rigs)} source layer(s) were deleted",
             )
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         if object_in_view_layer(active, context):
             active.select_set(True)
             context.view_layer.objects.active = active
@@ -2480,6 +2481,12 @@ class FBP_OT_SplitSelectedImagesToNewPlane(Operator):
         if not selected_entries or not remaining_entries:
             self.report({'WARNING'}, "Leave at least one image in the original plane")
             return {'CANCELLED'}
+        if not getattr(rig, "fbp_is_color_plane", False) and any(
+            all(entry["is_empty"] for entry in part)
+            for part in (selected_entries, remaining_entries)
+        ):
+            self.report({'WARNING'}, "Both planes need at least one frame with an image")
+            return {'CANCELLED'}
 
         source_collection = get_primary_fbp_collection(rig) or context.collection or context.scene.collection
         new_rig = None
@@ -2524,7 +2531,7 @@ class FBP_OT_SplitSelectedImagesToNewPlane(Operator):
             sync_layer_collection(context)
             return {'CANCELLED'}
 
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         if object_in_view_layer(new_rig, context):
             new_rig.select_set(True)
             context.view_layer.objects.active = new_rig
@@ -2633,10 +2640,7 @@ class FBP_OT_SplitSequenceToPlanes(Operator):
         fbp_set_rna_property_silent(rig, 'fbp_images_index', 0)
         if not fbp_apply_sequence_entries_to_rig(rig, remaining):
             self.report({'WARNING'}, "New planes created, but the source layer could not keep only its first frame")
-        try:
-            bpy.ops.object.select_all(action='DESELECT')
-        except RuntimeError:
-            pass
+        fbp_deselect_all_objects(context)
         for obj in [rig] + created:
             if object_in_view_layer(obj, context):
                 obj.select_set(True)
@@ -2772,6 +2776,8 @@ class FBP_OT_DeleteOrDefault(Operator):
             return bpy.ops.fbp.delete_grease_pencil_canvas('EXEC_DEFAULT')
         roots = get_selected_fbp_roots(context)
         if not roots:
+            if not bpy.ops.object.delete.poll():
+                return {'CANCELLED'}
             return bpy.ops.object.delete('EXEC_DEFAULT', use_global=self.use_global, confirm=False)
         others = self._other_selected_objects(context, roots)
         # Remove the rigs and their planes in one step. Blender's own delete
@@ -2780,10 +2786,7 @@ class FBP_OT_DeleteOrDefault(Operator):
         deleted = delete_fbp_rigs(context, roots)
         removed_others = 0
         if others:
-            try:
-                bpy.ops.object.select_all(action='DESELECT')
-            except RuntimeError:
-                pass
+            fbp_deselect_all_objects(context)
             for obj in others:
                 try:
                     if obj.name in context.view_layer.objects:

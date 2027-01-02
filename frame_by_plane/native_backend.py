@@ -9,6 +9,7 @@ import shutil
 import struct
 import time
 import zlib
+from functools import lru_cache
 from pathlib import Path
 
 import bpy
@@ -822,15 +823,23 @@ def _curve_points_match(curve, expected, interpolation):
     try:
         if getattr(curve, "modifiers", None) and len(curve.modifiers) > 0:
             return False
+        points = curve.keyframe_points
+        count = len(points)
+        if count != len(expected):
+            return False
+        wanted = points[0].bl_rna.properties["interpolation"].enum_items[interpolation].value if count else 0
+        modes = [0] * count
+        points.foreach_get("interpolation", modes)
+        if modes.count(wanted) != count:
+            return False
+        flat = [0.0] * (count * 2)
+        points.foreach_get("co", flat)
         actual = {}
-        for point in curve.keyframe_points:
-            frame = float(point.co.x)
-            rounded = int(round(frame))
-            if abs(frame - rounded) > 1e-4 or rounded in actual:
+        for frame, value in zip(flat[::2], flat[1::2], strict=True):
+            rounded = round(frame)
+            if abs(frame - rounded) > 1e-4:
                 return False
-            if str(getattr(point, "interpolation", "") or "") != interpolation:
-                return False
-            actual[rounded] = float(point.co.y)
+            actual[rounded] = value
         if set(actual) != set(expected):
             return False
         return all(abs(actual[frame] - float(value)) <= 1e-4 for frame, value in expected.items())
@@ -876,33 +885,11 @@ def _native_frame_offset_curve_is_intact(
     hold_out = int(calculated_hold_out if hold_end is None else hold_end)
     if hold_in > int(frame_start) or hold_out < int(frame_start):
         return False
-    native_base_offset = frame_number_base - 1
-
-    row_at_elapsed = _source_index_resolver(row_count, durations, loop_mode)
-
-    def mapped_source_index(elapsed):
-        row_index = row_at_elapsed(elapsed)
-        return source_indices[max(0, min(row_count - 1, row_index))]
-
-    def offset_at(timeline_frame):
-        return int(
-            native_base_offset
-            + mapped_source_index(int(timeline_frame) - frame_start)
-            - (int(timeline_frame) - int(hold_in))
-        )
-
-    key_frames = {hold_in, hold_out}
-    elapsed_min = hold_in - frame_start + 1
-    elapsed_max = hold_out - frame_start
-    for elapsed in _timing_transition_elapsed_values(
-        row_count, durations, loop_mode, elapsed_min, elapsed_max
-    ):
-        if mapped_source_index(elapsed - 1) != mapped_source_index(elapsed):
-            timeline_frame = frame_start + elapsed
-            key_frames.add(timeline_frame - 1)
-            key_frames.add(timeline_frame)
-    expected = _simplified_linear_key_values(key_frames, offset_at)
-    return _curve_points_match(curve, expected, 'LINEAR')
+    expected = _frame_offset_key_values(
+        int(row_count), tuple(durations or ()), str(loop_mode or 'NONE'), int(frame_start),
+        hold_in, hold_in, hold_out, int(frame_number_base) - 1, tuple(source_indices),
+    )
+    return _curve_points_match(curve, dict(expected), 'LINEAR')
 
 
 def _native_visibility_value_at(
@@ -2937,6 +2924,36 @@ def _simplified_linear_key_values(key_frames, value_at):
     return dict(simplified)
 
 
+@lru_cache(maxsize=64)
+def _frame_offset_key_values(
+    row_count, durations, loop_mode, frame_start, image_user_start,
+    hold_start, hold_end, base_offset, source_indices,
+):
+    """``((frame, offset), ...)`` keys of a sequence's timing curve.
+
+    Writing the curve, checking it and every layer with the same timing share
+    one result: a looping sequence crosses hundreds of row boundaries.
+    """
+    row_at_elapsed = _source_index_resolver(row_count, durations, loop_mode)
+    last_source = len(source_indices) - 1
+
+    def source_at(elapsed):
+        return source_indices[max(0, min(last_source, row_at_elapsed(elapsed)))]
+
+    key_frames = {hold_start, hold_end}
+    # Only real row boundaries instead of every scene frame: long holds and
+    # large ranges stay cheap and reordered rows keep their hard jumps.
+    for elapsed in _timing_transition_elapsed_values(
+        row_count, durations, loop_mode, hold_start - frame_start + 1, hold_end - frame_start
+    ):
+        if source_at(elapsed - 1) != source_at(elapsed):
+            key_frames.update((frame_start + elapsed - 1, frame_start + elapsed))
+    return tuple(_simplified_linear_key_values(
+        key_frames,
+        lambda frame: int(base_offset + source_at(frame - frame_start) - (frame - image_user_start)),
+    ).items())
+
+
 _TIMING_TABLES = {}
 
 
@@ -3176,24 +3193,10 @@ def _install_frame_offset_keyframes_impl(tex_node, *, file_count=1, frame_start=
             iu.keyframe_insert(data_path="frame_offset", frame=timeline_frame)
 
     try:
-        key_frames = {hold_start, hold_end}
-        elapsed_min = hold_start - frame_start + 1
-        elapsed_max = hold_end - frame_start
-
-        # Generate only real row boundaries instead of scanning every scene frame.
-        # This keeps long holds and large scene ranges cheap while preserving the
-        # exact hard jumps required by reordered/variable-duration sequences.
-        for elapsed in _timing_transition_elapsed_values(
-            file_count, durations, loop_mode, elapsed_min, elapsed_max
-        ):
-            before = mapped_source_index(elapsed - 1)
-            after = mapped_source_index(elapsed)
-            if before != after:
-                timeline_frame = frame_start + elapsed
-                key_frames.add(timeline_frame - 1)
-                key_frames.add(timeline_frame)
-
-        key_values = _simplified_linear_key_values(key_frames, offset_at)
+        key_values = dict(_frame_offset_key_values(
+            file_count, tuple(durations), loop_mode, frame_start,
+            image_user_start, hold_start, hold_end, native_base_offset, tuple(source_indices),
+        ))
         tree = getattr(tex_node, "id_data", None)
         _insert_linear_keys(tree, data_path, key_values, set_key)
 

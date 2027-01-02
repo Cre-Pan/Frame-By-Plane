@@ -61,6 +61,7 @@ TESTS = (
     "module_references_regression.py",
     "effect_stack_order_regression.py",
     "apply_effects_regression.py",
+    "editing_modes_regression.py",
 )
 
 

@@ -139,6 +139,7 @@ from .ui_style import (
     section_header,
 )
 from .operator_common import (
+    fbp_deselect_all_objects,
     FBP_VerticalDragModalMixin,
     _fbp_active_generation_rename_item,
     _fbp_active_pending_index_and_collection,
@@ -1917,7 +1918,7 @@ class FBP_OT_AutoSceneBuilder(Operator):
         cursor_loc = sc.cursor.location.copy()
         depth_counter = [0]
 
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
 
         # The project builder now behaves like the MultiPlane generator:
         # it respects the setup box settings and can create/move the camera
@@ -2126,7 +2127,7 @@ class FBP_OT_GenerateMultiplane(Operator):
         else:
             cam_loc.y -= cam_dist
 
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
 
         previous_camera = getattr(sc, "camera", None)
         previous_cursor = sc.cursor.location.copy()
@@ -2673,7 +2674,7 @@ class FBP_OT_ImportSequence(Operator):
             "percent": 2.0 / 3.0,
             "cancellable": True,
         }
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         rig.select_set(True)
         context.view_layer.objects.active = rig
         set_viewport_object_color(context)
@@ -3621,7 +3622,7 @@ class FBP_OT_RenameGenerationProblemSequence(Operator):
             self.report({'WARNING'}, "No reported image sequence can be renamed")
             return {'CANCELLED'}
 
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         if object_in_view_layer(rig, context):
             rig.select_set(True)
             context.view_layer.objects.active = rig
@@ -3720,7 +3721,7 @@ def _fbp_execute_single_plane_import(operator, context, directory, filenames, *,
         apply_fit_to_camera(context, rig, scene.camera)
     fbp_adopt_new_layer(context, rig)
 
-    bpy.ops.object.select_all(action='DESELECT')
+    fbp_deselect_all_objects(context)
     if object_in_view_layer(rig, context):
         rig.select_set(True)
         context.view_layer.objects.active = rig
@@ -5878,7 +5879,7 @@ def _fbp_create_single_rig_from_path(context, path):
     if getattr(context.scene, "camera", None):
         fbp_layer_placement(context.scene, context.scene.camera, cursor_location).place(rig)
     fbp_adopt_new_layer(context, rig)
-    bpy.ops.object.select_all(action='DESELECT')
+    fbp_deselect_all_objects(context)
     if object_in_view_layer(rig, context):
         rig.select_set(True)
         context.view_layer.objects.active = rig

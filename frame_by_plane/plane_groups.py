@@ -30,6 +30,7 @@ from mathutils import Vector
 
 from .runtime import fbp_guarded
 from .runtime import FBP_DATA_ERRORS
+from .ui_context import view3d_object_mode
 from .registration import (
     append_handler_once,
     register_interactive_classes,
@@ -1129,14 +1130,6 @@ def _rig_under_cursor(context, event):
         return None
 
 
-def _view3d_object_mode(context):
-    return (
-        getattr(context, "mode", "") == 'OBJECT'
-        and getattr(getattr(context, "area", None), "type", "") == 'VIEW_3D'
-        and getattr(context, "region_data", None) is not None
-    )
-
-
 class FBP_OT_EnterPlaneGroup(Operator):
     """Enter the group under the cursor and select the plane that was clicked"""
 
@@ -1155,7 +1148,7 @@ class FBP_OT_EnterPlaneGroup(Operator):
         return getattr(context, "scene", None) is not None
 
     def invoke(self, context, event):
-        if not _view3d_object_mode(context):
+        if not view3d_object_mode(context):
             return {'PASS_THROUGH'}
         scene = context.scene
         rig = _rig_under_cursor(context, event)

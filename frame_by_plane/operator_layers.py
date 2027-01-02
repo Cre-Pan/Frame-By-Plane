@@ -74,6 +74,8 @@ from .ui_context import restore_modal_cursor
 from .ui_list_state import transient_get, transient_pop, transient_set
 from .shortcut_runtime import primary_modifier_pressed
 from .operator_common import (
+    fbp_deselect_all_objects,
+    fbp_ensure_object_mode,
     FBP_VerticalDragModalMixin,
     fbp_begin_ui_modal_mutation,
     fbp_touch_ui_modal_mutation,
@@ -276,46 +278,6 @@ def _fbp_tree_selection_targets(scene, anchor, current, list_mode="ALL"):
         seen.add(key)
         result.append(candidate)
     return result
-
-
-def _fbp_ensure_object_mode(context):
-    """Leave GP Draw/Edit/Paint modes before selecting from the Layer List."""
-    try:
-        if str(getattr(context, "mode", "OBJECT") or "OBJECT") == "OBJECT":
-            return True
-        active_objects = getattr(getattr(context, "view_layer", None), "objects", None)
-        active_obj = getattr(active_objects, "active", None) if active_objects is not None else None
-        if active_obj is not None:
-            try:
-                active_obj.select_set(True)
-            except FBP_DATA_IO_ERRORS:
-                pass
-        if bpy.ops.object.mode_set.poll():
-            bpy.ops.object.mode_set(mode='OBJECT')
-            return True
-    except FBP_DATA_IO_ERRORS:
-        pass
-    return str(getattr(context, "mode", "OBJECT") or "OBJECT") == "OBJECT"
-
-
-def _fbp_deselect_layer_objects(context):
-    """Safe deselect that also works when a click starts from GP Draw Mode."""
-    _fbp_ensure_object_mode(context)
-    try:
-        if bpy.ops.object.select_all.poll():
-            bpy.ops.object.select_all(action='DESELECT')
-            return True
-    except FBP_DATA_IO_ERRORS:
-        pass
-    try:
-        for obj in tuple(getattr(context.view_layer, "objects", ()) or ()):  # fallback for narrow UI contexts
-            try:
-                obj.select_set(False)
-            except FBP_DATA_IO_ERRORS:
-                pass
-        return True
-    except FBP_DATA_IO_ERRORS:
-        return False
 
 
 _FBP_LAYER_BLEND_ENABLED_KEY = str(
@@ -718,7 +680,7 @@ class FBP_OT_EditObjectMaskHelper(Operator):
                 return {'CANCELLED'}
             if getattr(context, 'mode', 'OBJECT') != 'OBJECT':
                 bpy.ops.object.mode_set(mode='OBJECT')
-            _fbp_deselect_layer_objects(context)
+            fbp_deselect_all_objects(context)
             helper.hide_viewport = False
             helper.hide_set(False)
             helper.hide_select = False
@@ -785,7 +747,7 @@ class FBP_OT_SelectLayerRelationSource(Operator):
                 self.report({'WARNING'}, "Source layer is not in the active View Layer")
                 return {'CANCELLED'}
         try:
-            _fbp_deselect_layer_objects(context)
+            fbp_deselect_all_objects(context)
             source.select_set(True)
             context.view_layer.objects.active = source
             for index, item in enumerate(context.scene.fbp_layers):
@@ -1022,7 +984,7 @@ class FBP_OT_OpenCreateRig(Operator):
     bl_options     = {'UNDO'}
 
     def execute(self, context):
-        _fbp_deselect_layer_objects(context)
+        fbp_deselect_all_objects(context)
         context.scene.fbp_show_create_tools = True
         return {'FINISHED'}
 
@@ -1063,7 +1025,7 @@ class FBP_OT_SelectLinkedPlane(Operator):
         unlock_and_select = all(bool(getattr(plane, 'hide_select', True)) for plane in planes)
         try:
             if unlock_and_select:
-                _fbp_deselect_layer_objects(context)
+                fbp_deselect_all_objects(context)
                 for plane in planes:
                     plane.hide_select = False
                     plane.select_set(True)
@@ -1127,7 +1089,7 @@ class FBP_OT_AddColorPlaneVariant(Operator):
         if not rigs:
             self.report({'WARNING'}, "Select a Frame By Plane color, gradient or holdout rig first")
             return {'CANCELLED'}
-        _fbp_deselect_layer_objects(context)
+        fbp_deselect_all_objects(context)
         for rig in rigs:
             if object_in_view_layer(rig, context):
                 rig.select_set(True)
@@ -1348,7 +1310,7 @@ class FBP_OT_UIListNameAction(Operator):
                         if candidate is not None and is_fbp_layer_object(candidate)
                     ]
             if not self.use_ctrl:
-                _fbp_deselect_layer_objects(context)
+                fbp_deselect_all_objects(context)
             if self.use_ctrl and not self.use_shift:
                 try:
                     rig.select_set(not rig.select_get())
@@ -1405,7 +1367,7 @@ class FBP_OT_UIListNameAction(Operator):
                         scene, anchor, current_index, list_mode
                     )
                 if not self.use_ctrl:
-                    _fbp_deselect_layer_objects(context)
+                    fbp_deselect_all_objects(context)
                 previous_canvas_state = bool(canvas.select_get())
                 for candidate in targets:
                     candidate.hide_set(False)
@@ -1449,7 +1411,7 @@ class FBP_OT_UIListNameAction(Operator):
             rig.fbp_images_index = self.index
             fbp_jump_timeline_to_sequence_row(context, rig, self.index)
             if object_in_view_layer(rig, context):
-                _fbp_deselect_layer_objects(context)
+                fbp_deselect_all_objects(context)
                 rig.select_set(True)
                 context.view_layer.objects.active = rig
             if getattr(rig, 'fbp_is_color_plane', False):
@@ -1527,9 +1489,9 @@ class FBP_OT_UIListNameAction(Operator):
                     controller = _fbp_plane_group_controller(coll)
                     if controller is not None:
                         targets = [controller]
-                _fbp_ensure_object_mode(context)
+                fbp_ensure_object_mode(context)
                 if not self.use_ctrl:
-                    _fbp_deselect_layer_objects(context)
+                    fbp_deselect_all_objects(context)
                 live_targets = [
                     member for member in targets
                     if object_in_view_layer(member, context)
@@ -1613,7 +1575,7 @@ class FBP_OT_SelectLayerExclusive(Operator):
                 self.report({'WARNING'}, "Layer is not in the active View Layer")
                 return {'CANCELLED'}
 
-        _fbp_deselect_layer_objects(context)
+        fbp_deselect_all_objects(context)
         rig.select_set(True)
         context.view_layer.objects.active = rig
 
@@ -1714,7 +1676,7 @@ class FBP_OT_SelectAllLayers(Operator):
     bl_options     = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        _fbp_deselect_layer_objects(context)
+        fbp_deselect_all_objects(context)
         count = 0
         for idx in visible_layer_indices(context):
             item = context.scene.fbp_layers[idx]
@@ -3508,7 +3470,7 @@ class FBP_OT_DragLayerTree(FBP_VerticalDragModalMixin, Operator):
             obj = bpy.data.objects.get(str(getattr(self, '_object_name', '') or ''))
             try:
                 if obj is not None and object_in_view_layer(obj, context):
-                    _fbp_deselect_layer_objects(context)
+                    fbp_deselect_all_objects(context)
                     obj.select_set(True)
                     context.view_layer.objects.active = obj
             except FBP_DATA_ERRORS:
@@ -4046,7 +4008,7 @@ class FBP_OT_MoveLayerStack(Operator):
         if not defer_drag_refresh:
             try:
                 if object_in_view_layer(current_obj, context):
-                    _fbp_deselect_layer_objects(context)
+                    fbp_deselect_all_objects(context)
                     current_obj.select_set(True)
                     context.view_layer.objects.active = current_obj
             except FBP_DATA_ERRORS:
@@ -4394,7 +4356,7 @@ class FBP_OT_SelectCollectionLayers(Operator):
         all_selected = all(member.select_get() for member in selectable)
         target_state = not all_selected
         if not self.extend and target_state:
-            _fbp_deselect_layer_objects(context)
+            fbp_deselect_all_objects(context)
         for member in selectable:
             try:
                 member.select_set(target_state)

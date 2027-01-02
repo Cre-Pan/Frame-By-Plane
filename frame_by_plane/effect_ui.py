@@ -116,7 +116,9 @@ from .effects_registry import (
     fbp_effect_family_definition,
     fbp_effect_variant_label,
     fbp_effect_definition,
+    _fbp_rig_has_mesh_plane,
     fbp_effect_supported_for_rig,
+    fbp_rig_media_type,
     fbp_normalize_effect_id,
 )
 from .runtime import (
@@ -139,7 +141,6 @@ from .geometry_nodes import (  # noqa: E402 - defined before geometry_nodes impo
     _fbp_depth_blur_focus_distance,
     _fbp_effect_can_receive_mask,
     _fbp_effect_evolution_speed_property,
-    _fbp_effect_ids_cache_key,
     _fbp_effect_instance_channel_identity,
     _fbp_effect_is_local_mask,
     _fbp_effect_ref,
@@ -4636,17 +4637,33 @@ def _fbp_custom_effect_ids_for_view(view):
     return custom_ids
 
 
+class _EffectAddMenuState:
+    """What the Add Effect menus ask about all the selected layers at once.
+
+    Each answer looks at one layer of every different kind, so a menu opens as
+    fast with a hundred layers selected as with one."""
+
+    def __init__(self, rigs):
+        self.rigs = rigs
+        self._stacks = {frozenset(fbp_effect_ids_for_rig(rig, refresh_custom=False)) for rig in rigs}
+        kinds = {}
+        for rig in rigs:
+            kinds.setdefault((fbp_rig_media_type(rig), _fbp_rig_has_mesh_plane(rig)), rig)
+        self._samples = tuple(kinds.values())
+
+    def on_every_layer(self, *effect_ids):
+        """Every layer already has at least one of ``effect_ids``."""
+        return bool(self._stacks) and all(not stack.isdisjoint(effect_ids) for stack in self._stacks)
+
+    def supported(self, effect_id):
+        """Every layer can take the effect (or nothing is selected)."""
+        return all(fbp_effect_supported_for_rig(rig, effect_id) for rig in self._samples)
+
+
 def _fbp_effect_add_menu_state(context):
-    """Cache selected rigs and active stack IDs once per menu draw."""
+    """Read the selected layers once per menu draw."""
     fbp_refresh_custom_effect_registry()
-    rigs = _fbp_selected_rigs(context)
-    active_effects = {
-        _fbp_effect_ids_cache_key(rig): set(
-            fbp_effect_ids_for_rig(rig, refresh_custom=False)
-        )
-        for rig in rigs
-    }
-    return rigs, active_effects
+    return _EffectAddMenuState(_fbp_selected_rigs(context))
 
 
 def _fbp_draw_effect_add_columns(
@@ -4654,7 +4671,8 @@ def _fbp_draw_effect_add_columns(
     max_columns=None, quick_slot_index=0, quick_kind="",
 ):
     """Draw the curated effect library for adding or assigning quick slots."""
-    rigs, active_effects = menu_state or _fbp_effect_add_menu_state(context)
+    state = menu_state or _fbp_effect_add_menu_state(context)
+    rigs = state.rigs
     view = str(view or "2D").upper()
     quick_slot_index = max(0, int(quick_slot_index or 0))
     quick_kind = str(quick_kind or "").upper()
@@ -4667,12 +4685,6 @@ def _fbp_draw_effect_add_columns(
         sections, column_groups = FBP_MASK_EFFECT_MENU_SECTIONS, FBP_MASK_EFFECT_MENU_COLUMNS
     else:
         sections, column_groups = FBP_IMAGE_EFFECT_MENU_SECTIONS, FBP_IMAGE_EFFECT_MENU_COLUMNS
-
-    def already_on_every_selected(effect_id):
-        return bool(rigs) and all(
-            effect_id in active_effects.get(_fbp_effect_ids_cache_key(rig), set())
-            for rig in rigs
-        )
 
     def draw_quick_assignment(parent, effect_id, label, icon):
         row = parent.row(align=False)
@@ -4709,9 +4721,7 @@ def _fbp_draw_effect_add_columns(
                 )
                 return
             row = parent.row(align=False)
-            row.enabled = bool(rigs) and not already_on_every_selected(
-                "GREASE_PENCIL_MASK"
-            )
+            row.enabled = bool(rigs) and not state.on_every_layer("GREASE_PENCIL_MASK")
             row.operator(
                 "fbp.add_grease_pencil_mask",
                 text="Grease Pencil Mask",
@@ -4727,7 +4737,7 @@ def _fbp_draw_effect_add_columns(
             variants = tuple(family.get("variants", ()) or ())
             supported_variants = [
                 variant_id for variant_id, _label in variants
-                if not rigs or all(fbp_effect_supported_for_rig(rig, variant_id) for rig in rigs)
+                if state.supported(variant_id)
             ]
             if quick_assignment:
                 draw_quick_assignment(
@@ -4737,10 +4747,7 @@ def _fbp_draw_effect_add_columns(
                     str(family.get("icon", "MODIFIER") or "MODIFIER"),
                 )
                 return
-            already_on_all = bool(rigs) and all(
-                any(variant_id in active_effects.get(_fbp_effect_ids_cache_key(rig), set()) for variant_id, _label in variants)
-                for rig in rigs
-            )
+            already_on_all = state.on_every_layer(*(variant_id for variant_id, _label in variants))
             row = parent.row(align=False)
             row.enabled = bool(default_effect and supported_variants and not already_on_all)
             op = row.operator(
@@ -4764,8 +4771,7 @@ def _fbp_draw_effect_add_columns(
             )
             return
         row = parent.row(align=False)
-        supported = not rigs or all(fbp_effect_supported_for_rig(rig, effect_id) for rig in rigs)
-        row.enabled = supported and not already_on_every_selected(effect_id)
+        row.enabled = state.supported(effect_id) and not state.on_every_layer(effect_id)
         op = row.operator(
             "fbp.add_effect",
             text=_fbp_effect_display_label(effect_id, definition),
@@ -4799,10 +4805,7 @@ def _fbp_draw_effect_add_columns(
                     )
                     continue
                 row = custom.row(align=False)
-                supported = not rigs or all(
-                    fbp_effect_supported_for_rig(rig, effect_id) for rig in rigs
-                )
-                row.enabled = supported and not already_on_every_selected(effect_id)
+                row.enabled = state.supported(effect_id) and not state.on_every_layer(effect_id)
                 op = row.operator(
                     "fbp.add_effect",
                     text=_fbp_effect_display_label(effect_id, definition),

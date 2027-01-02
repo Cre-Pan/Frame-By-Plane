@@ -32,6 +32,7 @@ from .runtime import fbp_set_rna_property_silent, FBP_DATA_ERRORS, FBP_DATA_IO_E
 from .core import fbp_refresh_crop_extend, update_object_padding_cb
 from .ui_style import configure_layout, hint_row, section_gap, section_header
 from .operator_common import (
+    fbp_deselect_all_objects,
     _fbp_refresh_layer_tree,
     fbp_default_color_plane_name,
 )
@@ -221,7 +222,7 @@ def fbp_create_color_plane(context, plane_type=""):
     if gradient_settings:
         copy_scene_preview_ramp_to_rig(sc, rig)
     sync_layer_collection(context)
-    bpy.ops.object.select_all(action='DESELECT')
+    fbp_deselect_all_objects(context)
     if object_in_view_layer(rig, context):
         rig.select_set(True)
         context.view_layer.objects.active = rig

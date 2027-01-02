@@ -998,23 +998,17 @@ def _item_icon_kwargs(effect_id, fallback="MODIFIER"):
     return effect_icon_kwargs(effect_id, str(definition.get("icon", fallback) or fallback))
 
 
-def _draw_native_items(layout, context, tokens, only=None):
+def _draw_native_items(layout, state, tokens, only=None):
     """Draw the add entries of one menu section, one per row."""
     geo = _geo()
-    rigs, active_effects = geo._fbp_effect_add_menu_state(context)
+    rigs = state.rigs
     layout.operator_context = "INVOKE_REGION_WIN"
-
-    def on_every_rig(effect_id):
-        return bool(rigs) and all(
-            effect_id in active_effects.get(geo._fbp_effect_ids_cache_key(rig), set())
-            for rig in rigs
-        )
 
     for token in tokens:
         token = str(token or "")
         if token == "GREASE_PENCIL_MASK_CONTROL":
             row = layout.row()
-            row.enabled = bool(rigs) and not on_every_rig("GREASE_PENCIL_MASK")
+            row.enabled = bool(rigs) and not state.on_every_layer("GREASE_PENCIL_MASK")
             row.operator(
                 "fbp.add_grease_pencil_mask", text="Grease Pencil Mask",
                 **_item_icon_kwargs("GREASE_PENCIL_MASK", "OUTLINER_OB_GREASEPENCIL"),
@@ -1036,18 +1030,9 @@ def _draw_native_items(layout, context, tokens, only=None):
             ordered = ([default] if default in variants else []) + [
                 variant for variant in variants if variant != default
             ]
-            target = next((
-                variant for variant in ordered
-                if not rigs or all(geo.fbp_effect_supported_for_rig(rig, variant) for rig in rigs)
-            ), "")
+            target = next((variant for variant in ordered if state.supported(variant)), "")
             row = layout.row()
-            row.enabled = bool(target) and not (bool(rigs) and all(
-                any(
-                    variant in active_effects.get(geo._fbp_effect_ids_cache_key(rig), set())
-                    for variant in variants
-                )
-                for rig in rigs
-            ))
+            row.enabled = bool(target) and not state.on_every_layer(*variants)
             op = row.operator(
                 FBP_OT_AddEffectModifier.bl_idname, text=label,
                 **_item_icon_kwargs(
@@ -1061,9 +1046,7 @@ def _draw_native_items(layout, context, tokens, only=None):
         if not definition:
             continue
         row = layout.row()
-        row.enabled = (
-            not rigs or all(geo.fbp_effect_supported_for_rig(rig, effect_id) for rig in rigs)
-        ) and not on_every_rig(effect_id)
+        row.enabled = state.supported(effect_id) and not state.on_every_layer(effect_id)
         op = row.operator(
             FBP_OT_AddEffectModifier.bl_idname,
             text=str(definition.get("label", "") or geo._fbp_effect_display_label(effect_id, definition)),
@@ -1150,6 +1133,7 @@ def _draw_native_columns(layout, context, sections, column_groups, only=None):
         return
     layout.operator_context = "INVOKE_REGION_WIN"
     columns = layout.row(align=False)
+    state = geo._fbp_effect_add_menu_state(context)
     for group in groups:
         column = columns.column(align=False)
         for local_index, index in enumerate(group):
@@ -1158,7 +1142,7 @@ def _draw_native_columns(layout, context, sections, column_groups, only=None):
             title, tokens = kept[index]
             column.label(text=_section_title(title))
             column.separator(type="LINE")
-            _draw_native_items(column, context, tokens, only)
+            _draw_native_items(column, state, tokens, only)
 
 
 class FBP_OT_AddEffectModifier(bpy.types.Operator):

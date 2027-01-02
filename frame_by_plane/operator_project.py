@@ -20,6 +20,7 @@ from .diagnostics import (
 from .layers import collection_is_hidden_in_view_layer, get_primary_fbp_collection, iter_scene_fbp_rigs, object_in_view_layer, project_root_for_package, relink_missing_images_from_root, rig_has_missing_images, sync_collection_colors_to_rigs
 from .scene_sync import sync_layer_collection
 from .operator_common import (
+    fbp_deselect_all_objects,
     _fbp_active_pending_index_and_collection,
     _fbp_active_pending_tree_row,
     _fbp_remove_pending_indices,
@@ -387,7 +388,7 @@ class FBP_OT_SelectMissingLayers(Operator):
 
     def execute(self, context):
         sync_layer_collection(context)
-        bpy.ops.object.select_all(action='DESELECT')
+        fbp_deselect_all_objects(context)
         selected = 0
         skipped_hidden = 0
         active = None

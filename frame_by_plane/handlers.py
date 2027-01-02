@@ -776,6 +776,20 @@ def fbp_redo_post_handler(scene):
     _fbp_history_post_handler()
 
 
+@bpy.app.handlers.persistent
+def fbp_background_history_post_handler(_scene):
+    """Drop cached Blender references after Undo/Redo in background mode.
+
+    Background Blender has no idle timers and no viewport workers, so the
+    interactive guard is not installed there. Without this, a script that used
+    Undo and then changed frame wrote to freed modifiers and crashed Blender.
+    """
+    if fbp_registration_busy():
+        return
+    fbp_bump_scene_stamp()
+    _fbp_finalize_history_transaction()
+
+
 # Textured playback remains visible. The frame-change handler is used only by
 # procedural Color / Gradient / Holdout rows.
 
@@ -1491,9 +1505,15 @@ _OWNED_HANDLERS = {
         for name in ("render_init", "render_pre", "render_post", "render_cancel", "render_complete")
     },
     "undo_pre": (("fbp_undo_pre_handler", "handlers"),),
-    "undo_post": (("fbp_undo_post_handler", "handlers"),),
+    "undo_post": (
+        ("fbp_undo_post_handler", "handlers"),
+        ("fbp_background_history_post_handler", "handlers"),
+    ),
     "redo_pre": (("fbp_redo_pre_handler", "handlers"),),
-    "redo_post": (("fbp_redo_post_handler", "handlers"),),
+    "redo_post": (
+        ("fbp_redo_post_handler", "handlers"),
+        ("fbp_background_history_post_handler", "handlers"),
+    ),
     "load_pre": (("fbp_load_pre_handler", "handlers"),),
     "load_post": (("fbp_load_post_handler", "handlers"),),
 }
@@ -1564,6 +1584,11 @@ def register():
         ))
         handler_specs.append((redo_pre, fbp_redo_pre_handler, "handlers"))
         handler_specs.append((redo_post, fbp_redo_post_handler, "handlers"))
+    else:
+        handler_specs.extend((
+            (bpy.app.handlers.undo_post, fbp_background_history_post_handler, "handlers"),
+            (redo_post, fbp_background_history_post_handler, "handlers"),
+        ))
     register_handlers(handler_specs)
 
 

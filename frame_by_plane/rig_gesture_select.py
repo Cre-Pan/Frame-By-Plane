@@ -19,6 +19,7 @@ from gpu_extras.batch import batch_for_shader
 
 from .runtime import fbp_guarded
 from .runtime import FBP_DATA_ERRORS
+from .ui_context import view3d_object_mode
 from .common import uniform_color_shader as _shader
 
 from .lazy_numpy import np  # NumPy loads on first use, not at Blender start
@@ -293,11 +294,7 @@ class FBP_OT_GestureSelect(Operator):
 
     @classmethod
     def poll(cls, context):
-        return (
-            getattr(context, "mode", "") == 'OBJECT'
-            and getattr(getattr(context, "area", None), "type", "") == 'VIEW_3D'
-            and getattr(context, "region_data", None) is not None
-        )
+        return view3d_object_mode(context)
 
     def feedback_points(self):
         if self.gesture == 'BOX':
