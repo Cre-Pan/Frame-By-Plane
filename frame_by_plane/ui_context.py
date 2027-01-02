@@ -69,3 +69,12 @@ def resolve_node_editor_area(context):
 
 
 __all__ = ("resolve_node_editor_area", "restore_modal_cursor")
+
+
+def view3d_object_mode(context):
+    """True for a mouse command in a 3D Viewport in Object Mode."""
+    return (
+        getattr(context, "mode", "") == 'OBJECT'
+        and getattr(getattr(context, "area", None), "type", "") == 'VIEW_3D'
+        and getattr(context, "region_data", None) is not None
+    )

@@ -2,6 +2,26 @@
 
 All notable public changes to Frame By Plane are documented here.
 
+## [Next version] - Unreleased
+
+Changes made after the 10.1.1 packages were built.
+
+### Fixes
+
+- **Commands work while a Lattice is being edited or a layer is being painted:** Create Color Plane, Duplicate Layers, Select Missing Layers, selecting a frame from the list, Split Sequence, Merge and the import commands stopped with a Python error outside Object Mode. They now return to Object Mode first, as the Layer List already did.
+- **Color of a frame in the list:** in some cases the color chip of a Color Plane frame ignored the new color.
+- **Split Sequence:** choosing only transparent frames, or leaving only those behind, now gives a clear message instead of a failed split.
+- **Scripts without a window:** changing frame after Undo could crash Blender in background mode.
+
+### Performance
+
+- **Many selected layers:** the Add Effect menus open about five times faster with 64 layers selected, as fast as with one.
+- **Import and timing:** importing many sequences takes about 20% less time, and changing Start Frame on a looping sequence about half.
+
+### Maintenance
+
+- Functions copied in several files (compositor library index, 3D Viewport checks, Shape Mask gizmos, selection changes) exist once.
+
 ## [10.1.1] - Unreleased
 
 Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updated with a project open, makes effects faster to add and to play, repairs and improves the weakest effects (Crystal, Bloom, Color Key, Surface Conform, Felt Fuzz, Array, Kinetic Tiles, blurs), and turns the welcome splash into a deck of cards.

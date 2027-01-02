@@ -13,13 +13,13 @@ the effects inside its own Add Scene Effect and Add Modifier menus.
 ``fbp.add_compositor_effect`` adds one from scripts.
 """
 
-import json
 from pathlib import Path
 
 import bpy
 from bpy.props import EnumProperty, StringProperty
 from bpy.types import Operator
 
+from .compositor_index import CompositorLibraryIndex
 from .registration import register_classes, unregister_classes
 from .runtime import FBP_DATA_ERRORS, fbp_warn
 from .service_registry import register_service, unregister_service
@@ -30,7 +30,6 @@ INDEX_FILENAME = "fbp_compositor_effects_index.json"
 ASSET_LIBRARY_NAME = "Frame By Plane Effects"
 EFFECT_ID_KEY = "fbp_compositor_effect_id"
 EFFECT_VERSION_KEY = "fbp_compositor_effect_version"
-MIN_BLENDER = (5, 3, 0)
 
 # Asset catalogs (folders of Blender's menus) the effects use.
 CATEGORIES = (
@@ -38,42 +37,10 @@ CATEGORIES = (
     "Distort", "Light", "Pixel & Print", "Mask",
 )
 
-_INDEX_CACHE = {"key": None, "payload": None}
-
-
-def library_folder():
-    return Path(__file__).resolve().parent / "assets" / LIBRARY_FOLDER
-
-
-def library_index():
-    """Return the parsed index, or None when the library is missing."""
-    path = library_folder() / INDEX_FILENAME
-    try:
-        stat = path.stat()
-    except OSError:
-        return None
-    key = (stat.st_mtime_ns, stat.st_size)
-    if _INDEX_CACHE["key"] != key:
-        payload = None
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            if int(payload.get("version", 0)) < 1 or not isinstance(payload.get("groups"), dict):
-                payload = None
-        except (OSError, TypeError, ValueError, AttributeError) as exc:
-            fbp_warn(f"Could not read {path.name}", exc)
-            payload = None
-        _INDEX_CACHE["key"] = key
-        _INDEX_CACHE["payload"] = payload
-    return _INDEX_CACHE["payload"]
-
-
-def library_available():
-    if bpy.app.version < MIN_BLENDER:
-        return False
-    index = library_index()
-    if not index:
-        return False
-    return (library_folder() / str(index.get("file", ""))).is_file()
+_LIBRARY = CompositorLibraryIndex(LIBRARY_FOLDER, INDEX_FILENAME)
+library_folder = _LIBRARY.folder
+library_index = _LIBRARY.index
+library_available = _LIBRARY.available
 
 
 def effect_entries(category=None):

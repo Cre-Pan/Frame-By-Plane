@@ -563,6 +563,24 @@ class FBP_MT_ObjectMasks(Menu):
         _fbp_draw_effect_add_columns(self.layout, context, "MASK")
 
 
+def _fbp_draw_image_effect_menus(layout, context):
+    """Image Effects and Mask submenus, or a hint when no layer is selected."""
+    layout = configure_layout(layout)
+    if not _fbp_selected_rigs(context):
+        layout.label(text="Select a Frame By Plane layer", icon="INFO")
+        return
+    layout.menu(
+        FBP_MT_ObjectEffects2D.bl_idname,
+        text="Image Effects",
+        icon="SHADERFX",
+    )
+    layout.menu(
+        FBP_MT_ObjectMasks.bl_idname,
+        text="Mask",
+        icon="MOD_MASK",
+    )
+
+
 class FBP_MT_ObjectImageEffects(Menu):
     """Image-domain entry point containing both shader effects and masks."""
 
@@ -571,20 +589,7 @@ class FBP_MT_ObjectImageEffects(Menu):
     bl_options = {"SEARCH_ON_KEY_PRESS"}
 
     def draw(self, context):
-        layout = configure_layout(self.layout)
-        if not _fbp_selected_rigs(context):
-            layout.label(text="Select a Frame By Plane layer", icon="INFO")
-            return
-        layout.menu(
-            FBP_MT_ObjectEffects2D.bl_idname,
-            text="Image Effects",
-            icon="SHADERFX",
-        )
-        layout.menu(
-            FBP_MT_ObjectMasks.bl_idname,
-            text="Mask",
-            icon="MOD_MASK",
-        )
+        _fbp_draw_image_effect_menus(self.layout, context)
 
 
 class FBP_MT_PieEffectDomains(Menu):
@@ -616,20 +621,7 @@ class FBP_MT_ObjectEffects(Menu):
     bl_options = {"SEARCH_ON_KEY_PRESS"}
 
     def draw(self, context):
-        layout = configure_layout(self.layout)
-        if not _fbp_selected_rigs(context):
-            layout.label(text="Select a Frame By Plane layer", icon="INFO")
-            return
-        layout.menu(
-            FBP_MT_ObjectEffects2D.bl_idname,
-            text="Image Effects",
-            icon="SHADERFX",
-        )
-        layout.menu(
-            FBP_MT_ObjectMasks.bl_idname,
-            text="Mask",
-            icon="MOD_MASK",
-        )
+        _fbp_draw_image_effect_menus(self.layout, context)
 
 
 def _fbp_context_layer_blend_mode(rig):

@@ -1090,7 +1090,7 @@ def _fbp_cached_procedural_frame_owner(item):
     cached = _FBP_PROCEDURAL_FRAME_OWNER_CACHE.get((ptr, stable))
     if not cached:
         return None, -1
-    rig = fbp_find_id_by_runtime_key(cached[0])
+    rig = fbp_find_id_by_runtime_key(bpy.data.objects, cached[0])
     index = int(cached[1])
     try:
         rows = getattr(rig, 'fbp_images', ()) if rig else ()

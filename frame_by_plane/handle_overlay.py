@@ -2948,6 +2948,26 @@ def _mask_cage_under_cursor(context, location):
     return hits[0][1]
 
 
+def _mask_helper_by_name(name):
+    """The Shape Mask helper with this name, or None."""
+    try:
+        from .object_masks import is_object_mask_helper
+    except ImportError:
+        return None
+    obj = bpy.data.objects.get(name or "")
+    return obj if is_object_mask_helper(obj) else None
+
+
+def _mask_gizmos_visible(context):
+    """True when a Shape Mask in Object Mode can show its gizmos."""
+    try:
+        if context.mode != "OBJECT" or not context.space_data.overlay.show_overlays:
+            return False
+    except FBP_DATA_ERRORS:
+        return False
+    return any(_mask_bounds_handle(obj) for obj in _visible_handles(context))
+
+
 class FBP_GT_mask_move(bpy.types.Gizmo):
     """Drag inside a Shape Mask cage to move the mask (a plain click selects)."""
 
@@ -2970,12 +2990,7 @@ class FBP_GT_mask_move(bpy.types.Gizmo):
         return 0 if helper is not None else -1
 
     def _helper(self):
-        try:
-            from .object_masks import is_object_mask_helper
-        except ImportError:
-            return None
-        obj = bpy.data.objects.get(self.fbp_helper_name or "")
-        return obj if is_object_mask_helper(obj) else None
+        return _mask_helper_by_name(self.fbp_helper_name)
 
     def invoke(self, context, event):
         helper = self._helper()
@@ -3054,12 +3069,7 @@ class FBP_GGT_mask_move(bpy.types.GizmoGroup):
 
     @classmethod
     def poll(cls, context):
-        try:
-            if context.mode != "OBJECT" or not context.space_data.overlay.show_overlays:
-                return False
-        except FBP_DATA_ERRORS:
-            return False
-        return any(_mask_bounds_handle(obj) for obj in _visible_handles(context))
+        return _mask_gizmos_visible(context)
 
     @classmethod
     def setup_keymap(cls, keyconfig):
@@ -3240,12 +3250,7 @@ class FBP_GT_mask_rotate(bpy.types.Gizmo):
         return 0 if item is not None else -1
 
     def _helper(self):
-        try:
-            from .object_masks import is_object_mask_helper
-        except ImportError:
-            return None
-        obj = bpy.data.objects.get(self.fbp_helper_name or "")
-        return obj if is_object_mask_helper(obj) else None
+        return _mask_helper_by_name(self.fbp_helper_name)
 
     def _local_angle(self, context, coord):
         hit = _plane_hit(
@@ -3390,12 +3395,7 @@ class FBP_GGT_mask_rotate(bpy.types.GizmoGroup):
 
     @classmethod
     def poll(cls, context):
-        try:
-            if context.mode != "OBJECT" or not context.space_data.overlay.show_overlays:
-                return False
-        except FBP_DATA_ERRORS:
-            return False
-        return any(_mask_bounds_handle(obj) for obj in _visible_handles(context))
+        return _mask_gizmos_visible(context)
 
     def setup(self, context):
         del context

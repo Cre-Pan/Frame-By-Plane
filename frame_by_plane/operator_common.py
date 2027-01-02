@@ -44,6 +44,46 @@ from .ui_list_state import (
 )
 
 
+def fbp_ensure_object_mode(context):
+    """Leave Draw, Edit and Paint modes before changing the selection."""
+    try:
+        if str(getattr(context, "mode", "OBJECT") or "OBJECT") == "OBJECT":
+            return True
+        active_objects = getattr(getattr(context, "view_layer", None), "objects", None)
+        active_obj = getattr(active_objects, "active", None) if active_objects is not None else None
+        if active_obj is not None:
+            try:
+                active_obj.select_set(True)
+            except FBP_DATA_IO_ERRORS:
+                pass
+        if bpy.ops.object.mode_set.poll():
+            bpy.ops.object.mode_set(mode='OBJECT')
+            return True
+    except FBP_DATA_IO_ERRORS:
+        pass
+    return str(getattr(context, "mode", "OBJECT") or "OBJECT") == "OBJECT"
+
+
+def fbp_deselect_all_objects(context):
+    """Deselect everything, also when the command starts in Draw or Edit Mode."""
+    fbp_ensure_object_mode(context)
+    try:
+        if bpy.ops.object.select_all.poll():
+            bpy.ops.object.select_all(action='DESELECT')
+            return True
+    except FBP_DATA_IO_ERRORS:
+        pass
+    try:
+        for obj in tuple(getattr(context.view_layer, "objects", ()) or ()):  # fallback for narrow UI contexts
+            try:
+                obj.select_set(False)
+            except FBP_DATA_IO_ERRORS:
+                pass
+        return True
+    except FBP_DATA_IO_ERRORS:
+        return False
+
+
 _FBP_UI_MODAL_MUTATION_DEPTH_KEY = "fbp_ui_modal_mutation_depth"
 _FBP_UI_MODAL_MUTATION_DEADLINE_KEY = "fbp_ui_modal_mutation_deadline"
 
