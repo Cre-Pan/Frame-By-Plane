@@ -609,6 +609,19 @@ def fbp_native_after_stack_change(rig):
     fbp_sync_native_modifiers(rig)
 
 
+def fbp_settle_effect_modifiers(rigs):
+    """Add or drop effect rows now, inside the running command's Undo step.
+
+    Left to the next refresh, a row and its node group appear after the step
+    was saved: Undo then keeps the row, deletes its group and Blender crashes.
+    """
+    for rig in tuple(rigs or ()):
+        try:
+            fbp_native_after_stack_change(rig)
+        except FBP_DATA_ERRORS as exc:
+            fbp_warn("Could not refresh the effect rows in Modifiers", exc)
+
+
 def _plane_signature(plane):
     try:
         return tuple(

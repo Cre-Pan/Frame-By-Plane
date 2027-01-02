@@ -33,6 +33,7 @@ from bpy.props import (
 from bpy.types import Menu, Operator, Panel, PropertyGroup, UIList
 
 from .constants import fbp_icon
+from .native_modifiers import fbp_settle_effect_modifiers
 from .math_utils import clamp, sorted_finite_values, value_near_sorted
 from .layers import fbp_set_ui_units_x
 from .registration import (
@@ -49,6 +50,7 @@ from .runtime import (
     FBP_DATA_ERRORS,
     fbp_is_silent_property_update,
     fbp_render_mutation_blocked,
+    fbp_stamp_reference,
     fbp_runtime_get,
     fbp_undo_guard_active,
     fbp_obj_runtime_key,
@@ -1963,6 +1965,8 @@ def _mark_motion_helper(helper, target, item, helper_type):
         helper["fbp_motion_helper_item_uid"] = str(getattr(item, "uid", "") or "")
         helper["fbp_motion_helper_target_name"] = str(getattr(target, "name", "") or "")
         _store_motion_helper_base(helper)
+        if target is not None:
+            fbp_stamp_reference(target, helper)
     except FBP_DATA_ERRORS:
         pass
     return helper
@@ -3138,6 +3142,7 @@ class FBP_OT_MotionAdd(Operator):
             target.fbp_motion_active_index,
         )
         evaluate_motion_target(target, context.scene)
+        fbp_settle_effect_modifiers((target,))
         return {"FINISHED"}
 
 
@@ -3425,6 +3430,7 @@ class FBP_OT_MotionLinkSelected(Operator):
             evaluate_motion_target(target, context.scene)
             linked += 1
         _propagate_linked_motion(source, context.scene)
+        fbp_settle_effect_modifiers(targets)
         self.report({"INFO"}, f"Motion linked to {linked} targets")
         return {"FINISHED"}
 
@@ -3662,6 +3668,7 @@ class FBP_OT_MotionDistribute(Operator):
         finally:
             _MOTION_LINK_GUARD = previous_guard
         _propagate_linked_motion(source, scene)
+        fbp_settle_effect_modifiers(targets)
         self.report({"INFO"}, f"Distributed Motion across {linked} targets")
         return {"FINISHED"}
 

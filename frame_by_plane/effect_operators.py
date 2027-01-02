@@ -24,6 +24,7 @@ from .constants import (
 from .ui_icons import effect_icon_kwargs, ui_icon
 from .ui_style import adaptive_row, configure_layout, hint_row, section_header
 from .ui_list_state import resolve_anchor_index, store_anchor
+from .native_modifiers import fbp_settle_effect_modifiers
 from .transactions import FBPTransaction
 from .user_storage import fbp_legacy_config_file, fbp_migrate_legacy_user_file, fbp_user_data_dir
 from .effect_instances import (
@@ -718,11 +719,7 @@ class FBP_OT_AddEffect(Operator):
         # Every Add path (Z Pie, Frame By Plane menus, presets) lands the new
         # image effect or mask in Modifiers right away, like the Modifiers menu.
         # Without its row a mask added from the Pie could not be removed there.
-        try:
-            from .geometry_nodes import _fbp_maintain_effect_shells
-            _fbp_maintain_effect_shells(changed_rigs)
-        except ImportError:
-            pass
+        fbp_settle_effect_modifiers(changed_rigs)
         effect_id = requested_id
         new_instance = next(
             (
@@ -3002,6 +2999,7 @@ class FBP_OT_PasteEffectStack(Operator):
         fbp_sync_effect_items(
             rigs[0], rigs, repair_assets=False, normalize_instance_ids=False
         )
+        fbp_settle_effect_modifiers(rigs)
         self.report(
             {"INFO"},
             f"Pasted {len(states)} effect(s) to {len(rigs)} layer(s)",
@@ -3029,6 +3027,7 @@ class FBP_OT_PasteEffectStack(Operator):
         fbp_sync_effect_items(
             rigs[0], rigs, repair_assets=False, normalize_instance_ids=False
         )
+        fbp_settle_effect_modifiers(rigs)
         self.report(
             {"INFO"},
             f"Pasted {effect_count} effect(s) to {len(rigs)} layer(s)",
@@ -3060,6 +3059,7 @@ class FBP_OT_ClearEffectStack(Operator):
                 repair_assets=False,
                 normalize_instance_ids=False,
             )
+            fbp_settle_effect_modifiers(rigs)
             self.report(
                 {"INFO"},
                 f"Cleared {changed} effect(s) from {len(rigs)} layer(s)",
@@ -5410,6 +5410,7 @@ class FBP_OT_RemoveSelectedEffects(Operator):
         fbp_sync_effect_items(
             rig, rigs, repair_assets=False, normalize_instance_ids=False
         )
+        fbp_settle_effect_modifiers(rigs)
         try:
             for item in rig.fbp_effects:
                 item.is_selected = False
@@ -6225,6 +6226,7 @@ class FBP_OT_RemoveEffect(Operator):
             rigs[0], rigs, repair_assets=False, normalize_instance_ids=False
         )
         fbp_load_active_effect_instance_settings(rigs[0])
+        fbp_settle_effect_modifiers(rigs)
         _fbp_restore_effect_removal_selection(context, rigs, selection)
         return {"FINISHED"} if removed else {"CANCELLED"}
 
@@ -6272,6 +6274,7 @@ class FBP_OT_RemoveActiveEffect(Operator):
             normalize_instance_ids=False,
         )
         fbp_load_active_effect_instance_settings(active_rig)
+        fbp_settle_effect_modifiers(rigs)
         _fbp_restore_effect_removal_selection(context, rigs, selection)
         if removed == 0:
             return {"CANCELLED"}

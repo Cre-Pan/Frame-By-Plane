@@ -3276,6 +3276,14 @@ class FBP_OT_AddCompositorAsset(_FBP_CompositorPreviewPoll, Operator):
     kind: StringProperty()
     label: StringProperty()
     def execute(self, context):
+        try:
+            return self._add_asset(context)
+        except RuntimeError as exc:
+            # The first build groups the layers in an open Compositor editor.
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+
+    def _add_asset(self, context):
         scene = context.scene
         if not scene.fbp_compositor_layers:
             call_service("compositor.auto_layers", scene)

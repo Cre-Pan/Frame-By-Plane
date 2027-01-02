@@ -651,6 +651,14 @@ def _fbp_finalize_history_transaction():
     fbp_runtime_set("fbp_history_cleanup_pending", False)
 
 
+def _fbp_settle_retouch_after_history():
+    try:
+        from .paint_layers import fbp_paint_layers_after_history
+        fbp_paint_layers_after_history()
+    except Exception as exc:
+        fbp_warn("Could not settle the retouch session after Undo", exc)
+
+
 def fbp_undo_guard_watchdog():
     """Finish Undo/Redo from Blender's idle timer context."""
     if not fbp_undo_is_active():
@@ -667,6 +675,7 @@ def fbp_undo_guard_watchdog():
 
             _fbp_finalize_history_transaction()
             fbp_set_undo_guard(False)
+            _fbp_settle_retouch_after_history()
             # Keep general maintenance timers dormant for one more viewport
             # redraw. The dedicated post-history sync is registered explicitly.
             fbp_runtime_set("fbp_managed_timers_resume_after", now + 0.75)
@@ -788,6 +797,7 @@ def fbp_background_history_post_handler(_scene):
         return
     fbp_bump_scene_stamp()
     _fbp_finalize_history_transaction()
+    _fbp_settle_retouch_after_history()
 
 
 # Textured playback remains visible. The frame-change handler is used only by

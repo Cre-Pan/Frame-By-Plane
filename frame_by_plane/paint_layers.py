@@ -42,11 +42,12 @@ from bpy.props import (
     IntProperty, StringProperty,
 )
 
+from .native_modifiers import fbp_settle_effect_modifiers
 from .registration import (
     append_handler_once, register_classes, remove_handlers_by_name,
     unregister_classes,
 )
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_undo_guard_active, fbp_warn
 
 
 LAYERS_DIRNAME = "+Livelli"
@@ -64,6 +65,8 @@ _MODULE_SUFFIX = "paint_layers"
 _SYNCING = set()
 _SESSION = {}
 _PREVIEW_MATERIAL = "FBP_PaintLayers_Preview"
+# Session description kept on the preview material, so Undo/Redo bring it back.
+_SESSION_STATE_KEY = "fbp_paint_layers_session"
 _SAVED_MATERIALS_KEY = "fbp_paint_layers_saved_materials"
 
 
@@ -913,7 +916,11 @@ def _schedule_refresh(rig):
     except OSError as exc:
         _warn("Could not save the retouch layers", exc)
         return
-    _PENDING_REFRESH[rig.name] = time.monotonic()
+    _request_refresh(rig.name)
+
+
+def _request_refresh(rig_name):
+    _PENDING_REFRESH[rig_name] = time.monotonic()
     if not bpy.app.timers.is_registered(_refresh_timer):
         bpy.app.timers.register(_refresh_timer, first_interval=0.35)
 
@@ -931,6 +938,7 @@ def _refresh_timer():
             continue
         if session_active(rig):
             _session_reload(keep_target=True)
+            _push_drawing_step()
         else:
             refresh_plane(rig)
     return 0.2 if waiting or _PENDING_REFRESH else None
@@ -1012,17 +1020,22 @@ def session_rig():
 
 
 def _new_image(name, width, height, pixels_top_first=None, fill=(0.0, 0.0, 0.0, 0.0)):
-    np = _np()
     image = bpy.data.images.new(name, int(width), int(height), alpha=True)
     image["fbp_paint_layers_temp"] = True
+    _fill_image(image, pixels_top_first, fill)
+    return image
+
+
+def _fill_image(image, pixels_top_first, fill):
+    np = _np()
     if pixels_top_first is None:
-        data = np.empty((int(height), int(width), 4), dtype=np.float32)
+        width, height = image.size
+        data = np.empty((height, width, 4), dtype=np.float32)
         data[:] = fill
     else:
         data = np.ascontiguousarray(np.flipud(pixels_top_first), dtype=np.float32)
     image.pixels.foreach_set(data.ravel())
     image.update()
-    return image
 
 
 def _image_pixels_top_first(image):
@@ -1319,6 +1332,12 @@ def _load_session_drawing(rig, basename):
     plane = bpy.data.objects.get(_SESSION.get("plane", ""))
     if plane is not None and plane.data is not None:
         _show_plane_materials([mat] * len(plane.data.materials))
+    mat[_SESSION_STATE_KEY] = json.dumps({
+        key: _SESSION.get(key) for key in (
+            "rig", "plane", "layers_dir", "previous_mode", "previous_active",
+            "basename", "images", "canvas_is_mask", "canvas_path", "target",
+        )
+    })
     item, _target = _target_layer(rig)
     locked = data["target"] == 'LAYER' and item is not None and item.locked
     canvas = None if locked else bpy.data.images[images["canvas"]]
@@ -1400,6 +1419,7 @@ def start_session(context, rig):
     basename = current_drawing(rig)
     if not _load_session_drawing(rig, basename):
         _warn("No drawing is visible on this frame: move to a frame with a drawing to paint")
+    fbp_settle_effect_modifiers((rig,))
     for window in context.window_manager.windows:
         for area in window.screen.areas:
             if area.type == 'VIEW_3D':
@@ -1426,6 +1446,17 @@ def start_session(context, rig):
     return ""
 
 
+def _restore_viewport_shading(context):
+    shading = dict(_SESSION.get("shading", []))
+    for window in getattr(context.window_manager, "windows", []):
+        for area in window.screen.areas:
+            if area.type == 'VIEW_3D' and area.as_pointer() in shading:
+                try:
+                    area.spaces.active.shading.type = shading[area.as_pointer()]
+                except FBP_DATA_ERRORS:
+                    pass
+
+
 def finish_session(context=None, *, refresh=True):
     if not _SESSION:
         return False
@@ -1440,14 +1471,7 @@ def finish_session(context=None, *, refresh=True):
     except FBP_DATA_ERRORS:
         pass
     _restore_plane_materials(plane)
-    shading = dict(_SESSION.get("shading", []))
-    for window in getattr(context.window_manager, "windows", []):
-        for area in window.screen.areas:
-            if area.type == 'VIEW_3D' and area.as_pointer() in shading:
-                try:
-                    area.spaces.active.shading.type = shading[area.as_pointer()]
-                except FBP_DATA_ERRORS:
-                    pass
+    _restore_viewport_shading(context)
     _remove_session_images()
     try:
         paint = context.scene.tool_settings.image_paint
@@ -1482,6 +1506,7 @@ def finish_session(context=None, *, refresh=True):
         pass
     if refresh and rig is not None:
         refresh_plane(rig, only=touched or None)
+    fbp_settle_effect_modifiers((rig,))
     return True
 
 
@@ -1507,7 +1532,8 @@ def _restore_plane_materials(plane):
 
 def _session_frame_changed():
     rig = session_rig()
-    if rig is None:
+    if rig is None or fbp_undo_guard_active():
+        # After Undo the session is settled by fbp_paint_layers_after_history.
         return
     basename = current_drawing(rig)
     if basename == _SESSION.get("basename"):
@@ -1520,6 +1546,106 @@ def _session_frame_changed():
             bpy.app.timers.register(_after_playback_timer, first_interval=0.25)
         return
     _session_reload()
+    _push_drawing_step()
+
+
+def _push_drawing_step():
+    """Record the change of drawing as an Undo step.
+
+    The preview now uses new images. Blender crashes when an Undo step taken
+    before they existed is restored over a change it was never told about.
+    """
+    if bpy.app.background:
+        bpy.ops.ed.undo_push(message="Retouch Drawing")
+        return
+    if bpy.app.timers.is_registered(_undo_push_timer):
+        bpy.app.timers.unregister(_undo_push_timer)
+    # Scrubbing past many drawings leaves one step, not one for each.
+    bpy.app.timers.register(_undo_push_timer, first_interval=0.2)
+
+
+def _undo_push_timer():
+    if not _SESSION or fbp_undo_guard_active():
+        return None
+    windows = getattr(bpy.context.window_manager, "windows", ())
+    if len(windows):
+        try:
+            with bpy.context.temp_override(window=windows[0]):
+                bpy.ops.ed.undo_push(message="Retouch Drawing")
+        except FBP_DATA_ERRORS as exc:
+            _warn("Could not record the retouch drawing for Undo", exc)
+    return None
+
+
+def _shown_session_state():
+    """The session whose preview is on its plane now, or None."""
+    preview = bpy.data.materials.get(_PREVIEW_MATERIAL)
+    try:
+        state = json.loads(preview.get(_SESSION_STATE_KEY) or "{}") if preview is not None else {}
+        plane = bpy.data.objects.get(state.get("plane") or "")
+        if plane is not None and any(mat == preview for mat in plane.data.materials):
+            return state
+    except FBP_DATA_ERRORS:
+        pass
+    return None
+
+
+def _pixels_lost(image):
+    """Undo brings a generated image back as plain black, without its pixels."""
+    return image.source == 'GENERATED' and not image.is_dirty
+
+
+def _refill_session_images(rig):
+    """Read again the preview images whose pixels were freed or not in the Undo step."""
+    images = {
+        key: bpy.data.images.get(name)
+        for key, name in _SESSION.get("images", {}).items() if key != "canvas"
+    }
+    if all(image is not None and not _pixels_lost(image) for image in images.values()):
+        return True
+    data = _session_layers(rig, _SESSION.get("basename", ""))
+    if (
+        data is None or data["target"] != _SESSION.get("target")
+        or any(image is None or tuple(image.size) != tuple(data["size"]) for image in images.values())
+    ):
+        return False
+    from .runtime import fbp_mark_image_in_use
+    for key, image in images.items():
+        if _pixels_lost(image):
+            fill = (1.0, 1.0, 1.0, 1.0) if key == "mask" else (0.0, 0.0, 0.0, 0.0)
+            _fill_image(image, data[key], fill)
+            fbp_mark_image_in_use(image)
+    return True
+
+
+def fbp_paint_layers_after_history():
+    """Make the retouch session match the scene restored by Undo or Redo."""
+    state = _shown_session_state()
+    if state is None:
+        if _SESSION:
+            # Undone past its start: the plane already shows its own materials.
+            if _SESSION.get("touched"):
+                _request_refresh(_SESSION.get("rig", ""))
+            _restore_viewport_shading(bpy.context)
+            _remove_session_images()
+            _SESSION.clear()
+        return
+    _SESSION.update(state)
+    _SESSION.setdefault("touched", set())
+    _SESSION.setdefault("shading", [])
+    rig = session_rig()
+    if rig is None:
+        _SESSION.clear()
+        return
+    if not _refill_session_images(rig):
+        _load_session_drawing(rig, current_drawing(rig))
+        _push_drawing_step()
+        return
+    canvas = bpy.data.images.get(_SESSION["images"].get("canvas", ""))
+    paint = bpy.context.scene.tool_settings.image_paint
+    if canvas is not None and _SESSION.get("canvas_path") and paint.canvas != canvas:
+        paint.canvas = canvas
+    _session_frame_changed()
 
 
 def _after_playback_timer():
@@ -1917,7 +2043,7 @@ class FBP_OT_PaintLayersEdit(_RigOperator, bpy.types.Operator):
         "Paint retouch layers and masks on the plane. The original files are never changed; "
         "each drawing keeps its own retouch"
     )
-    bl_options = {'REGISTER'}
+    bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
         rig = _context_rig(context)
@@ -1991,7 +2117,7 @@ def unregister():
             remove_handlers_by_name(handler_list, name, module_suffix=_MODULE_SUFFIX)
         except (TypeError, *FBP_DATA_ERRORS):
             pass
-    for timer in (_refresh_timer, _after_playback_timer, _sync_timer):
+    for timer in (_refresh_timer, _undo_push_timer, _after_playback_timer, _sync_timer):
         try:
             if bpy.app.timers.is_registered(timer):
                 bpy.app.timers.unregister(timer)

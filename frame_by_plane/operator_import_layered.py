@@ -686,7 +686,7 @@ class FBP_OT_ImportPSD(Operator):
     )
     flatten_complex_groups: BoolProperty(
         name="Flatten Complex Groups",
-        description="Flatten groups with group opacity or non-pass-through blending so their appearance is not silently misrepresented",
+        description="Flatten groups with a mask, group opacity or non-pass-through blending so their appearance is not silently misrepresented",
         default=True,
     )
     reuse_cache: BoolProperty(

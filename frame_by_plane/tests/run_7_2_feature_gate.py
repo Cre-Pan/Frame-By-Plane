@@ -62,6 +62,9 @@ TESTS = (
     "effect_stack_order_regression.py",
     "apply_effects_regression.py",
     "editing_modes_regression.py",
+    "retouch_undo_regression.py",
+    "undo_references_regression.py",
+    "layered_import_regression.py",
 )
 
 

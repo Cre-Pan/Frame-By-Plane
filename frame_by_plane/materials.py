@@ -18,6 +18,7 @@ from .runtime import (
 )
 
 from . import safe_tasks as _safe_tasks
+from .native_modifiers import fbp_settle_effect_modifiers
 
 
 # Deferred cleanup callbacks are retired on reload. Do not inherit old paths:
@@ -1388,6 +1389,7 @@ def fbp_apply_holdout_materials_to_rig(rig):
     else:
         for mat in source_materials:
             plane.data.materials.append(fbp_alpha_holdout_material_from_source(mat))
+    fbp_settle_effect_modifiers((rig,))
     return True
 
 
@@ -1430,6 +1432,8 @@ def restore_original_materials_from_holdout(rig):
 
     if "fbp_holdout_original_materials" in rig:
         del rig["fbp_holdout_original_materials"]
+    if restored:
+        fbp_settle_effect_modifiers((rig,))
     return bool(restored)
 
 

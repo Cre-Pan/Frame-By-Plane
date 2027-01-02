@@ -117,6 +117,7 @@ from .runtime import (
 )
 from .core import (
     apply_camera_ratio_settings,
+    do_update_opacity,
     fbp_native_sequence_files_from_rig,
     fbp_rebuild_sequence_backend_from_rig,
     fbp_replace_sequence_backend,
@@ -2309,11 +2310,14 @@ class FBP_OT_GenerateMultiplane(Operator):
                 except FBP_DATA_ERRORS:
                     pass
                 try:
-                    rig.fbp_opacity = source_opacity
+                    # The layers imported so far are selected: a plain
+                    # assignment would edit all of them together.
+                    fbp_set_rna_property_silent(rig, "fbp_opacity", source_opacity)
+                    do_update_opacity(rig)
                 except FBP_DATA_ERRORS:
                     pass
                 try:
-                    rig.fbp_is_visible = source_visible
+                    fbp_set_rna_property_silent(rig, "fbp_is_visible", source_visible)
                     update_rig_visibility(rig, context=context)
                 except FBP_DATA_ERRORS:
                     pass
@@ -2331,7 +2335,7 @@ class FBP_OT_GenerateMultiplane(Operator):
                     pass
                 if source_mask_file and os.path.isfile(source_mask_file):
                     try:
-                        rig.fbp_imported_mask_path = source_mask_file
+                        fbp_set_rna_property_silent(rig, "fbp_imported_mask_path", source_mask_file)
                         fbp_add_effect(
                             rig, FBP_EFFECT_IMPORTED_MASK,
                             inherit_active_group=False, sync_items=False,
@@ -2346,8 +2350,8 @@ class FBP_OT_GenerateMultiplane(Operator):
                     try:
                         # Layered imports are exported on one common canvas, so
                         # normalized UV clipping preserves the source document.
-                        rig.fbp_clipping_mask_use_source_transform = False
-                        rig.fbp_clipping_mask_use_camera_projection = False
+                        fbp_set_rna_property_silent(rig, "fbp_clipping_mask_use_source_transform", False)
+                        fbp_set_rna_property_silent(rig, "fbp_clipping_mask_use_camera_projection", False)
                         rig["fbp_clipping_projection_version"] = 3
                         fbp_add_effect(
                             rig, FBP_EFFECT_CLIPPING_MASK,
@@ -2357,7 +2361,7 @@ class FBP_OT_GenerateMultiplane(Operator):
                         pass
                 if source_blend_supported and blender_blend_mode not in {"NORMAL", "PASS_THROUGH"}:
                     try:
-                        rig.fbp_layer_blend_mode = blender_blend_mode
+                        fbp_set_rna_property_silent(rig, "fbp_layer_blend_mode", blender_blend_mode)
                         fbp_add_effect(
                             rig, FBP_EFFECT_LAYER_BLEND,
                             inherit_active_group=False, sync_items=False,
@@ -2393,6 +2397,8 @@ class FBP_OT_GenerateMultiplane(Operator):
 
         if generated_rigs:
             try:
+                # Sources are picked by depth: read the final positions.
+                context.view_layer.update()
                 fbp_sync_clipping_masks(context)
             except FBP_DATA_ERRORS:
                 pass

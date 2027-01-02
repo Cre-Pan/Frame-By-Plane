@@ -27,7 +27,7 @@ from bpy.props import BoolProperty, FloatProperty, PointerProperty, StringProper
 from bpy.types import Operator
 from mathutils import Matrix, Vector
 
-from .runtime import FBP_DATA_ERRORS, fbp_warn
+from .runtime import FBP_DATA_ERRORS, fbp_stamp_reference, fbp_warn
 from .registration import register_interactive_classes, unregister_classes
 
 
@@ -216,7 +216,9 @@ def create_group_controller(context, collection):
     context.view_layer.update()
     for member in adopted:
         _set_parent_keep_world(member, controller)
+        fbp_stamp_reference(member, controller)
     collection.fbp_group_controller = controller
+    fbp_stamp_reference(collection, controller)
     context.view_layer.update()
     _refresh_layer_opacity(_group_layers(collection, scene))
     return controller, skipped

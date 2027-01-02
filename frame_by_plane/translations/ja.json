@@ -2835,7 +2835,7 @@
 "Flat 2D": "フラット 2D",
 "Flatten Complex Groups": "複雑なグループを平坦化",
 "Flatten Influence": "平坦化の影響",
-"Flatten groups with group opacity or non-pass-through blending so their appearance is not silently misrepresented": "グループ不透明度やパススルー以外のブレンドを持つグループを平坦化し、見た目が誤って表現されないようにします",
+"Flatten groups with a mask, group opacity or non-pass-through blending so their appearance is not silently misrepresented": "マスク、グループ不透明度、パススルー以外のブレンドを持つグループを平坦化し、見た目が誤って表現されないようにします",
 "Flatten the generated spring coil onto a 2D curve so it stays readable on planes": "生成されたスプリングコイルを 2D カーブに平坦化し、平面上で読みやすく保つ",
 "Flattened PSD Group": "平坦化された PSD グループ",
 "Flattened Preview Fallback": "平坦化プレビューのフォールバック",
