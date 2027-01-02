@@ -369,6 +369,25 @@ try:
     made, _problem = puppet.make_inbetweens(obj, figure_layer, 4, step=1, easing="EASE_IN_OUT")
     frames = sorted(int(frame.frame_number) for frame in figure_layer.frames)
     check("in-betweens: made again, they replace the old ones", made == 7 and frames == list(range(1, 10)), frames)
+    # A breakdown drawn by hand is a pose: In-betweens never replaces it.
+    by_hand = puppet._frame_at(figure_layer, 5)
+    puppet._unmark_inbetween(by_hand.drawing)
+    by_hand.drawing.strokes[0].points[0].position = (7.0, 0.0, 7.0)
+    made, problem = puppet.make_inbetweens(obj, figure_layer, 3, step=2, easing="LINEAR")
+    kept = points_xz(puppet._frame_at(figure_layer, 5).drawing)[0]
+    frames = sorted(int(frame.frame_number) for frame in figure_layer.frames)
+    check("in-betweens: a breakdown drawn by hand stays", made == 1 and kept == (7.0, 7.0) and frames == [1, 3, 5, 6, 7, 8, 9],
+          (made, problem, kept, frames))
+    puppet._frame_at(figure_layer, 7).drawing.add_strokes([2])
+    check("in-betweens: one with strokes added by hand stays", not puppet._is_inbetween(puppet._frame_at(figure_layer, 7)))
+    # Pins stay with their layer when it is renamed.
+    figure_name = figure_layer.name
+    bpy.context.view_layer.update()
+    figure_layer.name = "Renamed figure"
+    bpy.context.view_layer.update()
+    check("pins: they follow a renamed layer", len(puppet.read_pins(gp, figure_layer, 1)) == len(figure_pins))
+    figure_layer.name = figure_name
+    bpy.context.view_layer.update()
     figure_drawing.remove_strokes(indices=[5])
     made, problem = puppet.make_inbetweens(obj, figure_layer, 4)
     check("in-betweens: poses with different strokes are refused", made == 0 and "strokes" in (problem or ""), problem)

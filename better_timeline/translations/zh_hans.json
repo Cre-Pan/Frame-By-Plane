@@ -207,7 +207,7 @@
 "Strength of the gradual transition into direct cursor mapping outside the exact inner zone": "在精确内区之外逐渐过渡到直接游标映射的强度",
 "Stretch or squeeze the animation between two frames to a new length: keys, Grease Pencil frames and markers inside move with it, everything after it follows": "将两帧之间的动画拉伸或压缩到新长度：其中的关键帧、蜡笔帧和标记随之移动，之后的内容也跟随移动",
 "Tag Color": "标签颜色",
-"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter": "移除当前帧之后的帧：其上的关键帧、蜡笔帧和标记被删除，之后的内容前移，场景变短",
+"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter. A drawing still shown after them stays": "移除当前帧之后的帧：其上的关键帧、蜡笔帧和标记被删除，之后的内容前移，场景变短。之后仍显示的绘图会保留",
 "Tap < Pins the Bar": "轻按 < 固定该条",
 "Text": "文本",
 "Text Color": "文本颜色",

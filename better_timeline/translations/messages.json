@@ -261,7 +261,7 @@
  "Strength of the gradual transition into direct cursor mapping outside the exact inner zone",
  "Stretch or squeeze the animation between two frames to a new length: keys, Grease Pencil frames and markers inside move with it, everything after it follows",
  "Tag Color",
- "Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter",
+ "Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter. A drawing still shown after them stays",
  "Tap < Pins the Bar",
  "Text",
  "Text Color",

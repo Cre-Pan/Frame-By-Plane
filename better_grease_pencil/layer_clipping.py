@@ -36,6 +36,8 @@ from ._shared.registration import (
 )
 
 from ._shared.icons import icon_kwargs
+from . import layer_names
+from .layer_names import is_group as _is_group, iter_nodes as _iter_nodes, node_key
 
 
 def clipping_mask_icon_kwargs(active=False):
@@ -47,30 +49,13 @@ def clipping_mask_icon_kwargs(active=False):
 
 _INTENT_KEY = "bgp_clip_nodes"
 _MANAGED_KEY = "bgp_clip_managed"
+_FOLLOWED = (_INTENT_KEY, _MANAGED_KEY)
 _ERRORS = (AttributeError, KeyError, ReferenceError, RuntimeError, TypeError, ValueError)
 
 
 # ---------------------------------------------------------------------------
 # Tree helpers
 # ---------------------------------------------------------------------------
-
-def _is_group(node):
-    return isinstance(node, bpy.types.GreasePencilLayerGroup)
-
-
-def node_key(node):
-    """Stable key for a layer or group: layers and groups may share names."""
-    return ("G:" if _is_group(node) else "L:") + str(getattr(node, "name", "") or "")
-
-
-def _iter_nodes(grease_pencil):
-    stack = list(getattr(grease_pencil, "root_nodes", ()) or ())
-    while stack:
-        node = stack.pop()
-        yield node
-        if _is_group(node):
-            stack.extend(tuple(getattr(node, "children", ()) or ()))
-
 
 def _node_by_key(grease_pencil, key):
     for node in _iter_nodes(grease_pencil):
@@ -185,10 +170,27 @@ def _desired_masks(grease_pencil):
     return desired
 
 
+def _follow_renames(grease_pencil, renames):
+    """Clipped nodes and the masks made for them keep working after a rename."""
+    intent = _intent(grease_pencil)
+    if intent:
+        grease_pencil[_INTENT_KEY] = [renames.get(key, key) for key in intent]
+    managed = _managed(grease_pencil)
+    if managed:
+        def layer(name):
+            return renames.get("L:" + name, "L:" + name)[2:]
+
+        # Blender renames the native masks itself.
+        grease_pencil[_MANAGED_KEY] = {
+            layer(target): [layer(name) for name in names] for target, names in managed.items()
+        }
+
+
 def sync(grease_pencil):
     """Bring native masks in line with the clipped nodes. Returns True on change."""
     if grease_pencil is None:
         return False
+    layer_names.follow(grease_pencil)
     try:
         layers = {layer.name: layer for layer in grease_pencil.layers}
     except _ERRORS:
@@ -260,6 +262,7 @@ def sync(grease_pencil):
 
 def set_clipping(grease_pencil, node, enabled):
     """Turn clipping on/off for a layer or group and update native masks."""
+    layer_names.follow(grease_pencil)
     key = node_key(node)
     intent = [k for k in _intent(grease_pencil) if k != key]
     if enabled:
@@ -471,6 +474,7 @@ CLASSES = (BGP_OT_ToggleGPNodeClipping,)
 
 def register():
     register_classes(CLASSES)
+    layer_names.add_follower(_FOLLOWED, _follow_renames)
     _install_panel_override()
     # Replaces a stale generation left by an interrupted reload, not only an
     # identical function object.
@@ -480,4 +484,5 @@ def register():
 def unregister():
     remove_handlers_by_name(bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update.__name__)
     _remove_panel_override()
+    layer_names.remove_follower(_FOLLOWED)
     unregister_classes(CLASSES)

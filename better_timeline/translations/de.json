@@ -200,7 +200,7 @@
 "Strength of the gradual transition into direct cursor mapping outside the exact inner zone": "Stärke des allmählichen Übergangs zur direkten Cursor-Zuordnung außerhalb der exakten Innenzone",
 "Stretch or squeeze the animation between two frames to a new length: keys, Grease Pencil frames and markers inside move with it, everything after it follows": "Dehnt oder staucht die Animation zwischen zwei Bildern auf eine neue Länge: Keys, Grease-Pencil-Bilder und Marker darin wandern mit, alles danach folgt",
 "Tag Color": "Tag-Farbe",
-"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter": "Entfernt Bilder nach dem aktuellen: Keys, Grease-Pencil-Bilder und Marker darauf werden gelöscht, die folgenden rücken nach vorn, die Szene wird kürzer",
+"Take frames out after the current frame: keys, Grease Pencil frames and markers on them are deleted, the ones after move earlier and the scene gets shorter. A drawing still shown after them stays": "Entfernt Bilder nach dem aktuellen: Keys, Grease-Pencil-Bilder und Marker darauf werden gelöscht, die folgenden rücken nach vorn, die Szene wird kürzer. Eine danach noch sichtbare Zeichnung bleibt",
 "Tap < Pins the Bar": "Tippen auf < fixiert die Leiste",
 "Text Color": "Textfarbe",
 "Text color inside the current-frame label": "Textfarbe in der Beschriftung des aktuellen Bildes",

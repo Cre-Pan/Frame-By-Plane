@@ -15,6 +15,7 @@ Timeline tools for every Blender project, split out of Frame By Plane 10.
 * **Insert / Remove Frames** (Key menu of the Dope Sheet and Graph Editor, View menu of the
   Timeline, right-click menu, under *Time*): makes room after the current frame, or takes frames
   out, moving every key, Grease Pencil frame and marker after it, and the scene end with them.
+  A drawing on the removed frames that was still shown after them stays, from the first frame left.
   Only Selected when the Dope Sheet shows only the selected objects.
 * **Retime Range** (same menus): stretches or squeezes the animation between two frames to a new
   length (preview range or scene range by default); what follows moves with it.

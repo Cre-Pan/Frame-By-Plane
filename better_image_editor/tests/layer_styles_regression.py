@@ -152,8 +152,42 @@ def case_translations():
         _check(f"translation: {english}", catalog.get(("*", english)) not in (None, english))
 
 
+def case_locked_layer():
+    """A locked layer goes back to the pixels it had when it was last locked."""
+    document = bpy.data.images.new("LockDoc", W, H, alpha=True)
+    document.use_fake_user = True
+    layers.start_document(document)
+    layers.add_layer(document, "Ink")
+    index = int(document.bie_layers_index)
+    _fill(document.bie_layers[index].image, (1.0, 0.0, 0.0, 1.0))
+    bpy.ops.ed.undo_push(message="red")
+    document.bie_layers[index].locked = True
+    bpy.ops.ed.undo_push(message="lock")
+    bpy.ops.ed.undo()
+    layers._after_undo()
+    document = bpy.data.images["LockDoc"]
+    layer = document.bie_layers[index]
+    _check("lock: Undo unlocks", not layer.locked)
+    _fill(layer.image, (0.0, 1.0, 0.0, 1.0))
+    layer.locked = True
+
+    def refused():
+        _fill(layer.image, (0.0, 0.0, 1.0, 1.0))
+        layers.restore_frozen(layer.image)
+        return render.read_straight(layer.image)[0, 0, :3].round(2).tolist()
+
+    _check("lock: what was painted after Undo is kept", refused() == [0.0, 1.0, 0.0], refused())
+    layer.name = "Renamed ink"
+    _check("lock: still locked after a rename", refused() == [0.0, 1.0, 0.0], refused())
+    layer.locked = False
+    _fill(layer.image, (1.0, 1.0, 0.0, 1.0))
+    layer.locked = True
+    _check("lock: locking again takes the new pixels", refused() == [1.0, 1.0, 0.0], refused())
+    bpy.data.images.remove(document)
+
+
 def main():
-    for case in (case_pixel_math, case_outline, case_shadow, case_group_and_mask, case_order, case_source_deleted, case_registration, case_translations):
+    for case in (case_pixel_math, case_outline, case_shadow, case_group_and_mask, case_order, case_source_deleted, case_locked_layer, case_registration, case_translations):
         try:
             case()
         except Exception:

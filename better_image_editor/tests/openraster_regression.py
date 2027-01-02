@@ -222,6 +222,32 @@ def case_damaged_files():
     _check("damaged file: nothing left behind", set(bpy.data.images.keys()) == before)
 
 
+def case_interrupted_export():
+    """An export that stops half way leaves the file already there as it was."""
+    path = os.path.join(TMP, "kept.ora")
+    document = _document()
+    ora.export_ora(document, path)
+    before = open(path, "rb").read()
+    write = zipfile.ZipFile.writestr
+
+    def full_disk(archive, name, *args, **kwargs):
+        if name == "mergedimage.png":
+            raise OSError(28, "No space left on device")
+        return write(archive, name, *args, **kwargs)
+
+    zipfile.ZipFile.writestr = full_disk
+    try:
+        ora.export_ora(document, path)
+        _check("interrupted export: raises", False)
+    except OSError:
+        pass
+    finally:
+        zipfile.ZipFile.writestr = write
+    _check("interrupted export: the previous file is intact", open(path, "rb").read() == before)
+    left = [name for name in os.listdir(TMP) if name.startswith("kept.ora.")]
+    _check("interrupted export: no temporary file left", not left, left)
+
+
 def case_registration():
     _check("operators", hasattr(bpy.types, "BIE_OT_export_openraster") or hasattr(bpy.ops.bie, "export_openraster"))
     funcs = getattr(bpy.types.IMAGE_MT_image.draw, "_draw_funcs", ())
@@ -229,7 +255,7 @@ def case_registration():
 
 
 def main():
-    for case in (case_png_roundtrip, case_export_import, case_import_other_apps, case_bad_file, case_same_names_and_nested_groups, case_damaged_files, case_registration):
+    for case in (case_png_roundtrip, case_export_import, case_import_other_apps, case_bad_file, case_same_names_and_nested_groups, case_damaged_files, case_interrupted_export, case_registration):
         try:
             case()
         except Exception:

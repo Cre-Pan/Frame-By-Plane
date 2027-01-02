@@ -110,6 +110,34 @@ try:
     assert toggle(gp3, hi) == {"FINISHED"}
     assert masks(hi) == [] and not hi.use_masks
 
+    # Renamed layers and groups stay clipped, and follow moves afterwards.
+    gp4 = bpy.data.grease_pencils.new("FBP Clip Rename")
+    obj4 = bpy.data.objects.new("FBP Clip Rename", gp4)
+    bpy.context.scene.collection.objects.link(obj4)
+    low, mid, high = (gp4.layers.new(name) for name in ("Low", "Mid", "High"))
+    assert toggle(gp4, high) == {"FINISHED"}
+    bpy.context.view_layer.update()
+    mid.name = "Mid 2"
+    bpy.context.view_layer.update()
+    gp4.layers.move(mid, "DOWN")
+    bpy.context.view_layer.update()
+    assert masks(high) == ["Low"], masks(high)
+    high.name = "High 2"
+    bpy.context.view_layer.update()
+    gp4.layers.move(low, "DOWN")
+    bpy.context.view_layer.update()
+    assert masks(high) == ["Mid 2"], masks(high)
+    assert clip.is_clipped(gp4, high)
+    assert toggle(gp4, high) == {"FINISHED"}
+    assert masks(high) == [] and not high.use_masks
+    bpy.context.view_layer.update()
+    names = importlib.import_module(PACKAGE_NAME + ".layer_names")
+    names.follow(gp4)
+    assert names.NAMES_PROPERTY not in gp4
+    assert names.find_renames(["L:A", "L:B"], ["L:B", "L:A"]) == {}
+    assert names.find_renames(["L:A", "L:B"], ["L:A"]) == {}
+    assert names.find_renames(["L:A", "G:A"], ["L:C", "G:A"]) == {"L:A": "L:C"}
+
     # Panel draw: the override runs against a real layout through the popover
     # helper that the top bar also uses.
     gp.layers.active = rough

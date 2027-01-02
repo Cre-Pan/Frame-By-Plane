@@ -6,6 +6,7 @@ and keyframe editing while remaining a lightweight View3D GPU drawing.
 
 import json
 import math
+import os
 import time
 import uuid
 from bisect import bisect_left, bisect_right
@@ -945,12 +946,59 @@ def _remove_grease_pencil_data(data):
         pass
 
 
+def _write_scrub_clipboard(data):
+    """A copy of ``data`` on disk, for when Undo takes back the one in memory.
+    Returns its path, or ""."""
+    path = os.path.join(bpy.app.tempdir, f"btl_scrub_clipboard_{uuid.uuid4().hex}.blend")
+    try:
+        # Only the drawings: nothing else has to come back with them.
+        for index in range(len(data.materials)):
+            data.materials[index] = None  # clearing the slots would reset the strokes' material
+        data.animation_data_clear()
+        for layer in data.layers:
+            layer.parent = None
+        bpy.data.libraries.write(path, {data}, fake_user=False)
+    except (OSError, *DATA_ERRORS) as exc:
+        warn("Could not store the copied drawings; Undo will empty the clipboard", exc)
+        return ""
+    return path
+
+
+def _scrub_clipboard_data(clipboard):
+    """The copied drawings, read again from disk when Undo removed them."""
+    data = clipboard.get("data")
+    try:
+        if data is not None and data.name:
+            return data
+    except DATA_ERRORS:
+        pass
+    path = clipboard.get("path")
+    data = None
+    if path:
+        try:
+            with bpy.data.libraries.load(path) as (source, target):
+                target.grease_pencils = list(source.grease_pencils)
+            data = target.grease_pencils[0] if target.grease_pencils else None
+            for library in tuple(bpy.data.libraries):
+                if os.path.basename(library.filepath) == os.path.basename(path):
+                    bpy.data.libraries.remove(library)  # the temporary file is no source to keep
+        except (OSError, *DATA_ERRORS) as exc:
+            warn("Could not read the copied drawings again", exc)
+    clipboard["data"] = data
+    return data
+
+
 def _clear_scrub_frame_clipboard():
     global _SCRUB_FRAME_CLIPBOARD
     clipboard = _SCRUB_FRAME_CLIPBOARD
     _SCRUB_FRAME_CLIPBOARD = None
     if isinstance(clipboard, dict):
         _remove_grease_pencil_data(clipboard.get("data"))
+        if clipboard.get("path"):
+            try:
+                os.remove(clipboard["path"])
+            except OSError:
+                pass
 
 
 def _copy_frame_from_data(
@@ -1653,9 +1701,12 @@ def reconcile_scrub_bookmarks(scene):
             ]
             marker = same_name[0] if len(same_name) == 1 else None
         if marker is None:
+            # Only another bookmark: a plain marker on the frame of a deleted
+            # bookmark is not that bookmark.
             same_frame = [
                 candidate for candidate in markers
                 if _marker_pointer(candidate) not in used
+                and _marker_name_has_bookmark_prefix(candidate)
                 and int(getattr(candidate, "frame", 0) or 0) == int(entry.get("frame", 0))
             ]
             selected = [candidate for candidate in same_frame if bool(getattr(candidate, "select", False))]
@@ -2611,34 +2662,6 @@ class BTL_OT_GreasePencilFrameScrub(Operator):
     def poll(cls, context):
         return _is_view3d_context(context, require_window_region=True)
 
-    def _owned_window_region(self):
-        """Return the original Viewport WINDOW region even on TIMER events.
-
-        Blender can dispatch modal TIMER events with ``context.region`` set to
-        ``None`` or to a non-WINDOW region, especially outside GP modes. The
-        Scrub Bar must keep using the region where it was invoked instead of
-        treating those timer contexts as a cursor release.
-        """
-        area = getattr(self, "_area", None)
-        region = getattr(self, "_region", None)
-        pointer = int(getattr(self, "_region_pointer", 0) or 0)
-        try:
-            if (
-                area is not None
-                and region is not None
-                and pointer > 0
-                and str(getattr(region, "type", "") or "") == "WINDOW"
-                and any(
-                    int(candidate.as_pointer()) == pointer
-                    for candidate in tuple(getattr(area, "regions", ()) or ())
-                )
-                and int(region.as_pointer()) == pointer
-            ):
-                return region
-        except DATA_ERRORS:
-            return None
-        return None
-
     def _resolve_bound_object(self, context):
         """Resolve the original GP object across mode switches, rename and Undo."""
         expected_name = str(getattr(self, "_object_name", "") or "")
@@ -2780,15 +2803,6 @@ class BTL_OT_GreasePencilFrameScrub(Operator):
             self._distance_ramp = 320.0
         if not self._magnetic_enabled:
             self._magnetic_target_offset = 0.0
-
-    def _base_layout(self, region):
-        return scrub_overlay_layout(
-            region,
-            position=self._position,
-            ui_scale=self._ui_scale,
-            length_ratio=self._length_ratio,
-            edge_offset=self._edge_offset,
-        )
 
     def _update_magnetic_target(self, context, *, release=False):
         """Keep the bar where it is placed: it never slides toward the pointer.
@@ -5430,6 +5444,7 @@ class BTL_OT_CopyGreasePencilScrubKeyframes(Operator):
         _clear_scrub_frame_clipboard()
         _SCRUB_FRAME_CLIPBOARD = {
             "data": backup,
+            "path": _write_scrub_clipboard(backup),
             "entries": entries,
             "anchor": int(anchor),
         }
@@ -5451,7 +5466,6 @@ class BTL_OT_PasteGreasePencilScrubKeyframes(Operator):
         return bool(
             _scrub_target_object(context) is not None
             and isinstance(clipboard, dict)
-            and clipboard.get("data") is not None
             and clipboard.get("entries")
         )
 
@@ -5463,7 +5477,7 @@ class BTL_OT_PasteGreasePencilScrubKeyframes(Operator):
         if obj is None:
             return {"CANCELLED"}
         target_data = getattr(obj, "data", None)
-        source_data = clipboard.get("data")
+        source_data = _scrub_clipboard_data(clipboard)
         entries = tuple(clipboard.get("entries") or ())
         minimum, maximum = scene_frame_bounds(context.scene)
         current = int(context.scene.frame_current)

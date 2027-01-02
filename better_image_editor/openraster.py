@@ -157,14 +157,26 @@ def export_ora(document, filepath):
         files.append((path, encode_png(_layer_pixels(item, size))))
     merged = render.unpremultiply(np.array(layers.composite_pixels(document), dtype=np.float32))
     tree = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    with zipfile.ZipFile(filepath, "w") as archive:
-        # The mimetype goes first and uncompressed: readers sniff it like a magic number.
-        archive.writestr(zipfile.ZipInfo("mimetype"), MIMETYPE, compress_type=zipfile.ZIP_STORED)
-        archive.writestr("stack.xml", tree, compress_type=zipfile.ZIP_DEFLATED)
-        for path, data in files:
-            archive.writestr(path, data, compress_type=zipfile.ZIP_STORED)
-        archive.writestr("mergedimage.png", encode_png(merged), compress_type=zipfile.ZIP_STORED)
-        archive.writestr("Thumbnails/thumbnail.png", encode_png(_downscale(merged)), compress_type=zipfile.ZIP_STORED)
+    # Written beside the destination and moved over it only once complete: an
+    # interrupted export (full disk) leaves the previous file as it was.
+    target = os.path.realpath(filepath)
+    temporary = f"{target}.{uuid.uuid4().hex}.tmp"
+    try:
+        with zipfile.ZipFile(temporary, "w") as archive:
+            # The mimetype goes first and uncompressed: readers sniff it like a magic number.
+            archive.writestr(zipfile.ZipInfo("mimetype"), MIMETYPE, compress_type=zipfile.ZIP_STORED)
+            archive.writestr("stack.xml", tree, compress_type=zipfile.ZIP_DEFLATED)
+            for path, data in files:
+                archive.writestr(path, data, compress_type=zipfile.ZIP_STORED)
+            archive.writestr("mergedimage.png", encode_png(merged), compress_type=zipfile.ZIP_STORED)
+            archive.writestr("Thumbnails/thumbnail.png", encode_png(_downscale(merged)), compress_type=zipfile.ZIP_STORED)
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
     return len(files)
 
 
