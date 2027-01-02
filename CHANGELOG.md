@@ -2,9 +2,13 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [10.1.2] - Unreleased
+## [10.1.2] - 2027-01-02
 
-Changes made after the 10.1.1 packages were built.
+Frame By Plane 10.1.2 stops Blender from crashing after Undo, imports PSD files with the right layer order, masks and opacity, and makes commands work while a Lattice is edited or a layer is painted.
+
+### Release
+
+- Version 10.1.2 in the manifest, runtime contract, packaging, publishing tools, CI gate and release notes. The Better add-ons have not changed and stay at 1.1.1.
 
 ### Fixes
 
