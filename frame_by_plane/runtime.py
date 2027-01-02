@@ -52,6 +52,23 @@ def fbp_release_orphan_image(image):
         return False
 
 
+def fbp_stamp_reference(owner, target):
+    """Note on ``owner`` which generated datablock it points to now.
+
+    Undo keeps a datablock whose saved bytes did not change. When a helper is
+    deleted and created again Blender often gives it the same memory address,
+    so an owner that only points to it looks unchanged, keeps the pointer to
+    the deleted helper and crashes Blender (5.2 and 5.3). The id of the helper
+    is different every time and makes the owner change with it.
+    """
+    try:
+        uid = int(target.session_uid)
+        if owner.get("fbp_reference_uid") != uid:
+            owner["fbp_reference_uid"] = uid
+    except FBP_DATA_ERRORS:
+        pass
+
+
 def fbp_mark_image_in_use(image):
     """Clear the released marker when a retired buffer is published again."""
     try:

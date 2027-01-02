@@ -4,6 +4,8 @@ Moved out of effect_operators.py unchanged. effect_operators re-exports these
 names for existing callers and reloads this module with itself.
 """
 
+from functools import wraps
+
 import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, StringProperty
 from bpy.types import Operator
@@ -43,6 +45,60 @@ from .effect_operators import (
 from .ui_context import restore_modal_cursor
 
 
+def _lattice_settings(rig):
+    """The layer's own Lattice settings, to put them back after a failed command."""
+    return {
+        prop.identifier: getattr(rig, prop.identifier)
+        for prop in rig.bl_rna.properties
+        if prop.identifier.startswith("fbp_lattice_")
+        and prop.type in {'BOOLEAN', 'ENUM', 'FLOAT', 'INT', 'STRING'}
+        and not prop.is_readonly and not getattr(prop, "is_array", False)
+    }
+
+
+def _restores_cage_on_cancel(method):
+    """Undo by hand what a command did before it gave up.
+
+    Blender records no Undo step for a cancelled command. A cage created by
+    one stayed in the scene without the user asking for it, and the next Undo
+    crashed Blender, because its history did not know the new objects.
+    """
+    def run(self, context, *args):
+        rig = bpy.data.objects.get(str(self.rig_name or ""))
+        if rig is None:
+            return method(self, context, *args)
+        rig_name = rig.name
+        had_cage = _fbp_lattice_object(rig) is not None
+        settings = _lattice_settings(rig)
+        result = method(self, context, *args)
+        if result != {'CANCELLED'}:
+            return result
+        rig = bpy.data.objects.get(rig_name)
+        if rig is None:
+            return result
+        changed = {name: value for name, value in settings.items() if getattr(rig, name, value) != value}
+        for name, value in changed.items():
+            fbp_set_rna_property_silent(rig, name, value)
+        if not had_cage:
+            if _fbp_lattice_object(rig) is not None:
+                _fbp_cleanup_incomplete_lattice_setup(rig, force=True)
+        elif changed:
+            _fbp_apply_lattice_effect(rig, select=False)
+        return result
+
+    # Blender counts the arguments of ``execute`` and ``invoke``.
+    if method.__name__ == "invoke":
+        @wraps(method)
+        def invoke(self, context, event):
+            return run(self, context, event)
+        return invoke
+
+    @wraps(method)
+    def execute(self, context):
+        return run(self, context)
+    return execute
+
+
 class FBP_OT_UpdateLatticeFlatten(Operator):
     bl_idname = "fbp.update_lattice_flatten"
     bl_label = "Update Camera Flatten"
@@ -51,6 +107,7 @@ class FBP_OT_UpdateLatticeFlatten(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None:
@@ -77,6 +134,7 @@ class FBP_OT_FreezeLatticeFlatten(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None or not _fbp_apply_lattice_effect(rig, select=False):
@@ -124,6 +182,7 @@ class FBP_OT_SetupLatticeCameraFlatten(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None:
@@ -176,6 +235,7 @@ class FBP_OT_BakeLatticeFlatten(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None or not _fbp_apply_lattice_effect(rig, select=False):
@@ -225,6 +285,7 @@ class FBP_OT_RebuildLatticeHelper(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None:
@@ -249,6 +310,7 @@ class FBP_OT_SelectLatticeHelper(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None or not _fbp_apply_lattice_effect(rig, select=False):
@@ -279,6 +341,7 @@ class FBP_OT_SetLatticePerspectiveGrid(Operator):
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
     grid_size: IntProperty(description='Size control for the generated result. Higher values increase visual coverage and may increase viewport cost.', name="Grid Size", default=4, min=2, max=8, options={'SKIP_SAVE'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None:
@@ -310,6 +373,7 @@ class FBP_OT_ResetLatticeHelper(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None or not _fbp_apply_lattice_effect(rig, select=False):
@@ -357,6 +421,7 @@ class FBP_OT_EditLatticeHelper(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None or not _fbp_apply_lattice_effect(rig, select=False):
@@ -411,6 +476,7 @@ class FBP_OT_FinishLatticeEditing(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         if rig is None:
@@ -494,6 +560,7 @@ class FBP_OT_AddLatticePose(Operator):
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
     preset: StringProperty(name="Preset", description="Deformation preset; empty for a custom pose", default="", options={'SKIP_SAVE'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_poses import PRESETS, add_pose, preset_minimum_points, set_active_pose
         rig = bpy.data.objects.get(str(self.rig_name or ""))
@@ -548,6 +615,7 @@ class FBP_OT_EditLatticePose(Operator):
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
     pose_name: StringProperty(name="Pose", options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_poses import set_active_pose
         rig = bpy.data.objects.get(str(self.rig_name or ""))
@@ -572,6 +640,7 @@ class FBP_OT_RemoveLatticePose(Operator):
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
     pose_name: StringProperty(name="Pose", options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_poses import remove_pose
         rig = bpy.data.objects.get(str(self.rig_name or ""))
@@ -780,6 +849,7 @@ class FBP_OT_AddLatticePins(_FBPLatticeClickModal, Operator):
         except FBP_DATA_ERRORS:
             pass
 
+    @_restores_cage_on_cancel
     def invoke(self, context, event):
         del event
         from .lattice_pins import needs_denser_cage, puppet_grid_points, rig_pins
@@ -1015,6 +1085,7 @@ class FBP_OT_AddLatticeBones(_FBPLatticeClickModal, Operator):
         except FBP_DATA_ERRORS:
             pass
 
+    @_restores_cage_on_cancel
     def invoke(self, context, event):
         del event
         from .lattice_bones import bones_object, ensure_armature
@@ -1287,6 +1358,7 @@ class FBP_OT_LatticeCornerPin(Operator):
                 return text
         return cls.bl_description
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_corner_pin import MIN_POINTS, corner_handles, ensure_handles, remove_handles, reset_handles
         from .lattice_pins import select_pins
@@ -1357,6 +1429,7 @@ class FBP_OT_LatticePointHandles(Operator):
                 return text
         return cls.bl_description
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_pins import KIND_POINT, MAX_POINT_HANDLES, add_point_handles, key_pins, remove_all_pins, reset_pins, rig_pins, select_pins
         rig = bpy.data.objects.get(str(self.rig_name or ""))
@@ -1417,6 +1490,7 @@ class FBP_OT_LatticePinsAction(Operator):
                 return text
         return cls.bl_description
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         from .lattice_pins import key_pins, puppet_pins, reset_pins, set_rest_from_current
         rig, helper, plane = _fbp_lattice_pins_target(self)
@@ -1445,6 +1519,7 @@ class FBP_OT_RefitLatticeHelper(Operator):
 
     rig_name: StringProperty(description='Name of the generated Frame By Plane rig that owns the layer, helper, mask or action target.', options={'HIDDEN'})
 
+    @_restores_cage_on_cancel
     def execute(self, context):
         rig = bpy.data.objects.get(str(self.rig_name or ""))
         helper = _fbp_lattice_object(rig) if rig else None

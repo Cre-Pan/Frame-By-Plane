@@ -33,6 +33,7 @@ from .runtime import (
     FBP_DATA_ERRORS,
     FBP_DATA_IO_ERRORS,
     fbp_render_mutation_blocked,
+    fbp_stamp_reference,
     fbp_runtime_get,
     fbp_depsgraph_quiet_for,
     fbp_set_rna_property_silent,
@@ -1741,6 +1742,7 @@ def create_object_mask_helper(owner, shape, context=None, *, select=True):
             _store_bounds(helper, bounds)
             _apply_helper_lock(owner, helper, shape)
             fbp_set_rna_property_silent(owner, object_mask_pointer_property(shape), helper)
+            fbp_stamp_reference(owner, helper)
 
             transaction.checkpoint("CREATE_SDF")
             image = ensure_object_mask_image(helper, force=True)

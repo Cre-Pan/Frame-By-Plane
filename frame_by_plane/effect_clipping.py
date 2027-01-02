@@ -498,9 +498,10 @@ def _fbp_matte_visibility_request_for_source(source_rig, scene=None):
     for target in rigs or ():
         for effect_id, source_prop, display_prop in contracts:
             try:
-                if not fbp_effect_is_active(target, effect_id):
-                    continue
+                # The pointer is a cheap read; the effect is searched in nodes.
                 if getattr(target, source_prop, None) is not source_rig:
+                    continue
+                if not fbp_effect_is_active(target, effect_id):
                     continue
                 if not _fbp_objects_share_scene(target, source_rig, scene=scene):
                     continue

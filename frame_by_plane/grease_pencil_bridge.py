@@ -37,6 +37,7 @@ from .runtime import (
     FBP_DATA_ERRORS,
     fbp_ensure_node_tree,
     fbp_is_silent_property_update,
+    fbp_stamp_reference,
     fbp_undo_guard_active,
     fbp_main_data_collection,
     fbp_main_data_ready,
@@ -4031,6 +4032,8 @@ def _new_canvas(context, rig=None, *, kind="DRAWING", name="", reuse_existing=Tr
         return None, False
     collection.objects.link(canvas)
     _tag_canvas(canvas, rig, kind=kind)
+    if rig is not None:
+        fbp_stamp_reference(rig, canvas)
     _ensure_gp_layer(canvas)
     _ensure_gp_material(canvas)
     _initialize_canvas_defaults(canvas, rig, kind=kind)

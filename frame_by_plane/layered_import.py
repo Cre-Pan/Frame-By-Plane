@@ -281,7 +281,7 @@ def fbp_probe_layered_document(path: str) -> FBP_LayeredDocumentProbe:
 # -----------------------------------------------------------------------------
 # PSD / PSB extraction backend
 
-FBP_LAYERED_CACHE_SCHEMA = 4
+FBP_LAYERED_CACHE_SCHEMA = 5
 _FBP_SAFE_LAYER_NAME_RE = re.compile(r"[^0-9A-Za-z._ -]+")
 FBP_LAYER_BLEND_MODE_ALIASES = {
     "LINEAR_DODGE": "ADD",
@@ -407,13 +407,37 @@ def _effective_layer_opacity(layer) -> float:
     return max(0.0, min(1.0, value))
 
 
+def _fill_opacity(layer) -> float:
+    """Photoshop's Fill, stored apart from Opacity and absent when it is 100%."""
+    try:
+        return max(0.0, min(1.0, float(getattr(layer, "fill_opacity", 255)) / 255.0))
+    except (AttributeError, RuntimeError, TypeError, ValueError, OverflowError):
+        return 1.0
+
+
+def _has_active_mask(layer) -> bool:
+    """Return True for an enabled pixel or vector mask."""
+    for name in ("mask", "vector_mask"):
+        try:
+            mask = getattr(layer, name, None)
+            if mask is not None and not bool(getattr(mask, "disabled", False)):
+                return True
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            continue
+    return False
+
+
 def _group_needs_flattening(layer) -> bool:
     try:
         opacity = int(getattr(layer, "opacity", 255))
     except Exception:
         opacity = 255
     blend = _blend_mode_name(layer)
-    return opacity != 255 or blend not in {"PASS_THROUGH", "NORMAL"}
+    return (
+        opacity != 255
+        or blend not in {"PASS_THROUGH", "NORMAL"}
+        or _has_active_mask(layer)
+    )
 
 
 @contextmanager
@@ -671,11 +695,16 @@ def _render_psd_mask_to_canvas(layer, document, warnings=None):
                 if image.size == canvas_size:
                     pixel_canvas = image
                 else:
-                    pixel_canvas = Image.new("L", canvas_size, 255)
                     try:
+                        background = int(getattr(mask, "background_color", 255))
+                        pixel_canvas = Image.new("L", canvas_size, max(0, min(255, background)))
                         left = int(getattr(layer, "left", 0))
                         top = int(getattr(layer, "top", 0))
-                        pixel_canvas.paste(image, (left, top))
+                        # Repeat the border one pixel out: texture filtering
+                        # would otherwise mix in the fill along the layer edge.
+                        for x in (-1, 1, 0):
+                            for y in (-1, 1, 0):
+                                pixel_canvas.paste(image, (left + x, top + y))
                     except (AttributeError, TypeError, ValueError):
                         pixel_canvas = None
     vector_canvas = None
@@ -919,7 +948,8 @@ def fbp_extract_psd_layers(
             relative_file=relative_file,
             kind=_layer_kind(layer),
             visible=_layer_own_visible(layer) and all(_layer_own_visible(parent) for parent in _iter_layer_parents(layer)),
-            opacity=_effective_layer_opacity(layer),
+            # Baked pixels already include Fill; raw pixels do not.
+            opacity=_effective_layer_opacity(layer) * (1.0 if mask_baked else _fill_opacity(layer)),
             blend_mode=blend_mode,
             source_layer_path=source_layer_path,
             source_index=index,
@@ -958,6 +988,8 @@ def fbp_extract_psd_layers(
                         display_name="Group Composite", source_parts=group_parts + [group_name],
                     )
                 else:
+                    if _has_active_mask(layer):
+                        result.warnings.append(f"The mask of group {group_name!r} was not imported because its layers are kept separate.")
                     next_parts = group_parts + [_safe_collection_component(group_name, "Group")] if preserve_groups else group_parts
                     walk(layer, next_parts, effective_visible)
                 continue
@@ -996,6 +1028,9 @@ def fbp_extract_psd_layers(
         os.replace(temp_path, manifest_path)
 
     walk(document, [])
+    # psd-tools walks from the background up; the first Multiplane row is the
+    # layer nearest to the camera.
+    result.records.reverse()
     result.warnings = list(dict.fromkeys(result.warnings))
     if not result.records:
         raise RuntimeError("The PSD/PSB did not contain any rasterizable layers.")
@@ -1065,15 +1100,8 @@ def fbp_inspect_psd_layers(source_path: str) -> dict[str, Any]:
             summary["kinds"][kind] = int(summary["kinds"].get(kind, 0)) + 1
             if bool(getattr(layer, "clipping", False)):
                 summary["clipping_layers"] += 1
-            try:
-                pixel_mask = getattr(layer, "mask", None)
-                vector_mask = getattr(layer, "vector_mask", None)
-                has_pixel_mask = pixel_mask is not None and not bool(getattr(pixel_mask, "disabled", False))
-                has_vector_mask = vector_mask is not None and not bool(getattr(vector_mask, "disabled", False))
-                if has_pixel_mask or has_vector_mask:
-                    summary["mask_layers"] += 1
-            except (AttributeError, TypeError, ValueError):
-                pass
+            if _has_active_mask(layer):
+                summary["mask_layers"] += 1
             if _blend_mode_name(layer) not in {"NORMAL", "PASS_THROUGH"}:
                 summary["non_normal_blend_layers"] += 1
 

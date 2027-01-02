@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 
 from .common import unique_name
-from .runtime import FBP_DATA_ERRORS
+from .runtime import FBP_DATA_ERRORS, fbp_stamp_reference
 
 
 BASIS_NAME = "Basis"
@@ -320,6 +320,7 @@ def resize_preserving_shape(helper, points_u, points_v):
                 if keys.animation_data is None:
                     keys.animation_data_create()
                 keys.animation_data.action = action
+        fbp_stamp_reference(data, _shape_keys(helper))
     data.update_tag()
     helper.update_tag(refresh={'DATA'})
     return True
@@ -329,7 +330,9 @@ def _ensure_basis(helper):
     keys = _shape_keys(helper)
     if keys is None or not len(keys.key_blocks):
         helper.shape_key_add(name=BASIS_NAME, from_mix=False)
-    return _shape_keys(helper)
+        keys = _shape_keys(helper)
+        fbp_stamp_reference(helper.data, keys)
+    return keys
 
 
 def _unique_name(helper, base):

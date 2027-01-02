@@ -15,6 +15,7 @@ from .effects_registry import FBP_EFFECT_LATTICE
 from .runtime import (
     FBP_DATA_ERRORS,
     fbp_find_id_by_runtime_key,
+    fbp_stamp_reference,
     fbp_is_silent_property_update,
     fbp_obj_runtime_key,
     fbp_render_mutation_blocked,
@@ -435,6 +436,7 @@ def _fbp_claim_lattice_helper(rig, helper, *, trusted=False):
             helper.matrix_world = world
         if getattr(rig, "fbp_lattice_object", None) is not helper:
             rig.fbp_lattice_object = helper
+            fbp_stamp_reference(rig, helper)
         try:
             from .ownership import tag_lattice_helper_contract
             tag_lattice_helper_contract(helper, rig)
@@ -1310,6 +1312,7 @@ def _fbp_apply_lattice_effect(rig, *, select=False):
             helper[_FBP_LATTICE_MODE_KEY] = _fbp_lattice_mode(rig)
             helper[_FBP_LATTICE_BAKED_KEY] = False
             rig.fbp_lattice_object = helper
+            fbp_stamp_reference(rig, helper)
             if not _fbp_ensure_lattice_link(helper, rig, plane, getattr(bpy, "context", None)):
                 raise RuntimeError(_fbp_last_lattice_error(rig) or "No writable Scene collection is available")
             helper.hide_render = True

@@ -2832,7 +2832,7 @@
 "Flat 2D": "平面 2D",
 "Flatten Complex Groups": "展平复杂组",
 "Flatten Influence": "展平影响",
-"Flatten groups with group opacity or non-pass-through blending so their appearance is not silently misrepresented": "展平具有组不透明度或非穿透混合的组，以免其外观被静默错误呈现",
+"Flatten groups with a mask, group opacity or non-pass-through blending so their appearance is not silently misrepresented": "展平具有蒙版、组不透明度或非穿透混合的组，以免其外观被静默错误呈现",
 "Flatten the generated spring coil onto a 2D curve so it stays readable on planes": "将生成的弹簧线圈展平到 2D 曲线上，使其在平面上保持清晰可读",
 "Flattened PSD Group": "已展平的 PSD 组",
 "Flattened Preview Fallback": "展平预览回退",

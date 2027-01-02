@@ -2,7 +2,7 @@
 
 All notable public changes to Frame By Plane are documented here.
 
-## [Next version] - Unreleased
+## [10.1.2] - Unreleased
 
 Changes made after the 10.1.1 packages were built.
 
@@ -11,6 +11,14 @@ Changes made after the 10.1.1 packages were built.
 - **Commands work while a Lattice is being edited or a layer is being painted:** Create Color Plane, Duplicate Layers, Select Missing Layers, selecting a frame from the list, Split Sequence, Merge and the import commands stopped with a Python error outside Object Mode. They now return to Object Mode first, as the Layer List already did.
 - **Color of a frame in the list:** in some cases the color chip of a Color Plane frame ignored the new color.
 - **Split Sequence:** choosing only transparent frames, or leaving only those behind, now gives a clear message instead of a failed split.
+- **Blender no longer crashes after Undo:** pressing Ctrl+Z after Retouch, after rebuilding a Lattice or editing its poses, after changing object masks, puppet grids, plane groups or Motion, after adding Motion or after removing an effect could close Blender. Part of it is a Blender fault (a helper deleted and created again can keep an old reference), which Frame By Plane now avoids.
+- **Retouch follows Undo and Redo:** undoing the start of a retouch closes it, redoing it opens it again, and the painted layers are never replaced by a black image.
+- **Lattice commands that stop with a warning leave nothing behind:** they could leave a cage on a layer that had none.
+- **PSD import, order of the layers:** the background was placed nearest to the camera and the top layer farthest. Layers now keep the order of Photoshop, and the setup list shows them from the top down.
+- **PSD import, opacity and visibility:** each layer's values were also given to the layers imported before it, so one hidden layer could hide the others.
+- **PSD import, masks:** the mask of a group was ignored, a layer's Fill was ignored, and a thin line appeared around masked layers. A group with a mask now becomes one plane, like groups with their own opacity.
+- **PSD and Procreate import, clipping and blend modes:** they could use the wrong layer as the one below.
+- **Compositor nodes:** adding one without an open Compositor editor gives a clear message instead of a Python error.
 - **Scripts without a window:** changing frame after Undo could crash Blender in background mode.
 
 ### Performance
@@ -22,7 +30,7 @@ Changes made after the 10.1.1 packages were built.
 
 - Functions copied in several files (compositor library index, 3D Viewport checks, Shape Mask gizmos, selection changes) exist once.
 
-## [10.1.1] - Unreleased
+## [10.1.1] - 2027-01-02
 
 Frame By Plane 10.1.1 fixes a Blender crash when an add-on is installed or updated with a project open, makes effects faster to add and to play, repairs and improves the weakest effects (Crystal, Bloom, Color Key, Surface Conform, Felt Fuzz, Array, Kinetic Tiles, blurs), and turns the welcome splash into a deck of cards.
 

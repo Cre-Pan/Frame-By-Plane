@@ -9970,14 +9970,10 @@ def fbp_sync_effect_items(
 def _fbp_maintain_effect_shells(rigs):
     """Keep native modifier rows (and preview shells) in step with the stack."""
     try:
-        from .native_modifiers import fbp_native_after_stack_change
+        from .native_modifiers import fbp_settle_effect_modifiers
     except ImportError:
         return
-    for target_rig in tuple(rigs or ()):
-        try:
-            fbp_native_after_stack_change(target_rig)
-        except FBP_DATA_ERRORS as exc:
-            fbp_warn("Could not refresh the effect rows in Modifiers", exc)
+    fbp_settle_effect_modifiers(rigs)
 
 
 # The sidebar asks for each selected layer's group signature on every redraw.
